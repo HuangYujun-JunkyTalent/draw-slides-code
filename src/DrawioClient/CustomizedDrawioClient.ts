@@ -66,6 +66,16 @@ export class CustomizedDrawioClient extends DrawioClient<
 	/** The place of the current page in the saved deck, which `slide-numbers.plugin.js` sends. */
 	public readonly onSlidePosition = this.onSlidePositionEmitter.asEvent();
 
+	private readonly onOpenSlideEmitter = new EventEmitter<{
+		file: string;
+		page: SlidePageTarget;
+	}>();
+	/**
+	 * A click on a row of another section file in the Slides list, which `slide-navigator.plugin.js`
+	 * sends with the file, relative to the deck folder, and the page to select there.
+	 */
+	public readonly onOpenSlide = this.onOpenSlideEmitter.asEvent();
+
 	/** Whether the slide plugins have received an outline of the deck, so that they number the slides. */
 	private hasDeckOutline = false;
 
@@ -137,6 +147,18 @@ export class CustomizedDrawioClient extends DrawioClient<
 	}
 
 	/**
+	 * Has `slide-navigator.plugin.js` select the page, once the editor has loaded its file, and
+	 * scroll the Slides list to it.
+	 */
+	public selectDeckPage(page: SlidePageTarget): void {
+		this.sendCustomAction({
+			action: "drawSlidesCodeSelectPage",
+			pageId: page.pageId,
+			pageName: page.pageName,
+		});
+	}
+
+	/**
 	 * Asks `slide-numbers.plugin.js` what an export of the current page draws in place of the
 	 * slide number, which a dialog of the editor asks when the page draws a number.
 	 */
@@ -201,6 +223,11 @@ export class CustomizedDrawioClient extends DrawioClient<
 			this.onDeckStyleEditEmitter.emit({ edit: evt });
 		} else if (evt.event === "drawSlidesCodeSlidePosition") {
 			this.onSlidePositionEmitter.emit({ position: evt.position });
+		} else if (evt.event === "drawSlidesCodeOpenSlide") {
+			this.onOpenSlideEmitter.emit({
+				file: evt.file,
+				page: { pageId: evt.pageId, pageName: evt.pageName },
+			});
 		} else {
 			await super.handleEvent(evt);
 		}

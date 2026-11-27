@@ -69,6 +69,7 @@ const FUNCTIONS = [
 	["ui.getSelectedPageIndex", "insert-slide"],
 	["ui.insertPage", "insert-slide"],
 	["ui.selectPage", "insert-slide, slide-navigator"],
+	["ui.getPageById", "slide-navigator"],
 	["ui.updatePageRoot", "insert-slide"],
 	["DiagramPage", "insert-slide, slide-navigator"],
 	["DrawioFile.prototype.mergeFile", "deck-color-links"],

@@ -1,5 +1,6 @@
 // Shows the Slides list on the left of the draw.io editor: one row per page of the drawing, with
-// the slide number, the title and a preview, for the VS Code extension yujunhuang.drawslidescode.
+// the slide number, the title and a preview, between the gray rows of the other section files of
+// the deck, for the VS Code extension yujunhuang.drawslidescode.
 //
 // In the themes whose shapes sit in the pane on the left of the editor, kennedy, the default of the
 // setting "drawSlidesCode.theme", and simple, a strip of two tabs, Slides and Shapes, sits at the
@@ -21,6 +22,14 @@
 // A click on a row selects its page, as a click on its page tab does, and the list follows the
 // current page.  The keys up and down select the page of the row above or below while the list
 // has the focus.
+//
+// The slides of the other section files of the deck show in gray, without previews, in the order
+// of the sections, as the outline gives them from the files saved on disk.  A click on such a row
+// sends the extension the event drawSlidesCodeOpenSlide with the file and the page, and the
+// extension reveals or opens the editor of that file and sends it the action
+// drawSlidesCodeSelectPage.  The plugin keeps that selection until the editor has loaded its file,
+// and then selects the page of the id, or else the first page of the name, and scrolls the list to
+// it.
 //
 // The previews are PNG images drawn when the editor is idle, for the rows in view and the rows
 // near them, two seconds after the last change of the drawing at the earliest.  Each preview draws
@@ -47,6 +56,7 @@ Draw.loadPlugin(function (ui) {
   // The time after the last change of the drawing before a preview is drawn.
   var PAUSE = 2000;
   var HIDDEN = '-hide';
+  var SELECT_PREFIX = '{"action":"drawSlidesCodeSelectPage"';
   var rules = slideNameRules();
   var graph = ui.editor.graph;
   // The themes min and sketch have moved the pane of the shapes into a window before the plugins
@@ -70,6 +80,10 @@ Draw.loadPlugin(function (ui) {
   var isDrawing = false;
   var isScheduled = false;
   var mathTried = false;
+  // Whether the drawing has loaded its file, after which a page can be selected by its id.
+  var isLoaded = false;
+  // The page that the extension asked to select before the drawing loaded its file.
+  var pendingSelection = null;
 
   function numbering() {
     return typeof deckNumbering == 'function' ? deckNumbering() : null;
@@ -115,7 +129,10 @@ Draw.loadPlugin(function (ui) {
       '.slide-nav-title { padding-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.slide-nav-hidden { align-items: center; height: 20px; padding-top: 0; padding-bottom: 0; color: gray;' +
         ' font-size: 11px; }',
-      '.slide-nav-hidden .slide-nav-body { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }'
+      '.slide-nav-hidden .slide-nav-body { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.slide-nav-other { color: gray; }',
+      '.slide-nav-row.slide-nav-other { align-items: center; }',
+      '.slide-nav-other .slide-nav-title { padding-top: 0; }'
     ].join('\n');
     document.head.appendChild(style);
   }
@@ -137,27 +154,30 @@ Draw.loadPlugin(function (ui) {
   panel.appendChild(header);
   panel.appendChild(list);
 
-  // The pages of the drawing in the order of their tabs, each with its slide, its level and its
-  // numbered page of the saved deck.  A hidden page between two steps of one slide sits among the
-  // steps, as the build counts it.
-  function pageEntries() {
-    var numbered = numbering();
+  // The rows of pages in the order of their tabs, each with its slide, its level and its numbered
+  // page of the saved deck.  A hidden page between two steps of one slide sits among the steps, as
+  // the build counts it.  Each item gives the page of the drawing, or null for a page of another
+  // section file, with that file, the id, the name, the numbered page and the key under which the
+  // triangle of its slide keeps its state.
+  function slideEntries(items) {
     var result = [];
     var slide = null;
 
-    (ui.pages || []).forEach(function (page, index) {
-      var name = page.getName() || '';
+    items.forEach(function (item, index) {
+      var name = item.name || '';
       var hidden = rules.isHidden(name);
       var split = rules.splitStep(hidden ? name.slice(0, -HIDDEN.length) : name);
       var entry = {
-        page: page,
-        id: page.getId(),
+        page: item.page,
+        file: item.file,
+        id: item.id,
+        key: item.key,
         index: index,
         name: name,
         hidden: hidden,
         slideName: split.name,
         title: rules.titleOf(split.name),
-        saved: numbered != null ? numbered.pagesById[page.getId()] || null : null,
+        saved: item.saved,
         slide: null,
         steps: [],
         level: 0
@@ -195,8 +215,40 @@ Draw.loadPlugin(function (ui) {
     return result;
   }
 
+  // The pages of the drawing, each with the page of the same id in its saved section file.
+  function pageEntries() {
+    var numbered = numbering();
+
+    return slideEntries((ui.pages || []).map(function (page) {
+      var id = page.getId();
+
+      return {
+        page: page,
+        file: null,
+        id: id,
+        key: id,
+        name: page.getName(),
+        saved: numbered != null ? numbered.pagesById[id] || null : null
+      };
+    }));
+  }
+
+  // The pages of another section file as its saved file holds them.
+  function sectionEntries(section) {
+    return slideEntries(section.pages.map(function (page, index) {
+      return {
+        page: null,
+        file: section.file,
+        id: page.id,
+        key: section.file + '\u0000' + (page.id != null ? page.id : '#' + index),
+        name: page.name,
+        saved: page
+      };
+    }));
+  }
+
   function isCollapsed(entry) {
-    return entry.level == 1 && entry.slide != null && collapsed[entry.slide.id] == true;
+    return entry.level == 1 && entry.slide != null && collapsed[entry.slide.key] == true;
   }
 
   function fileName(file) {
@@ -252,12 +304,24 @@ Draw.loadPlugin(function (ui) {
     var number = document.createElement('span');
     var body = document.createElement('div');
     var saved = entry.saved;
+    var isOther = entry.page == null;
 
     row.className = 'slide-nav-row';
     row.setAttribute('role', 'option');
-    row.setAttribute('data-page-id', entry.id);
-    row.setAttribute('title', entry.name + (numbering() != null && saved == null ?
-      '\nNot in the saved section file' : ''));
+
+    if (entry.id != null) {
+      row.setAttribute('data-page-id', entry.id);
+    }
+
+    if (isOther) {
+      row.classList.add('slide-nav-other');
+      row.setAttribute('data-file', entry.file);
+      row.setAttribute('title', entry.name + '\nIn ' + fileName(entry.file) +
+        ', as saved. A click opens the file at this page.');
+    } else {
+      row.setAttribute('title', entry.name + (numbering() != null && saved == null ?
+        '\nNot in the saved section file' : ''));
+    }
     toggle.className = 'slide-nav-toggle';
     number.className = 'slide-nav-number';
     body.className = 'slide-nav-body';
@@ -282,31 +346,48 @@ Draw.loadPlugin(function (ui) {
       if (entry.level == 0 && entry.steps.length > 0) {
         toggle.className += ' slide-nav-collapse';
         toggle.setAttribute('role', 'button');
-        toggle.setAttribute('title', collapsed[entry.id] ? 'Show the steps' : 'Hide the steps');
-        mxUtils.write(toggle, collapsed[entry.id] ? '▸' : '▾');
+        toggle.setAttribute('title', collapsed[entry.key] ? 'Show the steps' : 'Hide the steps');
+        mxUtils.write(toggle, collapsed[entry.key] ? '▸' : '▾');
         toggle.addEventListener('click', function (evt) {
-          collapsed[entry.id] = !collapsed[entry.id];
+          collapsed[entry.key] = !collapsed[entry.key];
           renderRows();
           evt.stopPropagation();
         });
       }
 
-      var preview = document.createElement('div');
       var title = document.createElement('div');
 
-      preview.className = 'slide-nav-preview';
       title.className = 'slide-nav-title';
       mxUtils.write(title, entry.title);
-      body.appendChild(preview);
+
+      if (!isOther) {
+        var preview = document.createElement('div');
+
+        preview.className = 'slide-nav-preview';
+        body.appendChild(preview);
+        row.preview = preview;
+      }
+
       body.appendChild(title);
-      row.preview = preview;
     }
 
     row.addEventListener('click', function () {
-      selectEntry(entry);
+      if (isOther) {
+        openSlide(entry);
+      } else {
+        selectEntry(entry);
+      }
     });
 
     return row;
+  }
+
+  // Asks the extension to open the section file of the row at its page.
+  function openSlide(entry) {
+    if (window.opener != null) {
+      window.opener.postMessage(JSON.stringify({event: 'drawSlidesCodeOpenSlide', file: entry.file,
+        pageId: entry.id, pageName: entry.name}), '*');
+    }
   }
 
   var observer = (typeof IntersectionObserver == 'function') ? new IntersectionObserver(function (records) {
@@ -322,7 +403,44 @@ Draw.loadPlugin(function (ui) {
     schedulePreviews(0);
   }, {root: list, rootMargin: '200px 0px'}) : null;
 
-  // Builds the rows again from the pages and the numbering, and keeps the scroll position.
+  function appendSection(section, unsaved) {
+    var item = document.createElement('div');
+
+    item.className = 'slide-nav-section' + (section.current ? '' : ' slide-nav-other');
+    item.setAttribute('title', section.file + (unsaved.indexOf(section.file) >= 0 ?
+      '\nHas unsaved changes. The rows show the saved file.' : ''));
+    mxUtils.write(item, section.number + ' ' + section.title);
+    list.appendChild(item);
+  }
+
+  function appendRows(rowEntries) {
+    rowEntries.forEach(function (entry) {
+      if (isCollapsed(entry)) {
+        return;
+      }
+
+      var row = createRow(entry);
+
+      list.appendChild(row);
+
+      if (entry.page == null) {
+        return;
+      }
+
+      rowsById[entry.id] = row;
+      showPreview(entry);
+
+      if (observer != null && row.preview != null) {
+        observer.observe(row);
+      } else if (row.preview != null) {
+        inView[entry.id] = true;
+      }
+    });
+  }
+
+  // Builds the rows again from the pages and the numbering, and keeps the scroll position.  The
+  // section of the drawing shows its pages as the drawing holds them, and the other sections show
+  // their saved pages around it.
   function renderRows() {
     var numbered = numbering();
     var scrollTop = list.scrollTop;
@@ -338,30 +456,13 @@ Draw.loadPlugin(function (ui) {
     list.innerHTML = '';
 
     if (numbered != null && numbered.currentSection != null) {
-      var section = document.createElement('div');
-
-      section.className = 'slide-nav-section';
-      mxUtils.write(section, numbered.currentSection.number + ' ' + numbered.currentSection.title);
-      list.appendChild(section);
+      numbered.sections.forEach(function (section) {
+        appendSection(section, numbered.unsaved);
+        appendRows(section.current ? entries : sectionEntries(section));
+      });
+    } else {
+      appendRows(entries);
     }
-
-    entries.forEach(function (entry) {
-      if (isCollapsed(entry)) {
-        return;
-      }
-
-      var row = createRow(entry);
-
-      rowsById[entry.id] = row;
-      list.appendChild(row);
-      showPreview(entry);
-
-      if (observer != null && row.preview != null) {
-        observer.observe(row);
-      } else if (row.preview != null) {
-        inView[entry.id] = true;
-      }
-    });
 
     list.scrollTop = scrollTop;
     updateHeader();
@@ -419,6 +520,48 @@ Draw.loadPlugin(function (ui) {
       ui.selectPage(entry.page);
     }
   }
+
+  // Selects the page that the extension asked for, once the drawing has loaded its file: the page
+  // of the id, or else the first page of the name.  The list then scrolls to its row.
+  function selectPending() {
+    if (pendingSelection == null || !isLoaded) {
+      return;
+    }
+
+    var target = pendingSelection;
+    var pages = ui.pages || [];
+    var page = (typeof target.pageId == 'string') ? ui.getPageById(target.pageId) : null;
+
+    pendingSelection = null;
+
+    for (var index = 0; page == null && index < pages.length; index++) {
+      if (pages[index].getName() == target.pageName) {
+        page = pages[index];
+      }
+    }
+
+    if (page != null) {
+      selectEntry({page: page});
+      markCurrent(true);
+    }
+  }
+
+  window.addEventListener('message', function (evt) {
+    if (evt.source !== window.opener || typeof evt.data != 'string' ||
+      evt.data.slice(0, SELECT_PREFIX.length) != SELECT_PREFIX) {
+      return;
+    }
+
+    try {
+      var data = JSON.parse(evt.data);
+
+      pendingSelection = {pageId: data.pageId, pageName: data.pageName};
+    } catch (error) {
+      return;
+    }
+
+    selectPending();
+  });
 
   list.addEventListener('keydown', function (evt) {
     if (evt.key != 'ArrowUp' && evt.key != 'ArrowDown') {
@@ -831,8 +974,28 @@ Draw.loadPlugin(function (ui) {
     markCurrent(true);
   }
 
-  ui.addListener('embedLoaded', reload);
+  ui.addListener('embedLoaded', function () {
+    reload();
+    isLoaded = true;
+    selectPending();
+  });
   ui.editor.addListener('pagesPatched', reload);
+
+  // A list that was hidden, such as in the editor of a file that the extension has just revealed,
+  // scrolls to the current page when it shows.
+  if (typeof ResizeObserver == 'function') {
+    var wasShown = false;
+
+    new ResizeObserver(function () {
+      var shown = list.clientHeight > 0;
+
+      if (shown && !wasShown) {
+        markCurrent(true);
+      }
+
+      wasShown = shown;
+    }).observe(list);
+  }
 
   if (typeof onDeckNumbering == 'function') {
     onDeckNumbering(function () {

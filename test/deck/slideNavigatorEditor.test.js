@@ -1,6 +1,7 @@
 // The Slides list on the left of the editor of a section file, through slide-navigator.plugin.js
 // and the plugins that it uses in the draw.io editor of the submodule, driven headless through the
-// browser of the build: its place in the themes kennedy and min, its rows, the click on a row, and
+// browser of the build: its place in the themes kennedy and min, its rows, the gray rows of the
+// other section files, the click on a row, the selection of a page that the extension asks for, and
 // the previews, which leave the file as it was.
 const assert = require("node:assert/strict");
 const { after, test } = require("node:test");
@@ -146,12 +147,16 @@ async function normalForm(editorPage, file) {
 	});
 }
 
-/** Each item of the list: its kind, the number or the step, and its title. */
+/**
+ * Each item of the list: its kind, the number or the step, and its title. The kind of an item of
+ * another section file starts with "other".
+ */
 function listItems(editorPage) {
 	return editorPage.evaluate(() =>
 		Array.from(document.querySelectorAll(".slide-nav-list > *")).map((item) => {
+			const other = item.classList.contains("slide-nav-other") ? "other " : "";
 			if (item.classList.contains("slide-nav-section")) {
-				return ["section", item.textContent];
+				return [`${other}section`, item.textContent];
 			}
 			const kind = item.classList.contains("slide-nav-hidden")
 				? "hidden"
@@ -159,7 +164,7 @@ function listItems(editorPage) {
 					? "step"
 					: "slide";
 			return [
-				kind,
+				other + kind,
 				item.querySelector(".slide-nav-number").textContent,
 				(item.querySelector(".slide-nav-title") ?? item.querySelector(".slide-nav-body")).textContent,
 			];
@@ -245,6 +250,9 @@ test("in the theme kennedy, the tab Slides of the pane on the left lists the pag
 			/Unsaved changes in 1-opening\.drawio\.xml\. The numbers count the saved section files\./
 		);
 		assert.deepEqual(await listItems(editorPage), [
+			["other section", "1 Opening"],
+			["other slide", "1", "Title"],
+			["other slide", "2", "Outline"],
 			["section", "2 Results"],
 			["slide", "3", "Plot"],
 			["step", "step 2", "Plot"],
@@ -252,6 +260,8 @@ test("in the theme kennedy, the tab Slides of the pane on the left lists the pag
 			["step", "step 3", "Plot"],
 			["slide", "4", "Table"],
 			["slide", "", "New"],
+			["other section", "3 Backup slides"],
+			["other slide", "5", "Proof"],
 		]);
 		assert.deepEqual(await currentRow(editorPage), ["plot-1"]);
 		assert.deepEqual(await menuLabels(editorPage), ["Shapes", "Slides", "Format"]);
@@ -259,11 +269,11 @@ test("in the theme kennedy, the tab Slides of the pane on the left lists the pag
 		// The triangle of a slide hides its steps and shows them again.
 		await editorPage.locator(".slide-nav-collapse").click();
 		assert.deepEqual(
-			(await listItems(editorPage)).map(([kind]) => kind),
+			(await listItems(editorPage)).map(([kind]) => kind).slice(3, 7),
 			["section", "slide", "slide", "slide"]
 		);
 		await editorPage.locator(".slide-nav-collapse").click();
-		assert.equal((await listItems(editorPage)).length, 7);
+		assert.equal((await listItems(editorPage)).length, 12);
 
 		await editorPage.locator('.slide-nav-row[data-page-id="table-1"]').click();
 		assert.equal(await currentPageName(editorPage), "table-1");
@@ -394,12 +404,131 @@ test("in the theme min, the list is a window on the left, shown at the start, be
 			onTheLeft: true,
 			shapesToTheRight: true,
 		});
-		assert.equal((await listItems(editorPage)).length, 7);
+		assert.equal((await listItems(editorPage)).length, 12);
 		assert.deepEqual(await menuLabels(editorPage), ["Shapes", "Slides", "Format"]);
 
 		await editorPage.evaluate(() => window.testUi.actions.get("toggleSlides").funct());
 		assert.equal((await windows()).shown, false);
 		await editorPage.evaluate(() => window.testUi.actions.get("toggleSlides").funct());
 		assert.equal((await windows()).shown, true);
+	});
+});
+
+/** The deck of the other files beside the file of the editor, with steps and a hidden page in the first. */
+const WIDE_DECK = {
+	version: 1,
+	currentFile: "sections/2-results.drawio.xml",
+	unsaved: [],
+	sections: [
+		["sections/1-opening.drawio.xml", 1, "opening", ["title-1", "intro-1", "intro-2", "note-1-hide"]],
+		["sections/2-results.drawio.xml", 2, "results", SAVED_RESULTS],
+		["sections/3-backup-slides.drawio.xml", 3, "backup-slides", ["proof-1"]],
+	].map(([file, number, name, pages]) => ({
+		file,
+		number,
+		name,
+		pages: pages.map((pageName) => (pageName === "intro-2" ? { name: pageName } : { id: pageName, name: pageName })),
+	})),
+};
+
+/** Whether the row of the page lies inside the visible part of the list. */
+function rowInView(editorPage, pageId) {
+	return editorPage.evaluate((id) => {
+		const list = document.querySelector(".slide-nav-list").getBoundingClientRect();
+		const row = document
+			.querySelector(`.slide-nav-row:not(.slide-nav-other)[data-page-id="${id}"]`)
+			.getBoundingClientRect();
+		return row.top >= list.top && row.bottom <= list.bottom;
+	}, pageId);
+}
+
+test("the rows of the other section files are gray and without previews, a click on one asks the extension for its file and page, and the selection that the extension sends waits for the load and goes by the id and else by the name", async (t) => {
+	await withEditor(t, "kennedy", async (firstPage, baseUrl) => {
+		const normal = await normalForm(firstPage, FILE);
+		// A second editor, whose file is not loaded yet.
+		const editorPage = await openEditor(await browserStarts, baseUrl, "kennedy");
+		t.after(() => editorPage.close());
+		await editorPage.setViewportSize({ width: 1400, height: 500 });
+		await sendOutline(editorPage, WIDE_DECK);
+		// The selection that reaches the editor before its file waits for the load.
+		await editorPage.evaluate(() =>
+			window.toEditor({ action: "drawSlidesCodeSelectPage", pageId: "table-1", pageName: "table-1" })
+		);
+		assert.equal(await editorPage.evaluate(() => window.testUi.currentPage?.getName() ?? null), null);
+		await load(editorPage, normal);
+		assert.equal(await currentPageName(editorPage), "table-1");
+		assert.deepEqual(await currentRow(editorPage), ["table-1"]);
+		assert.ok(await rowInView(editorPage, "table-1"));
+		const fileData = () => editorPage.evaluate(() => window.testUi.getFileData(true));
+		const before = await fileData();
+		const autosaves = await editorPage.evaluate(() => window.autosaves);
+		assert.equal(before, normal);
+
+		assert.deepEqual((await listItems(editorPage)).slice(0, 5), [
+			["other section", "1 Opening"],
+			["other slide", "1", "Title"],
+			["other slide", "2", "Intro"],
+			["other step", "step 2", "Intro"],
+			["other hidden", "", "Note (hidden)"],
+		]);
+		assert.deepEqual(
+			await editorPage.evaluate(() =>
+				Array.from(document.querySelectorAll(".slide-nav-other")).map((item) => [
+					getComputedStyle(item).color,
+					item.querySelector(".slide-nav-preview") === null,
+				])
+			),
+			Array(7).fill(["rgb(128, 128, 128)", true])
+		);
+
+		// The triangle of a slide of another file collapses its steps.
+		await editorPage.locator(".slide-nav-other .slide-nav-collapse").click();
+		assert.deepEqual(
+			(await listItems(editorPage)).slice(2, 4).map(([kind, number]) => [kind, number]),
+			[
+				["other slide", "2"],
+				["other hidden", ""],
+			]
+		);
+		await editorPage.locator(".slide-nav-other .slide-nav-collapse").click();
+
+		// A click on a gray row sends its file and its page, and leaves the drawing as it is.
+		await editorPage.locator('.slide-nav-other[data-page-id="proof-1"]').click();
+		await editorPage.locator(".slide-nav-other.slide-nav-step").click();
+		assert.deepEqual(
+			(await editorPage.evaluate(() => window.sent)).filter((sent) => sent.event === "drawSlidesCodeOpenSlide"),
+			[
+				{
+					event: "drawSlidesCodeOpenSlide",
+					file: "sections/3-backup-slides.drawio.xml",
+					pageId: "proof-1",
+					pageName: "proof-1",
+				},
+				{ event: "drawSlidesCodeOpenSlide", file: "sections/1-opening.drawio.xml", pageName: "intro-2" },
+			]
+		);
+		assert.equal(await currentPageName(editorPage), "table-1");
+
+		// The selection of a loaded drawing goes by the id, and by the name when no page has the id.
+		await editorPage.evaluate(() =>
+			window.toEditor({ action: "drawSlidesCodeSelectPage", pageId: "plot-1", pageName: "plot-1" })
+		);
+		assert.equal(await currentPageName(editorPage), "plot-1");
+		assert.ok(await rowInView(editorPage, "plot-1"));
+		await editorPage.evaluate(() =>
+			window.toEditor({ action: "drawSlidesCodeSelectPage", pageId: "gone", pageName: "plot-3" })
+		);
+		assert.equal(await currentPageName(editorPage), "plot-3");
+		await editorPage.evaluate(() => window.toEditor({ action: "drawSlidesCodeSelectPage", pageName: "new-1" }));
+		assert.equal(await currentPageName(editorPage), "new-1");
+		assert.ok(await rowInView(editorPage, "new-1"));
+		// A page that the drawing lacks leaves the current page.
+		await editorPage.evaluate(() =>
+			window.toEditor({ action: "drawSlidesCodeSelectPage", pageId: "proof-1", pageName: "proof-1" })
+		);
+		assert.equal(await currentPageName(editorPage), "new-1");
+
+		assert.equal(await fileData(), before);
+		assert.equal(await editorPage.evaluate(() => window.autosaves), autosaves);
 	});
 });

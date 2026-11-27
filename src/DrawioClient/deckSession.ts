@@ -17,9 +17,14 @@
  * after a document of a section file gains or loses unsaved changes. The watch sends the outline
  * to each editor of a section file of the deck when the outline differs from the one sent before,
  * and at the event init of the editor, which a reload of the webview sends again.
+ *
+ * A click on a row of another section file in the Slides list reveals the editor of that file, or
+ * opens one, and selects the page there. An editor that has not sent the event init yet, such as
+ * one just opened, receives the selection at that event, within a time limit.
  */
 import * as path from "path";
 import {
+	commands,
 	Disposable,
 	RelativePattern,
 	TextDocument,
@@ -86,15 +91,41 @@ export const SLIDE_PLUGINS = [
 /** The wait after a change of the files of a deck, so that the deletion and the creation of a rename give one outline. */
 const OUTLINE_DELAY = 100;
 
+/** The time within which an editor opened for a click in the Slides list selects the page of the click. */
+const SELECTION_TIMEOUT = 30_000;
+
+/** The custom editor of the extension for the drawings of text formats, which opens a section file. */
+const TEXT_EDITOR = "drawSlidesCode.textEditor";
+
+/** The command of VS Code that opens a file in a custom editor. */
+const OPEN_WITH = "vscode.openWith";
+
 /** The client of a drawing as the session of its deck uses it. */
 export interface DeckSessionClient extends SlidePositionSource {
 	readonly onInit: { sub(listener: () => void): { dispose(): void } };
+	readonly onOpenSlide?: {
+		sub(
+			listener: (event: { file: string; page: SlidePageTarget }) => void
+		): {
+			dispose(): void;
+		};
+	};
 	updateDeckOutline(outline: DeckOutline): void;
+	selectDeckPage(page: SlidePageTarget): void;
 }
 
 /** The panel of a drawing, whose disposal ends the part of the drawing in the session of its deck. */
 export interface DeckSessionPanel extends SlideNumberPanel {
 	onDidDispose(listener: () => void): { dispose(): unknown };
+	reveal?(): void;
+}
+
+/** The editor of a section file in the session of its deck. */
+interface DeckEditor {
+	readonly client: DeckSessionClient;
+	readonly panel: DeckSessionPanel;
+	/** Whether the page of the editor has sent the event init, after which it reads a selection. */
+	isListening: boolean;
 }
 
 /** The deck as saved on disk, before the outline adds its version, its receiving file and its unsaved files. */
@@ -162,10 +193,18 @@ export function isSectionFileOf(
 export class DeckSessions {
 	private readonly watches = new Map<string, DeckOutlineWatch>();
 	private readonly status = new SlideNumberStatus();
+	/** The editor of each drawing of a deck, by the path of the drawing. */
+	private readonly editors = new Map<string, DeckEditor>();
+	/** The page that the editor of a drawing selects at its next event init, by the path of the drawing. */
+	private readonly selections = new Map<
+		string,
+		{ page: SlidePageTarget; timer: ReturnType<typeof setTimeout> }
+	>();
 
 	constructor(
 		private readonly log: (line: string) => void,
-		private readonly delay = OUTLINE_DELAY
+		private readonly delay = OUTLINE_DELAY,
+		private readonly selectionTimeout = SELECTION_TIMEOUT
 	) {}
 
 	/**
@@ -194,7 +233,23 @@ export class DeckSessions {
 		this.watches.set(key, watch);
 		const leave = watch.join(drawing.fsPath, client);
 		const untrack = this.status.track(client, panel);
+		const editor: DeckEditor = { client, panel, isListening: false };
+		this.editors.set(drawing.fsPath, editor);
+		// The outline of the watch reaches the editor before the selection of a page.
+		const subscriptions = [
+			client.onInit.sub(() => {
+				editor.isListening = true;
+				this.selectPending(drawing.fsPath, editor);
+			}),
+			client.onOpenSlide?.sub(({ file, page }) =>
+				this.openSlide(watch, file, page)
+			),
+		];
 		panel.onDidDispose(() => {
+			subscriptions.forEach((subscription) => subscription?.dispose());
+			if (this.editors.get(drawing.fsPath) === editor) {
+				this.editors.delete(drawing.fsPath);
+			}
 			untrack();
 			leave();
 			if (watch.isEmpty) {
@@ -202,6 +257,81 @@ export class DeckSessions {
 				this.watches.delete(key);
 			}
 		});
+	}
+
+	/**
+	 * Reveals the editor of the section file of the deck, or opens one, and selects the page there.
+	 * A file that the outline last read does not name stays closed.
+	 */
+	private async openSlide(
+		watch: DeckOutlineWatch,
+		file: unknown,
+		page: SlidePageTarget
+	): Promise<void> {
+		const target =
+			typeof file === "string" ? watch.sectionFile(file) : undefined;
+		if (target === undefined || typeof page.pageName !== "string") {
+			this.log(
+				`The Slides list asked to open ${String(
+					file
+				)}, which is no saved section file of the deck.`
+			);
+			return;
+		}
+		const selection: SlidePageTarget = {
+			...(typeof page.pageId === "string" ? { pageId: page.pageId } : {}),
+			pageName: page.pageName,
+		};
+		const editor = this.editors.get(target);
+		if (editor?.isListening) {
+			editor.panel.reveal?.();
+			editor.client.selectDeckPage(selection);
+			return;
+		}
+		this.keepSelection(target, selection);
+		if (editor !== undefined) {
+			editor.panel.reveal?.();
+			return;
+		}
+		try {
+			await commands.executeCommand(
+				OPEN_WITH,
+				Uri.file(target),
+				TEXT_EDITOR
+			);
+		} catch (error) {
+			this.dropSelection(target);
+			this.log(`The section file ${target} does not open: ${error}`);
+		}
+	}
+
+	/** Keeps the page for the next event init of the editor of the drawing, within the time limit. */
+	private keepSelection(drawing: string, page: SlidePageTarget): void {
+		this.dropSelection(drawing);
+		const timer = setTimeout(
+			() => this.selections.delete(drawing),
+			this.selectionTimeout
+		);
+		// A selection that waits keeps no process of the tests alive.
+		(timer as { unref?: () => void }).unref?.();
+		this.selections.set(drawing, { page, timer });
+	}
+
+	private dropSelection(drawing: string): void {
+		const kept = this.selections.get(drawing);
+		if (kept !== undefined) {
+			clearTimeout(kept.timer);
+			this.selections.delete(drawing);
+		}
+	}
+
+	/** Gives the editor of the drawing the page kept for it, once. */
+	private selectPending(drawing: string, editor: DeckEditor): void {
+		const kept = this.selections.get(drawing);
+		if (kept !== undefined) {
+			this.dropSelection(drawing);
+			editor.client.selectDeckPage(kept.page);
+		}
 	}
 }
 
@@ -274,6 +404,17 @@ class DeckOutlineWatch {
 
 	public get isEmpty(): boolean {
 		return this.members.size === 0;
+	}
+
+	/**
+	 * The path of the section file that the outline last read names by its path relative to the
+	 * deck folder, or undefined when it names no such file.
+	 */
+	public sectionFile(file: string): string | undefined {
+		if (!this.saved?.sections.some((section) => section.file === file)) {
+			return undefined;
+		}
+		return path.join(this.deckFolder, ...file.split("/"));
 	}
 
 	/** Adds the editor of the drawing, and returns the function that takes it out. */

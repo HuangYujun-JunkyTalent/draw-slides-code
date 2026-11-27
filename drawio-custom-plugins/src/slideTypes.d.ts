@@ -8,14 +8,16 @@ declare type DrawSlidesCodeAction =
     | SlideSettingsAction
     | StyleUseAction
     | DeckOutlineAction
-    | ExportNumbersAction;
+    | ExportNumbersAction
+    | SelectPageAction;
 
 /** The events that the slide plugins send the extension. */
 declare type DrawSlidesCodeEvent =
     | DeckColorEditEvent
     | DeckStyleEditEvent
     | SlidePositionEvent
-    | ExportNumbersEvent;
+    | ExportNumbersEvent
+    | OpenSlideEvent;
 
 /** The pages of the templates of a deck, for insert-slide.plugin.js. */
 declare interface SlideTemplatesAction {
@@ -198,3 +200,30 @@ declare interface ExportNumbersEvent {
 
 /** What an export draws in place of the tokens: the numbers, the tokens themselves, or no label. */
 declare type ExportNumbersChoice = "numbers" | "placeholders" | "nothing";
+
+/**
+ * A page of a section file that the Slides list names, by the id of its `<diagram>`, which a page
+ * without one lacks, and by its name, which selects the first page of that name when no page has
+ * the id.
+ */
+declare interface SlidePageTarget {
+    pageId?: string;
+    pageName: string;
+}
+
+/**
+ * A click of `slide-navigator.plugin.js` on a row of another section file of the deck, after which
+ * the extension reveals or opens the editor of that file and selects the page there.
+ */
+declare type OpenSlideEvent = {
+    event: "drawSlidesCodeOpenSlide";
+    /** The section file, relative to the deck folder, with "/", as the outline names it. */
+    file: string;
+} & SlidePageTarget;
+
+/**
+ * The page that the editor of a section file selects after a click on its row in the Slides list
+ * of another section file. `slide-navigator.plugin.js` keeps the selection until the editor has
+ * loaded its file.
+ */
+declare type SelectPageAction = { action: "drawSlidesCodeSelectPage" } & SlidePageTarget;

@@ -12,31 +12,57 @@ useStandIn("vscode", standIn.vscode);
 const { DeckSessions, SLIDE_PLUGINS } = loadTsModule("DrawioClient/deckSession.ts");
 const { Uri } = standIn.vscode;
 
-/** A client that records the outlines it receives, and whose `init` sends the event init of draw.io. */
-function recordingClient() {
+/** An event of a client, whose `fire` calls its listeners and whose `listeners` a test reads. */
+function clientEvent() {
 	const listeners = [];
 	return {
-		received: [],
-		onInit: {
-			sub: (listener) => {
-				listeners.push(listener);
-				return { dispose: () => listeners.splice(listeners.indexOf(listener), 1) };
-			},
+		listeners,
+		sub: (listener) => {
+			listeners.push(listener);
+			return { dispose: () => listeners.splice(listeners.indexOf(listener), 1) };
 		},
-		init: () => listeners.forEach((listener) => listener()),
+		fire: (...args) => listeners.forEach((listener) => listener(...args)),
+	};
+}
+
+/**
+ * A client that records the outlines and the selections of pages it receives, in `received`,
+ * `selected` and, both in their order, `messages`. Its `init` sends the event init of draw.io, and
+ * its `openSlide` a click on a row of another section file in the Slides list.
+ */
+function recordingClient() {
+	const onInit = clientEvent();
+	const onOpenSlide = clientEvent();
+	return {
+		received: [],
+		selected: [],
+		messages: [],
+		onInit,
+		onOpenSlide,
+		init: () => onInit.fire(),
+		openSlide: (file, page) => onOpenSlide.fire({ file, page }),
 		updateDeckOutline(outline) {
 			this.received.push(JSON.parse(JSON.stringify(outline)));
+			this.messages.push(["outline", outline.version]);
+		},
+		selectDeckPage(page) {
+			this.selected.push(page);
+			this.messages.push(["select", page]);
 		},
 	};
 }
 
-/** A panel whose `dispose` tells its listeners. */
+/** A panel whose `dispose` tells its listeners, and which counts its reveals. */
 function panel() {
 	const listeners = [];
 	return {
+		revealed: 0,
 		onDidDispose: (listener) => {
 			listeners.push(listener);
 			return { dispose: () => {} };
+		},
+		reveal() {
+			this.revealed += 1;
 		},
 		dispose: () => listeners.forEach((listener) => listener()),
 	};
@@ -286,6 +312,18 @@ test("the editor of an export, a drawing outside a deck and a file of another sc
 	remote.init();
 	assert.deepEqual([exported.client.received, outside.received, remote.received], [[], [], []]);
 	assert.equal(standIn.state().watchers.length, 0);
+	// The editor of an export neither asks to open a slide nor receives a selection.
+	assert.deepEqual(
+		[exported.client, outside, remote].map((client) => [
+			client.onOpenSlide.listeners.length,
+			client.onInit.listeners.length,
+		]),
+		[
+			[0, 0],
+			[0, 0],
+			[0, 0],
+		]
+	);
 });
 
 test("a deck of one multi-page file is section 1, and the editor loads the rules of the names before the plugin that inserts a slide", () => {
@@ -336,4 +374,109 @@ test("the editor loads the list of graph hooks before the plugins that add hooks
 	for (const helper of ["slide-name-rules.js", "deck-numbering.js", "list-marker-rules.js", "slide-settings.js"]) {
 		assert.ok(at(helper) < at("slide-navigator.plugin.js"), helper);
 	}
+});
+
+/** The calls of `vscode.openWith`, each with the path of the file and the editor. */
+function openedWith() {
+	return standIn
+		.state()
+		.executed.filter(([command]) => command === "vscode.openWith")
+		.map(([, uri, editor]) => [uri.fsPath, editor]);
+}
+
+test("a click on a row of another section file reveals its open editor and selects the page there by its id and its name", () => {
+	standIn.resetState();
+	const deck = deckWith({
+		"1-opening.drawio.xml": ["title-1"],
+		"2-results.drawio.xml": ["plot-1", "plot-2"],
+	});
+	const sessions = new DeckSessions(() => {}, 0);
+	const opening = openEditor(sessions, deck, "sections/1-opening.drawio.xml");
+	const results = openEditor(sessions, deck, "sections/2-results.drawio.xml");
+	opening.client.init();
+	results.client.init();
+
+	opening.client.openSlide("sections/2-results.drawio.xml", { pageId: "plot-2", pageName: "plot-2" });
+	assert.equal(results.panel.revealed, 1);
+	assert.deepEqual(results.client.selected, [{ pageId: "plot-2", pageName: "plot-2" }]);
+
+	// A page without an id goes by its name alone.
+	opening.client.openSlide("sections/2-results.drawio.xml", { pageName: "plot-1" });
+	assert.equal(results.panel.revealed, 2);
+	assert.deepEqual(results.client.selected[1], { pageName: "plot-1" });
+
+	// The click from the other side reaches the first editor.
+	results.client.openSlide("sections/1-opening.drawio.xml", { pageId: "title-1", pageName: "title-1" });
+	assert.equal(opening.panel.revealed, 1);
+	assert.deepEqual(opening.client.selected, [{ pageId: "title-1", pageName: "title-1" }]);
+	assert.deepEqual(openedWith(), []);
+});
+
+test("a click on a row of a section file that no editor holds opens the file, which selects the page at its init after the outline, once", async () => {
+	standIn.resetState();
+	const deck = deckWith({
+		"1-opening.drawio.xml": ["title-1"],
+		"3-end.drawio.xml": ["thanks-1", "questions-1"],
+	});
+	const sessions = new DeckSessions(() => {}, 0);
+	const opening = openEditor(sessions, deck, "sections/1-opening.drawio.xml");
+	opening.client.init();
+	const end = path.join(deck, "sections/3-end.drawio.xml");
+
+	opening.client.openSlide("sections/3-end.drawio.xml", { pageId: "questions-1", pageName: "questions-1" });
+	assert.deepEqual(openedWith(), [[end, "drawSlidesCode.textEditor"]]);
+
+	// The editor that VS Code opens joins the session before its page sends init.
+	const opened = openEditor(sessions, deck, "sections/3-end.drawio.xml");
+	assert.deepEqual(opened.client.messages, []);
+	opened.client.init();
+	assert.deepEqual(opened.client.messages, [
+		["outline", 1],
+		["select", { pageId: "questions-1", pageName: "questions-1" }],
+	]);
+
+	// A reload of the webview receives the outline again and no selection.
+	opened.client.init();
+	assert.deepEqual(opened.client.messages.slice(2), [["outline", 1]]);
+	assert.equal(opened.panel.revealed, 0);
+
+	// An editor that has joined and not sent init yet is revealed and selects the page at its init.
+	opened.panel.dispose();
+	opening.client.openSlide("sections/3-end.drawio.xml", { pageId: "thanks-1", pageName: "thanks-1" });
+	const again = openEditor(sessions, deck, "sections/3-end.drawio.xml");
+	opening.client.openSlide("sections/3-end.drawio.xml", { pageId: "questions-1", pageName: "questions-1" });
+	assert.equal(again.panel.revealed, 1);
+	assert.equal(openedWith().length, 2);
+	again.client.init();
+	assert.deepEqual(again.client.selected, [{ pageId: "questions-1", pageName: "questions-1" }]);
+});
+
+test("a click opens no file that the saved deck does not name, and an editor that opens after the time limit selects nothing", async () => {
+	standIn.resetState();
+	const deck = deckWith(
+		{
+			"1-opening.drawio.xml": ["title-1"],
+			"2-results.drawio.xml": ["plot-1"],
+		},
+		{ "templates/slides.drawio.xml": drawing(page("layout-1")) }
+	);
+	const logged = [];
+	const sessions = new DeckSessions((line) => logged.push(line), 0, 10);
+	const opening = openEditor(sessions, deck, "sections/1-opening.drawio.xml");
+	opening.client.init();
+
+	for (const file of ["templates/slides.drawio.xml", "../outside.drawio.xml", "sections/9-none.drawio.xml", 7]) {
+		opening.client.openSlide(file, { pageName: "x" });
+	}
+	opening.client.openSlide("sections/2-results.drawio.xml", { pageId: 3 });
+	assert.deepEqual(openedWith(), []);
+	assert.equal(logged.length, 5);
+
+	opening.client.openSlide("sections/2-results.drawio.xml", { pageId: "plot-1", pageName: "plot-1" });
+	assert.equal(openedWith().length, 1);
+	await new Promise((resolve) => setTimeout(resolve, 40));
+	const late = openEditor(sessions, deck, "sections/2-results.drawio.xml");
+	late.client.init();
+	assert.deepEqual(late.client.selected, []);
+	assert.equal(late.client.received.length, 1);
 });
