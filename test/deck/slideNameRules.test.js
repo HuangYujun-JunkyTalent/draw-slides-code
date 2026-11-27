@@ -148,3 +148,49 @@ test("the labels fill each token of a text and leave the rest of it", () => {
 	);
 	assert.equal(editorRules.fillNumbers("%slide", labels), "%slide");
 });
+
+test("numberDeck gives each page of a deck the number and the labels of the build, its place in its slide, and none to a hidden page", () => {
+	const numbered = editorRules.numberDeck(
+		DECK.map(([name, pages]) => ({
+			name,
+			pages: pages.map((pageName) => ({ id: `id-${pageName}`, name: pageName })),
+		}))
+	);
+	assert.deepEqual(
+		{ total: numbered.total, everything: numbered.everything },
+		{ total: 4, everything: 6 }
+	);
+	const shown = numbered.sections
+		.flatMap((section) => section.pages)
+		.filter((entry) => !entry.hidden)
+		.map((entry) => [entry.name, editorRules.fillNumbers("%slide%/%slides%", entry.labels)]);
+	assert.deepEqual(shown, buildLabels(DECK));
+	assert.deepEqual(nameRules.numberDeck(DECK.map(([name, pages]) => ({
+		name,
+		pages: pages.map((pageName) => ({ name: pageName })),
+	}))).total, 4);
+
+	const results = numbered.sections[1].pages;
+	assert.deepEqual(
+		results.map(({ name, number, starts, stepIndex, stepCount }) => [
+			name,
+			number,
+			starts,
+			stepIndex,
+			stepCount,
+		]),
+		[
+			["outline-2", 2, false, 2, 2],
+			["plot-1", 3, true, 1, 2],
+			["plot-1-hide", null, false, 0, 0],
+			["plot-2", 3, false, 2, 2],
+			["aside-1-hide", null, false, 0, 0],
+			["table-1", 4, true, 1, 1],
+		]
+	);
+	assert.equal(results[2].labels, null);
+	assert.equal(results[0].id, "id-outline-2");
+	assert.deepEqual(numbered.sections.map((section) => section.backup), [false, false, true]);
+	assert.deepEqual(numbered.sections[2].pages[0].labels, { slide: "5", slides: "4-6" });
+	assert.deepEqual(editorRules.numberDeck([]), { total: 0, everything: 0, sections: [] });
+});

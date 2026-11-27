@@ -19,6 +19,7 @@ import {
 	DrawioClientOptions,
 } from "./DrawioClient";
 import { DrawioBinaryDocument } from "./DrawioEditorProviderBinary";
+import { withExportNumbers } from "./DrawioClient/slideNumbers";
 import { BufferImpl } from "./utils/buffer";
 import { registerFailableCommand } from "./utils/registerFailableCommand";
 
@@ -430,8 +431,16 @@ export class DrawioEditor {
 	}
 
 	public async exportTo(targetExtension: string): Promise<void> {
-		// Exports the page that is visible in the editor
-		const buffer = await this.drawioClient.export(targetExtension, true);
+		// Exports the page that is visible in the editor, with the slide number that the user
+		// chooses when the page of a section file of a deck draws one
+		const buffer = await withExportNumbers(
+			this.drawioClient,
+			targetExtension,
+			() => this.drawioClient.export(targetExtension, true)
+		);
+		if (buffer === undefined) {
+			return;
+		}
 		const targetUri = await window.showSaveDialog({
 			defaultUri: this.getUriWithExtension(targetExtension),
 		});

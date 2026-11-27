@@ -9,6 +9,9 @@
  * gives. The outline also names the section files whose documents in VS Code have unsaved
  * changes, so that the editor can warn that the numbers leave those changes out.
  *
+ * The slide plugins number the pages from the outline, and the editor sends back the place of its
+ * current page, which the status bar shows while the editor is active, as `slideNumbers.ts` says.
+ *
  * One watch per deck folder reads the outline again after a save, after a section file is added,
  * renamed, deleted or changed outside VS Code, after a document of a section file is closed, and
  * after a document of a section file gains or loses unsaved changes. The watch sends the outline
@@ -32,6 +35,11 @@ import {
 	SlidesLocation,
 	SUFFIX,
 } from "../deck/deckFiles";
+import {
+	SlideNumberPanel,
+	SlideNumberStatus,
+	SlidePositionSource,
+} from "./slideNumbers";
 
 /**
  * The plugins of the slides in `drawio-custom-plugins/slides/`, in the order of loading:
@@ -39,7 +47,8 @@ import {
  * `media.plugin.js`, `slide-settings.js` before `math-definitions.plugin.js`,
  * `deck-colors.plugin.js`, `deck-color-links.plugin.js`, `deck-colors-section.plugin.js`,
  * `deck-styles-section.plugin.js` and `list-styles.plugin.js`, `slide-name-rules.js` before
- * `insert-slide.plugin.js`, `deck-style-rules.js` before `deck-styles-section.plugin.js`,
+ * `deck-numbering.js`, `slide-numbers.plugin.js` and `insert-slide.plugin.js`, `deck-numbering.js`
+ * before `slide-numbers.plugin.js`, `deck-style-rules.js` before `deck-styles-section.plugin.js`,
  * `list-marker-rules.js` before `list-styles.plugin.js`, and `media-bar.js` before
  * `media.plugin.js`, which use them.
  */
@@ -62,6 +71,8 @@ export const SLIDE_PLUGINS = [
 	"view-position.plugin.js",
 	"page-attribute-order.plugin.js",
 	"deck-pictures.plugin.js",
+	"deck-numbering.js",
+	"slide-numbers.plugin.js",
 	"insert-slide.plugin.js",
 	"media-bar.js",
 	"media.plugin.js",
@@ -71,13 +82,13 @@ export const SLIDE_PLUGINS = [
 const OUTLINE_DELAY = 100;
 
 /** The client of a drawing as the session of its deck uses it. */
-export interface DeckSessionClient {
+export interface DeckSessionClient extends SlidePositionSource {
 	readonly onInit: { sub(listener: () => void): { dispose(): void } };
 	updateDeckOutline(outline: DeckOutline): void;
 }
 
 /** The panel of a drawing, whose disposal ends the part of the drawing in the session of its deck. */
-export interface DeckSessionPanel {
+export interface DeckSessionPanel extends SlideNumberPanel {
 	onDidDispose(listener: () => void): { dispose(): unknown };
 }
 
@@ -145,6 +156,7 @@ export function isSectionFileOf(
 /** The sessions of the decks with an open drawing, one per deck folder. */
 export class DeckSessions {
 	private readonly watches = new Map<string, DeckOutlineWatch>();
+	private readonly status = new SlideNumberStatus();
 
 	constructor(
 		private readonly log: (line: string) => void,
@@ -176,7 +188,9 @@ export class DeckSessions {
 			new DeckOutlineWatch(key, this.log, this.delay);
 		this.watches.set(key, watch);
 		const leave = watch.join(drawing.fsPath, client);
+		const untrack = this.status.track(client, panel);
 		panel.onDidDispose(() => {
+			untrack();
 			leave();
 			if (watch.isEmpty) {
 				watch.dispose();

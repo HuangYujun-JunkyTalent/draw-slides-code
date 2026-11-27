@@ -15,8 +15,9 @@
 // plugins of the editor number the slides of the deck with the same rules, so that the editor and
 // the built formats give a slide one number and one title.
 //
-// The extension loads this file before insert-slide.plugin.js, and the script defines the one
-// global function slideNameRules, which returns the rules on plain strings and arrays.
+// The extension loads this file before deck-numbering.js and insert-slide.plugin.js, and the script
+// defines the one global function slideNameRules, which returns the rules on plain strings and
+// arrays.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.
@@ -103,6 +104,68 @@ function slideNameRules() {
     return words.slice(0, 1).toUpperCase() + words.slice(1) || name;
   }
 
+  // The numbers of a whole deck, given its sections in order, each with its name and its pages in
+  // the order of their tabs, and each page with its name and, when it has one, its id.  The result
+  // holds total and everything, the totals without and with the backup slides, and the sections in
+  // the same order, each with backup and its pages.  Each page holds its id, its name, its slide
+  // name, the step of its name and hidden.  A shown page also holds its number, its labels, whether
+  // it starts its slide, and its place among the shown pages of its slide, stepIndex of stepCount.
+  // A hidden page holds null in place of the number and the labels.
+  function numberDeck(sections) {
+    var shown = [];
+    var numbered = sections.map(function (section) {
+      var backup = isBackupSection(section.name);
+
+      return {
+        backup: backup,
+        pages: section.pages.map(function (page) {
+          var split = splitStep(page.name);
+          var entry = {
+            id: page.id,
+            name: page.name,
+            slideName: split.name,
+            step: split.step,
+            hidden: isHidden(page.name),
+            backup: backup,
+            number: null,
+            labels: null,
+            starts: false,
+            stepIndex: 0,
+            stepCount: 0
+          };
+
+          if (!entry.hidden) {
+            shown.push(entry);
+          }
+
+          return entry;
+        })
+      };
+    });
+    var slideNames = shown.map(function (entry) {
+      return entry.slideName;
+    });
+    var numbers = numberSlides(slideNames);
+    var starts = slideStarts(slideNames);
+    var total = mainTotal(numbers.numbers, shown.map(function (entry) {
+      return entry.backup;
+    }));
+    var counts = {};
+
+    shown.forEach(function (entry, index) {
+      entry.number = numbers.numbers[index];
+      entry.labels = numberLabels(entry.number, total, numbers.total, entry.backup);
+      entry.starts = starts[index];
+      counts[entry.number] = (counts[entry.number] || 0) + 1;
+      entry.stepIndex = counts[entry.number];
+    });
+    shown.forEach(function (entry) {
+      entry.stepCount = counts[entry.number];
+    });
+
+    return {total: total, everything: numbers.total, sections: numbered};
+  }
+
   return {
     splitStep: splitStep,
     isHidden: isHidden,
@@ -112,7 +175,8 @@ function slideNameRules() {
     mainTotal: mainTotal,
     numberLabels: numberLabels,
     fillNumbers: fillNumbers,
-    titleOf: titleOf
+    titleOf: titleOf,
+    numberDeck: numberDeck
   };
 }
 

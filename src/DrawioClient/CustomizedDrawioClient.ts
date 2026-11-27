@@ -60,6 +60,15 @@ export class CustomizedDrawioClient extends DrawioClient<
 	/** An edit of the styles of the deck, which `deck-styles-section.plugin.js` sends. */
 	public readonly onDeckStyleEdit = this.onDeckStyleEditEmitter.asEvent();
 
+	private readonly onSlidePositionEmitter = new EventEmitter<{
+		position: SlidePosition;
+	}>();
+	/** The place of the current page in the saved deck, which `slide-numbers.plugin.js` sends. */
+	public readonly onSlidePosition = this.onSlidePositionEmitter.asEvent();
+
+	/** Whether the slide plugins have received an outline of the deck, so that they number the slides. */
+	private hasDeckOutline = false;
+
 	public linkSelectedNodeWithData(linkedData: unknown) {
 		this.sendCustomAction({
 			action: "linkSelectedNodeWithData",
@@ -123,7 +132,34 @@ export class CustomizedDrawioClient extends DrawioClient<
 
 	/** Gives the slide plugins the outline of the deck as saved on disk. */
 	public updateDeckOutline(outline: DeckOutlineAction["outline"]): void {
+		this.hasDeckOutline = true;
 		this.sendCustomAction({ action: "drawSlidesCodeDeckOutline", outline });
+	}
+
+	/**
+	 * Asks `slide-numbers.plugin.js` what an export of the current page draws in place of the
+	 * slide number, which a dialog of the editor asks when the page draws a number.
+	 */
+	public async chooseExportNumbers(): Promise<ExportNumbersEvent["choice"]> {
+		if (!this.hasDeckOutline) {
+			return "none";
+		}
+		const response = await this.sendCustomActionExpectResponse({
+			action: "drawSlidesCodeExportNumbers",
+			phase: "choose",
+		});
+		if (response.event !== "drawSlidesCodeExportNumbers") {
+			throw new Error("Invalid Response");
+		}
+		return response.choice;
+	}
+
+	/** Tells `slide-numbers.plugin.js` that the export of the chosen slide number has ended. */
+	public endExportNumbers(): void {
+		this.sendCustomAction({
+			action: "drawSlidesCodeExportNumbers",
+			phase: "end",
+		});
 	}
 
 	public updateLiveshareViewState(update: {
@@ -163,6 +199,8 @@ export class CustomizedDrawioClient extends DrawioClient<
 			this.onDeckColorEditEmitter.emit({ edit: evt });
 		} else if (evt.event === "drawSlidesCodeEditStyle") {
 			this.onDeckStyleEditEmitter.emit({ edit: evt });
+		} else if (evt.event === "drawSlidesCodeSlidePosition") {
+			this.onSlidePositionEmitter.emit({ position: evt.position });
 		} else {
 			await super.handleEvent(evt);
 		}

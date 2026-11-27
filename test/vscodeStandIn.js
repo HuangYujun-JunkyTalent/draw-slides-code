@@ -300,6 +300,7 @@ function createStatusBarItem() {
 		texts: [],
 	};
 	item.show = () => (item.shown = true);
+	item.hide = () => (item.shown = false);
 	item.dispose = () => (item.disposed = true);
 	state.statusBarItems.push(item);
 	return new Proxy(item, {

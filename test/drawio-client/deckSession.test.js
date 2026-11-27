@@ -313,4 +313,9 @@ test("a deck of one multi-page file is section 1, and the editor loads the rules
 		SLIDE_PLUGINS.indexOf("slide-name-rules.js") <
 			SLIDE_PLUGINS.indexOf("insert-slide.plugin.js")
 	);
+	assert.ok(
+		SLIDE_PLUGINS.indexOf("slide-name-rules.js") < SLIDE_PLUGINS.indexOf("deck-numbering.js") &&
+			SLIDE_PLUGINS.indexOf("deck-numbering.js") <
+				SLIDE_PLUGINS.indexOf("slide-numbers.plugin.js")
+	);
 });

@@ -33,6 +33,41 @@ export interface SlideNameRules {
 	): NumberLabels;
 	fillNumbers(text: string, labels: NumberLabels): string;
 	titleOf(name: string): string;
+	numberDeck(
+		sections: readonly {
+			name: string;
+			pages: readonly { id?: string; name: string }[];
+		}[]
+	): NumberedDeck;
+}
+
+/** The numbers of a whole deck, as `numberDeck` gives them. */
+export interface NumberedDeck {
+	/** The number of slides outside the backup sections. */
+	readonly total: number;
+	/** The number of slides with the backup slides. */
+	readonly everything: number;
+	readonly sections: readonly {
+		readonly backup: boolean;
+		readonly pages: readonly NumberedPage[];
+	}[];
+}
+
+/** A page of a deck with its number, as `numberDeck` gives it, or null in place of the numbers of a hidden page. */
+export interface NumberedPage {
+	readonly id?: string;
+	readonly name: string;
+	readonly slideName: string;
+	readonly step: number;
+	readonly hidden: boolean;
+	readonly backup: boolean;
+	readonly number: number | null;
+	readonly labels: NumberLabels | null;
+	/** Whether the page starts its slide. */
+	readonly starts: boolean;
+	/** The place of the page among the shown pages of its slide, from 1, or 0 on a hidden page. */
+	readonly stepIndex: number;
+	readonly stepCount: number;
 }
 
 export const nameRules: SlideNameRules =

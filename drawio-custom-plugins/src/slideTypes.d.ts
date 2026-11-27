@@ -7,10 +7,15 @@ declare type DrawSlidesCodeAction =
     | SlideTemplatesAction
     | SlideSettingsAction
     | StyleUseAction
-    | DeckOutlineAction;
+    | DeckOutlineAction
+    | ExportNumbersAction;
 
 /** The events that the slide plugins send the extension. */
-declare type DrawSlidesCodeEvent = DeckColorEditEvent | DeckStyleEditEvent;
+declare type DrawSlidesCodeEvent =
+    | DeckColorEditEvent
+    | DeckStyleEditEvent
+    | SlidePositionEvent
+    | ExportNumbersEvent;
 
 /** The pages of the templates of a deck, for insert-slide.plugin.js. */
 declare interface SlideTemplatesAction {
@@ -142,3 +147,54 @@ declare interface DeckOutlineSection {
     /** Each page with the id of its `<diagram>`, which a page without one lacks, and its name. */
     pages: { id?: string; name: string }[];
 }
+
+/**
+ * The place of the current page in the saved deck, which `slide-numbers.plugin.js` sends after a
+ * new outline and after a switch of pages, for the status bar of VS Code.
+ */
+declare interface SlidePositionEvent {
+    event: "drawSlidesCodeSlidePosition";
+    position: SlidePosition;
+}
+
+declare interface SlidePosition {
+    /** Whether the saved section file of the drawing holds the current page, by its id. */
+    saved: boolean;
+    hidden: boolean;
+    /** The labels that `%slide%` and `%slides%` take on the page, or null on a page that draws the tokens. */
+    slide: string | null;
+    slides: string | null;
+    backup: boolean;
+    /** The place of the page among the shown pages of its slide, from 1, or 0 when the page has no number. */
+    step: number;
+    steps: number;
+    /** The section file of the drawing. */
+    section: { number: number; name: string } | null;
+    /** The section files with unsaved changes, as the outline names them. */
+    unsaved: string[];
+    /** The reason why the deck does not read, as the outline gives it. */
+    problem?: string;
+}
+
+/**
+ * The choice of the slide number in an export of the current page that the extension asks for,
+ * `choose`, before it sends the action `export`, and the end of that export, `end`, after which
+ * the editor draws the numbers again.
+ */
+declare interface ExportNumbersAction {
+    action: "drawSlidesCodeExportNumbers";
+    phase: "choose" | "end";
+}
+
+/**
+ * The answer of `slide-numbers.plugin.js` to the phase `choose`: what the export draws in place of
+ * `%slide%` and `%slides%`, `none` when the current page draws no number, so that no dialog was
+ * shown, or null when the user closed the dialog.
+ */
+declare interface ExportNumbersEvent {
+    event: "drawSlidesCodeExportNumbers";
+    choice: ExportNumbersChoice | "none" | null;
+}
+
+/** What an export draws in place of the tokens: the numbers, the tokens themselves, or no label. */
+declare type ExportNumbersChoice = "numbers" | "placeholders" | "nothing";
