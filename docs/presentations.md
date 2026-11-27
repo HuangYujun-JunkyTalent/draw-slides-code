@@ -206,13 +206,45 @@ A name that ends in no `-<step>` is step 1.
 Give two different slides two different names, or the build takes them for the steps of one slide.
 A page whose name ends in `-hide`, such as `reset-metrics-example-1-hide`, stays in its file and out of the deck, and takes no slide number.
 
+## The Slides list on the left of the editor shows the slides of the deck
+
+The editor of a section file shows the Slides list on the left, where draw.io keeps the shapes.
+In the themes `kennedy`, the default of the setting `drawSlidesCode.theme`, and `simple`, two tabs at the top of that pane, Slides and Shapes, switch between the list and the shapes, and Slides is chosen when the editor opens.
+The themes `min` and `sketch` keep the shapes in a floating window, and there the list is a floating window of its own on the left, shown when the editor opens.
+The window of the shapes then moves to the right of the list.
+The item Slides after the item Shapes of the menus, such as View, shows and hides the list.
+
+The list holds every section of the deck in the order of the section numbers, each under a heading of its number and its title, such as `2 Results` for `2-results.drawio.xml`.
+A row of a slide holds the slide number, a preview and the title of the slide.
+The title is the slide name with spaces in place of its hyphens and a capital first letter, such as `Point wise probability` for the page `point-wise-probability-1`.
+The outline of the HTML file and the bookmarks of the PDF give the slide the same title.
+The later steps of a slide sit indented under its row as `step 2`, `step 3` and so on, and the triangle before the slide hides and shows them.
+A page whose name ends in `-hide` is a short gray row without a number, such as `Reset metrics example (hidden)`.
+A backup section heads its slides as the other sections do, and its slides carry the numbers past the total.
+
+The rows of the section file in the editor follow its page tabs.
+A click on a row selects its page, as a click on its page tab does, and the up and down arrow keys select the page of the row above or below while the list has the focus.
+The row of the current page has a frame, and the list scrolls to it after each switch of pages.
+The previews are drawn while the editor is idle, for the rows in view and the rows near them.
+The preview of the current page changes when the user leaves the page after an edit.
+Drawing a preview changes nothing in the section file.
+
+The rows of the other section files of the deck are gray and have no previews, and they show those files as saved on disk.
+A click on a gray row opens its section file in the editor of the extension, or brings the editor of the file to the front when the file is open, and selects the page of the row there.
+The up and down arrow keys stay among the rows of the section file in the editor.
+
+The list numbers the deck as saved on disk, as the section on the slide number below says, so a page added since the last save shows no number until the save.
+While a section file of the deck has unsaved changes, the header of the list names the file, such as `⚠ Unsaved changes in 1-opening.drawio.xml. The numbers count the saved section files.`
+A deck that the build cannot read, such as one with two section files of one number, shows the reason in the header and the rows of the section file in the editor alone.
+A drawing outside the section files of a deck, such as a template, shows its pages in the list, with neither numbers nor sections.
+
 ## The template defines the slide numbers, the formulas and the colors of a slide
 
 The table points to the place of each part of a slide, and the sections below say more.
 
 | what the slide shows | where it is defined |
 |---|---|
-| `45/61` at the bottom right of every slide that carries the number cell, which the title slide of the template does not | a cell holding `%slide%/%slides%`, which the build fills in |
+| `45/61` at the bottom right of every slide that carries the number cell, which the title slide of the template does not | a cell holding `%slide%/%slides%`, which the build fills in and the editor draws as the numbers |
 | a formula inside a sentence | `\(...\)` in the label, typeset by MathJax in draw.io |
 | a colored formula such as `\textcolor{green}{F}` | the setting `drawSlidesCode.colors` of `.vscode/settings.json` of the deck, whose colors the extension gives the editor and the build gives each page |
 | the title, the body and the fonts | the pages of the template of the deck, `templates/slides.drawio.xml` by default, which the set-up copies from `deck-templates/slide-format.drawio.xml` |
@@ -224,7 +256,21 @@ A text cell whose value holds `%slide%` gets the number of the slide, and `%slid
 The number cell of the template holds `%slide%/%slides%`, so the slide shows `45/61`.
 The number of slides leaves out the slides of a section file whose name contains `backup-slides`, such as `7-backup-slides.drawio.xml`.
 Those slides go on with the numbers past the total, and their `%slides%` adds the total with the backup slides, so after 40 slides and 14 backup slides the first backup slide shows `41/40-54`.
-The editor shows the tokens themselves, because only the build fills them in.
+
+The editor of a section file draws the numbers in place of the tokens, as the build would number the deck saved on disk, so the number cell reads `45/61` on screen as well.
+The file keeps `%slide%` and `%slides%`, and so do a copy of the cell, Find and Replace, and a label being edited, which shows the tokens.
+Autosize sizes the cell to the tokens as well.
+A page added since the last save of its file, a page whose name ends in `-hide`, and a drawing outside the section files of a deck, such as a template, draw the tokens.
+While a section file of the deck has unsaved changes, the numbers leave those changes out until the save.
+The status bar of VS Code shows the place of the current page, such as `Slide 12/61`, with its step and its section in the tooltip, and `Slide 41/40-54` on a backup slide.
+A warning sign before the text, and the tooltip, tell of a section file of the deck with unsaved changes.
+
+A picture of the current page first asks what it shows in place of the slide number, in a dialog of the editor.
+The pictures that ask are those of Copy as Image and Copy as SVG, of the exports of draw.io to PNG and to SVG, and of the command Export of the extension to a `.png` or a `.svg` file.
+The dialog offers the number, such as `Numbers, 3/3`, the tokens, `Placeholders, %slide%/%slides%`, and `No number`, which leaves the whole label of the number cell empty.
+The choice made last is the first button, until the editor reloads.
+The dialog opens only when the current page draws a number and the picture holds a cell with a token, so a copy of other cells copies at once.
+Print and the export to PDF ask nothing and show the numbers of the screen.
 
 The cell is right-aligned on one line, 200 px wide at x 1696 and y 1037, so the number ends at x 1896 and a longer number grows to the left and stays on the page.
 Its style is `text;html=1;strokeColor=none;fillColor=none;align=right;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;spacingTop=0;spacingBottom=0;spacingLeft=0;spacingRight=0;fontSize=22;fontFamily=Helvetica;fontColor=#000000;`.
@@ -545,7 +591,7 @@ With `drawSlidesCode.slides` on, the extension loads the plugins in its folder `
   `deck-style-rules.js` holds the rules of a give and of an update, which the plugin and the extension share.
 - `deck-color-links.plugin.js` draws each use of a color linked to a color of the deck in the value of that color, as the section on the links above says.
   The plugin takes a link out when another option of draw.io changes the color, gives a pasted shape the current values of its links, and starts a new undo history after a new name or a removal of a color.
-- `slide-settings.js` receives the settings that the extension sends after a change, and passes them to `math-definitions.plugin.js`, `deck-colors.plugin.js`, `deck-color-links.plugin.js`, `deck-colors-section.plugin.js`, `deck-styles-section.plugin.js` and `list-styles.plugin.js`, as the paragraph after the templates says.
+- `slide-settings.js` receives the settings that the extension sends after a change, and passes them to `math-definitions.plugin.js`, `deck-colors.plugin.js`, `deck-color-links.plugin.js`, `deck-colors-section.plugin.js`, `deck-styles-section.plugin.js`, `list-styles.plugin.js` and `slide-navigator.plugin.js`, as the paragraph after the templates says.
 - `single-page.plugin.js` keeps a page of the size of the setting `drawSlidesCode.slideSize`, 1920 by 1080 by default, at one page in the page view, so content past the edge is cut as the build cuts it.
 - `click-through.plugin.js` lets a click on the empty inside of a shape or a text box without fill select the shape behind it.
 - `edit-at-click.plugin.js` keeps the view still when a double-click starts editing a label, and puts the caret at the character under the double-click.
@@ -558,6 +604,14 @@ With `drawSlidesCode.slides` on, the extension loads the plugins in its folder `
 - `page-attribute-order.plugin.js` writes the attributes of `<mxGraphModel>` of every page that the editor saves in one order, the order of the page on screen, which the template and the section files hold.
   Without it, the editor writes a page off screen whose cells changed, such as a page that a merge of a rewritten file reached, with `page` moved after `grid`, so a save changes the section file although no cell changed.
 - `deck-pictures.plugin.js` draws a picture whose style names a file of the presentation, such as `image=assets/plot.png`, from that file.
+- `graph-hooks.js` keeps the changes that `deck-pictures.plugin.js`, `deck-color-links.plugin.js` and `single-page.plugin.js` make to how the editor draws a page.
+  The previews of the Slides list apply them, so a preview draws the pictures, the linked colors and the page of a slide as the editor does.
+- `slide-name-rules.js` holds the rules of the page names and of the section files, which number the slides and give each slide its title, as the section on the file names and the page names above says.
+  The build reads the same file, so the editor and the built formats give a slide one number and one title.
+- `deck-numbering.js` numbers the deck as saved on disk, from the outline of the section files that the extension sends the editor of each section file.
+  The extension sends the outline when the editor opens, after each save, and after a section file is added, renamed or deleted or gains or loses unsaved changes.
+- `slide-numbers.plugin.js` draws `%slide%` and `%slides%` as those numbers, asks what a picture of the current page shows in their place, and gives the status bar the place of the current page, as the section on the slide number above says.
+- `slide-navigator.plugin.js` shows the Slides list, as the section on the Slides list above says.
 - `insert-slide.plugin.js` adds *Insert slide* to the menus *Insert* and *Pages*, with one entry per page of each template, as the paragraph after the list styles says.
 - `deck-files.js` gives the plugins that read a file of the presentation, such as a video or a picture, the address of the file in the editor.
 - `media-bar.js` holds the bars of controls of a video and of a page, which `media.plugin.js` uses and the HTML file shares.
