@@ -5,6 +5,44 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## yujunhuang.drawslidescode [0.3.0]
+
+### Added
+
+- The editor of a section file shows the Slides list on the left, through the plugin `slide-navigator.plugin.js`.
+  In the themes kennedy and simple, the tabs Slides and Shapes at the top of the pane of the shapes switch between the list and the shapes.
+  In the themes min and sketch, the list is a floating window.
+  The item Slides of the menus, such as View, shows and hides the list.
+  Each section of the deck heads its slides, and a row of a slide holds the slide number, a preview and the title that the HTML file and the PDF give the slide.
+  The later steps of a slide sit under it and collapse, and a page whose name ends in `-hide` is a short gray row.
+  A click on a row selects its page, and the list follows the current page.
+  The slides of the other section files show in gray, and a click on one opens its file, or brings its editor to the front, at that slide.
+  The previews draw a copy of each page while the editor is idle, and change nothing in the file.
+- The editor of a section file draws `%slide%` and `%slides%` as the numbers of the deck saved on disk, through the plugin `slide-numbers.plugin.js`, while the file keeps the tokens.
+  The status bar shows the place of the current page, such as `Slide 12/61`.
+  The status bar and the header of the Slides list warn while a section file of the deck has unsaved changes, which the numbers leave out until the save.
+- A picture of the current page first asks whether it shows the slide number as the number, as the tokens or not at all.
+  Copy as Image, Copy as SVG, the exports of draw.io to PNG and to SVG, and the command Export of the extension to PNG or SVG ask so.
+  The dialog opens only when the page draws a number, and it offers the last choice first.
+- The command Normalize Section Files and the mode `normalize` of the command line write each section file of a deck in the form of the editor.
+  A look at a page in the editor then leaves the file as it is.
+  The command changes no cell.
+  `normalize --check` only reads, and ends with exit status 1 when a file is out of that form.
+  Every build warns of a section file out of that form and names the pages that the editor would rewrite.
+
+### Changed
+
+- The build and the plugins of the editor read the rules of the page names from one file, `drawio-custom-plugins/slides/slide-name-rules.js`, so the editor and the built formats give a slide one number and one title.
+
+### Fixed
+
+- The editor keeps the final line break of a file, where it took the line break out when it wrote the file.
+- The editor writes an edit of a drawing to its document in a time proportional to the size of the drawing.
+  The formatting of the text grew much faster before, and took most of a second per edit of a large drawing.
+  Edits that follow one another quickly reach the document in their order.
+- The build reads an empty page written as `<diagram .../>` as a page of its own, where it took the page after it into the empty page.
+  The build reads the name of a page from the page alone, where a page without a name took the name of a cell inside it.
+
 ## yujunhuang.drawslidescode [0.2.2]
 
 ### Changed
