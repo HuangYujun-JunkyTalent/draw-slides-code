@@ -9,22 +9,29 @@
 //
 // The history keeps the number of edits of the setting "drawSlidesCode.undoHistorySize", which the
 // extension gives the plugin in window.drawSlidesCodeSettings and, after a change, through
-// onSlideSettingsChange of slide-settings.js.  A smaller number drops the oldest edits first.
+// onSlideSettingsChange of slide-settings.js.  The extension checks the value, as
+// readLiveSlideSettings of src/DrawioClient/slideSettings.ts says.  A smaller number drops the
+// oldest edits first.
 //
 // The undo and the redo of a move, an insert or a removal of a page go by the ids of the pages
 // beside it, where draw.io goes by the index alone.  A merged change of the file that adds or removes
 // pages before the moved pages therefore leaves the undo of a move or a removal of pages right.  The
 // undo of a new name of a page gives the name before, and its redo the name after, whatever name the
 // page holds at the time.
-// After a merge, the plugin also gives the pages the order and the names of the merged file, outside
-// the history, because the merge leaves the order and the names of a moved or renamed page as they
-// were when the merged text lacks the move, such as after Edit > Undo of VS Code.
+//
+// The extension writes each autosave of the drawing into the document, so the document holds the
+// drawing whenever a change of the document arrives.  Each merge therefore compares the merged text
+// with the drawing, where draw.io compares it with the file as it was loaded or last merged, and the
+// drawing takes every change of the text.  The change may take back an edit of the cells, an insert,
+// a removal, a move or a new name of a page, such as after Edit > Undo of VS Code.
 //
 // Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y, or Cmd in place of Ctrl, in a text field of the Format panel or
 // of a dialog stop at the document of the page, so the browser undoes the typing in the field.
 // Without the plugin, the keys reach the listener of the webview of VS Code on the window, which
-// undoes the text document of the drawing instead.  The label editor of the graph keeps the keys of
-// draw.io.
+// undoes the text document of the drawing instead.  Draw.io leaves the keys of every INPUT alone,
+// so on a checkbox or a radio button outside a dialog, such as Fill of the Format panel after a
+// click, the plugin runs the undo and the redo of the drawing.  The label editor of the graph keeps
+// the keys of draw.io.
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
 // drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
@@ -113,8 +120,8 @@ Draw.loadPlugin(function (ui) {
   function applySize(settings) {
     var size = (settings != null) ? settings.undoHistorySize : null;
 
-    if (typeof size == 'number' && size >= 1 && isFinite(size)) {
-      manager.size = Math.floor(size);
+    if (typeof size == 'number') {
+      manager.size = size;
       fitHistory();
     }
   }
@@ -125,9 +132,9 @@ Draw.loadPlugin(function (ui) {
     onSlideSettingsChange(applySize);
   }
 
-  // The place of a page among the pages: the ids of the pages before and after it, null at an end,
-  // and its index, for a page whose two neighbours are both gone.
-  function placeAt(pages, index) {
+  // The neighbours of a page among the pages: the ids of the pages before and after it, null at an
+  // end, and its index, for a page whose two neighbours are both gone.
+  function neighboursAt(pages, index) {
     return {
       before: (index > 0) ? pages[index - 1].getId() : null,
       after: (index < pages.length - 1) ? pages[index + 1].getId() : null,
@@ -145,34 +152,35 @@ Draw.loadPlugin(function (ui) {
     return -1;
   }
 
-  // The index at which a page goes into the pages, which do not hold it, to stand at the place.
-  function indexForPlace(pages, place) {
-    var before = (place.before != null) ? indexOfId(pages, place.before) : -1;
+  // The index at which a page goes into the pages, which do not hold it, to stand between the
+  // neighbours.
+  function indexBetween(pages, neighbours) {
+    var before = (neighbours.before != null) ? indexOfId(pages, neighbours.before) : -1;
 
     if (before >= 0) {
       return before + 1;
     }
 
-    var after = (place.after != null) ? indexOfId(pages, place.after) : -1;
+    var after = (neighbours.after != null) ? indexOfId(pages, neighbours.after) : -1;
 
     if (after >= 0) {
       return after;
     }
 
-    if (place.before == null) {
+    if (neighbours.before == null) {
       return 0;
     }
 
-    if (place.after == null) {
+    if (neighbours.after == null) {
       return pages.length;
     }
 
-    return Math.min(place.index, pages.length);
+    return Math.min(neighbours.index, pages.length);
   }
 
-  // A move of one page.  The first execution keeps the place of the page before and after the move,
-  // and each replay takes the page back to the other place.  A replay of a page that is gone moves
-  // nothing.
+  // A move of one page.  The first execution keeps the neighbours of the page before and after the
+  // move, and each replay takes the page back between the other neighbours.  A replay of a page
+  // that is gone moves nothing.
   var movePageExecute = MovePage.prototype.execute;
 
   MovePage.prototype.execute = function () {
@@ -191,18 +199,18 @@ Draw.loadPlugin(function (ui) {
         return movePageExecute.apply(this, arguments);
       }
 
-      var from = placeAt(pages, this.oldIndex);
+      var from = neighboursAt(pages, this.oldIndex);
       var result = movePageExecute.apply(this, arguments);
       this.drawSlidesCodeMove = {
         pageId: page.getId(),
-        places: [from, placeAt(this.ui.pages, mxUtils.indexOf(this.ui.pages, page))],
+        neighbours: [from, neighboursAt(this.ui.pages, mxUtils.indexOf(this.ui.pages, page))],
         next: 0
       };
 
       return result;
     }
 
-    var place = move.places[move.next];
+    var neighbours = move.neighbours[move.next];
     move.next = 1 - move.next;
     var index = indexOfId(pages, move.pageId);
 
@@ -211,7 +219,7 @@ Draw.loadPlugin(function (ui) {
     } else {
       var others = pages.slice(0, index).concat(pages.slice(index + 1));
       this.oldIndex = index;
-      this.newIndex = indexForPlace(others, place);
+      this.newIndex = indexBetween(others, neighbours);
     }
 
     return movePageExecute.apply(this, arguments);
@@ -242,8 +250,8 @@ Draw.loadPlugin(function (ui) {
     return renamePageExecute.apply(this, arguments);
   };
 
-  // An insert or a removal of a page.  Each removal keeps the place of the page, and each insert
-  // that follows a removal puts the page back at that place.
+  // An insert or a removal of a page.  Each removal keeps the neighbours of the page, and each
+  // insert that follows a removal puts the page back between them.
   var changePageExecute = ChangePage.prototype.execute;
 
   ChangePage.prototype.execute = function () {
@@ -254,74 +262,26 @@ Draw.loadPlugin(function (ui) {
         var index = indexOfId(pages, this.relatedPage.getId());
 
         if (index >= 0) {
-          this.drawSlidesCodePlace = placeAt(pages, index);
+          this.drawSlidesCodeNeighbours = neighboursAt(pages, index);
         }
-      } else if (this.drawSlidesCodePlace != null &&
+      } else if (this.drawSlidesCodeNeighbours != null &&
         indexOfId(pages, this.relatedPage.getId()) < 0) {
-        this.index = indexForPlace(pages, this.drawSlidesCodePlace);
+        this.index = indexBetween(pages, this.drawSlidesCodeNeighbours);
       }
     }
 
     return changePageExecute.apply(this, arguments);
   };
 
-  // Gives the pages the order and the names of the pages of the merged file, when the two hold the
-  // same ids, without an edit of the history.
-  function followMergedPages(merged) {
-    var pages = ui.pages;
-
-    if (pages == null || merged == null || merged.length != pages.length) {
-      return;
-    }
-
-    var ordered = merged.map(function (page) {
-      return ui.getPageById(page.getId());
-    });
-
-    if (ordered.some(function (page) { return page == null; })) {
-      return;
-    }
-
-    var isChanged = false;
-
-    ordered.forEach(function (page, index) {
-      var name = merged[index].getName();
-
-      if (pages[index] !== page) {
-        isChanged = true;
-      }
-
-      if (page.getName() != name) {
-        page.setName(name);
-        isChanged = true;
-      }
-    });
-
-    if (isChanged) {
-      pages.splice.apply(pages, [0, pages.length].concat(ordered));
-      graph.updatePlaceholders();
-      ui.editor.fireEvent(new mxEventObject('pagesPatched', 'patches', []));
-    }
-  }
-
+  // Compares each merge with the drawing, which the document holds after each autosave, so that the
+  // drawing takes every change of the merged text.
   DrawioFile.prototype.mergeFile = (function (mergeFile) {
-    return function (file, success) {
-      var args = Array.prototype.slice.call(arguments);
-      args[1] = function () {
-        if (file != null && file.ui == ui) {
-          try {
-            followMergedPages(file.getShadowPages());
-          } catch (error) {
-            console.error('undo-history.plugin.js: the pages could not follow the merged file', error);
-          }
-        }
+    return function () {
+      if (this.ui == ui && ui.pages != null) {
+        this.setShadowPages(ui.clonePages(ui.pages, true));
+      }
 
-        if (success != null) {
-          return success.apply(this, arguments);
-        }
-      };
-
-      return mergeFile.apply(this, args);
+      return mergeFile.apply(this, arguments);
     };
   })(DrawioFile.prototype.mergeFile);
 
@@ -330,14 +290,33 @@ Draw.loadPlugin(function (ui) {
       (evt.keyCode == KEY_Z || (evt.keyCode == KEY_Y && !evt.shiftKey));
   }
 
+  // The types of an INPUT that takes typing, whose undo keys the browser handles in the field.
+  var TYPED_INPUTS = ['', 'text', 'search', 'url', 'tel', 'email', 'password', 'number'];
+
   function isTextField(element) {
     return element != null && element != graph.cellEditor.textarea &&
-      (element.nodeName == 'INPUT' || element.nodeName == 'TEXTAREA' || element.isContentEditable);
+      ((element.nodeName == 'INPUT' &&
+        TYPED_INPUTS.indexOf(String(element.getAttribute('type') || '').toLowerCase()) >= 0) ||
+        element.nodeName == 'TEXTAREA' || element.isContentEditable);
+  }
+
+  // An INPUT that takes no typing, such as a checkbox of the Format panel, outside a dialog.
+  function isOtherInput(element) {
+    return element != null && element.nodeName == 'INPUT' && !isTextField(element) &&
+      (ui.dialogs == null || ui.dialogs.length == 0);
   }
 
   document.addEventListener('keydown', function (evt) {
-    if (isUndoKey(evt) && isTextField(evt.target)) {
+    if (!isUndoKey(evt)) {
+      return;
+    }
+
+    if (isTextField(evt.target)) {
       evt.stopPropagation();
+    } else if (isOtherInput(evt.target)) {
+      evt.preventDefault();
+      evt.stopPropagation();
+      ui.actions.get((evt.shiftKey || evt.keyCode == KEY_Y) ? 'redo' : 'undo').funct();
     }
   });
 });

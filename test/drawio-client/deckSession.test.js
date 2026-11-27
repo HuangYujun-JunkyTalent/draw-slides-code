@@ -351,6 +351,22 @@ test("each page of the outline names the pages that the links of its cells and o
 	]);
 });
 
+test("the extension and the Slides list read the links to pages with one plain script, which the editor loads as a script", () => {
+	const text =
+		'<UserObject link="data:page/id,table-1"/><mxCell value="&lt;a href=&quot;data:page/id,plot-1&quot;&gt;" />' +
+		"<UserObject link='data:page/id,table-1'/>";
+	const script = fs.readFileSync(
+		path.resolve(__dirname, "../../drawio-custom-plugins/slides/page-links.js"),
+		"utf8"
+	);
+	const inEditor = new Function("module", `${script}\nreturn [pageLinkTargets, PAGE_LINK_PREFIX];`)(undefined);
+	const required = require("../../drawio-custom-plugins/slides/page-links.js");
+	assert.deepEqual(inEditor[0](text), ["table-1", "plot-1"]);
+	assert.deepEqual(required.pageLinkTargets(text), ["table-1", "plot-1"]);
+	assert.equal(inEditor[1], "data:page/id,");
+	assert.equal(required.PAGE_LINK_PREFIX, "data:page/id,");
+});
+
 test("a deck of one multi-page file is section 1", () => {
 	standIn.resetState();
 	const deck = folderWith({

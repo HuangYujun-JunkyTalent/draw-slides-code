@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Undo and Redo first show the page on which the edit was made.
 - The undo of a move, an insert or a removal of pages puts each page back beside the pages that were beside it, so a change of the text merged in the meantime leaves the undo right.
 - Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y in a text field of the Format panel or of a dialog undo the typing in the field, where they reached the undo of the text document in VS Code.
+  On a checkbox or a radio button outside a dialog, such as *Fill* of the Format panel after a click, they undo and redo the edits of the drawing.
+- A change of the text of a section file merged into its drawing, such as *Edit › Undo* of VS Code, gives the drawing every change of the text: its cells, its pages, their order and their names follow the text.
+  The drawing kept an edit of a cell or a deletion of a slide that the text took back, and the next edit of the drawing wrote it into the text again.
 - The build and the plugins of the editor read the checks of a slide name that starts two slides and of steps out of order from `drawio-custom-plugins/slides/slide-name-rules.js`, so a move in the Slides list warns as the build does.
 
 ## yujunhuang.drawslidescode [0.3.0]

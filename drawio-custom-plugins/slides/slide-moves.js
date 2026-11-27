@@ -14,7 +14,7 @@
 // The script numbers the deck before and after the change with numberDeck of slide-name-rules.js,
 // and warns when the change makes a slide name disappear, joins two slides of one name, adds a
 // name that starts two slides or a slide whose steps do not run 1, 2, 3, leaves the pages of a
-// slide in another section file under the old slide name, or removes or hides a page that a link
+// slide in a later section file under the old slide name, or removes or hides a page that a link
 // leads to.  A link counts while the page that holds it stays in the deck.  The checks of the
 // names compare the slide names and not the slide numbers, which a move shifts.  An operation on
 // the slide or the step of a row leaves the slide name of that row out of the names that disappear
@@ -171,7 +171,7 @@ function slideMoves(nameRules) {
   // What the row of a page of the drawing moves: a slide carries its first page through its last
   // step in the drawing, the hidden pages between them included, and a step or a hidden page
   // carries its own page.  The result holds the kind of the row, slide, step or hidden, the first
-  // and the last index of its pages, its slide name and the place of the page in its slide.
+  // and the last index of its pages, and its slide name.
   function blockOf(deck, id) {
     var pages = drawingPages(deck);
     var index = indexOfId(pages, id);
@@ -186,9 +186,7 @@ function slideMoves(nameRules) {
       kind: entry.hidden ? 'hidden' : entry.starts ? 'slide' : 'step',
       start: index,
       end: index,
-      slideName: entry.slideName,
-      step: entry.step,
-      stepIndex: entry.stepIndex
+      slideName: entry.slideName
     };
 
     if (block.kind == 'slide') {
@@ -256,179 +254,213 @@ function slideMoves(nameRules) {
     return rules.isHidden(pageName) ? rules.hiddenName(name) : name;
   }
 
-  // The warnings of a change, from the surveys before and after it.  The options name the slide
-  // names to leave out of the names that disappear or join, and the ids of the pages that stay a
-  // slide of their own.
-  function warningsOf(deck, before, after, options) {
-    var warnings = [];
-    var seen = {};
+  function warning(kind, key, text) {
+    return {kind: kind, key: key, text: text};
+  }
 
-    function add(kind, key, text, asks) {
-      if (!seen[kind + '\u0000' + key]) {
-        seen[kind + '\u0000' + key] = true;
-        warnings.push({kind: kind, text: text, asks: asks !== false});
-      }
-    }
+  // The ids of the shown pages of the drawing in a survey, as the keys of an object.
+  function shownIdsOf(view) {
+    var ids = Object.create(null);
 
-    var shownAfter = Object.create(null);
-
-    after.drawing.forEach(function (entry) {
+    view.drawing.forEach(function (entry) {
       if (!entry.hidden) {
-        shownAfter[entry.id] = true;
+        ids[entry.id] = true;
       }
     });
 
-    if (!deck.plain) {
-      var exempt = options.exempt || [];
-      var countsBefore = slideCounts(before);
-      var countsAfter = slideCounts(after);
+    return ids;
+  }
 
-      // A slide of its own whose first page or whose next page joins the slide next to it.
-      if (options.own != null && options.own.length > 0) {
-        var own = Object.create(null);
-
-        options.own.forEach(function (id) {
-          own[id] = true;
-        });
-
-        var ownShown = after.shown.filter(function (entry) {
-          return entry.drawing && own[entry.id];
-        });
-
-        if (ownShown.length > 0) {
-          var first = ownShown[0];
-          var last = ownShown[ownShown.length - 1];
-          var next = after.shown[after.shown.indexOf(last) + 1];
-          var previous = after.shown[after.shown.indexOf(first) - 1];
-
-          if (!first.starts && previous != null) {
-            add('joins', first.slideName, 'The slide ' + quoted(first.slideName) +
-              ' joins the slide of the same name before it.');
-          }
-
-          if (next != null && !next.starts) {
-            add('joins', next.slideName, 'The slide ' + quoted(next.slideName) +
-              ' joins the slide of the same name after it.');
-          }
-        }
-      }
-
-      Object.keys(countsBefore).forEach(function (name) {
-        var count = countsAfter[name] || 0;
-
-        if (exempt.indexOf(name) >= 0 || count >= countsBefore[name]) {
-          return;
-        }
-
-        if (count == 0) {
-          add('disappears', name, 'The slide name ' + quoted(name) + ' disappears from the deck.');
-        } else {
-          add('joins', name, countsBefore[name] + ' slides named ' + quoted(name) + ' join into ' +
-            count + '.');
-        }
-      });
-
-      var namesBefore = before.shown.map(function (entry) {
-        return entry.slideName;
-      });
-      var namesAfter = after.shown.map(function (entry) {
-        return entry.slideName;
-      });
-      var repeatedBefore = Object.create(null);
-
-      rules.repeatedNames(namesBefore).forEach(function (repeated) {
-        repeatedBefore[repeated.name] = true;
-      });
-      rules.repeatedNames(namesAfter).forEach(function (repeated) {
-        if (!repeatedBefore[repeated.name]) {
-          add('repeated', repeated.name, 'The name ' + quoted(repeated.name) + ' would start slides ' +
-            listed(repeated.numbers.map(String)) + ', which the build counts as different slides.');
-        }
-      });
-
-      var problemsBefore = {};
-
-      function problemKey(problem) {
-        return problem.name + '\u0000' + problem.steps.join(',');
-      }
-
-      rules.stepProblems(namesBefore, before.shown.map(function (entry) {
-        return entry.step;
-      })).forEach(function (problem) {
-        problemsBefore[problemKey(problem)] = true;
-      });
-      rules.stepProblems(namesAfter, after.shown.map(function (entry) {
-        return entry.step;
-      })).forEach(function (problem) {
-        if (!problemsBefore[problemKey(problem)]) {
-          add('steps', problemKey(problem), 'Slide ' + problem.number + ', ' + quoted(problem.name) +
-            ', would have the steps ' + listed(problem.steps.map(String)) +
-            ' in page order, where 1 to ' + problem.steps.length + ' is expected.');
-        }
-      });
-
-      // A slide that runs on into another section file and loses a page of the drawing leaves its
-      // pages in that file under the old slide name.
-      var slidesBefore = slidesOf(before);
-      var byKey = {};
-
-      after.all.forEach(function (entry) {
-        byKey[entry.key] = entry;
-      });
-
-      Object.keys(slidesBefore).forEach(function (number) {
-        var entries = slidesBefore[number];
-        var drawingIds = entries.filter(function (entry) {
-          return entry.drawing;
-        }).map(function (entry) {
-          return entry.id;
-        });
-        var others = entries.filter(function (entry) {
-          return !entry.drawing;
-        });
-
-        if (drawingIds.length == 0 || others.length == 0) {
-          return;
-        }
-
-        var numbersAfter = {};
-
-        others.forEach(function (entry) {
-          numbersAfter[byKey[entry.key].number] = true;
-        });
-
-        var kept = Object.create(null);
-
-        after.shown.forEach(function (entry) {
-          if (entry.drawing && numbersAfter[entry.number]) {
-            kept[entry.id] = true;
-          }
-        });
-
-        // A page that the change removes or hides leaves the slide on purpose, unless the pages of
-        // the other file then keep the slide name without a page of the drawing.
-        if (drawingIds.every(function (id) {
-          return kept[id] || !shownAfter[id];
-        }) && Object.keys(kept).length > 0) {
-          return;
-        }
-
-        var bySection = {};
-
-        others.forEach(function (entry) {
-          (bySection[entry.section] = bySection[entry.section] || []).push(entry.name);
-        });
-        Object.keys(bySection).forEach(function (section) {
-          add('runsOn', section + '\u0000' + number, 'The ' +
-            (bySection[section].length > 1 ? 'pages ' : 'page ') + listed(bySection[section]) +
-            ' of ' + fileName(deck.sections[section]) + ' keep the slide name ' +
-            quoted(entries[0].slideName) + '.');
-        });
-      });
+  // A slide of its own, the pages of the ids given, whose first page or whose next page joins the
+  // slide next to it.
+  function joinWarnings(after, ownIds) {
+    if (ownIds == null || ownIds.length == 0) {
+      return [];
     }
 
-    // A link that leads to a page that the change removes or hides, from a page that the deck still
-    // shows after the change.
+    var own = Object.create(null);
+
+    ownIds.forEach(function (id) {
+      own[id] = true;
+    });
+
+    var ownShown = after.shown.filter(function (entry) {
+      return entry.drawing && own[entry.id];
+    });
+
+    if (ownShown.length == 0) {
+      return [];
+    }
+
+    var first = ownShown[0];
+    var last = ownShown[ownShown.length - 1];
+    var next = after.shown[after.shown.indexOf(last) + 1];
+    var previous = after.shown[after.shown.indexOf(first) - 1];
+    var found = [];
+
+    if (!first.starts && previous != null) {
+      found.push(warning('joins', first.slideName, 'The slide ' + quoted(first.slideName) +
+        ' joins the slide of the same name before it.'));
+    }
+
+    if (next != null && !next.starts) {
+      found.push(warning('joins', next.slideName, 'The slide ' + quoted(next.slideName) +
+        ' joins the slide of the same name after it.'));
+    }
+
+    return found;
+  }
+
+  // A slide name that disappears, or whose slides join into fewer, apart from the names exempt.
+  function countWarnings(before, after, exempt) {
+    var countsBefore = slideCounts(before);
+    var countsAfter = slideCounts(after);
+    var found = [];
+
+    Object.keys(countsBefore).forEach(function (name) {
+      var count = countsAfter[name] || 0;
+
+      if (exempt.indexOf(name) >= 0 || count >= countsBefore[name]) {
+        return;
+      }
+
+      if (count == 0) {
+        found.push(warning('disappears', name, 'The slide name ' + quoted(name) +
+          ' disappears from the deck.'));
+      } else {
+        found.push(warning('joins', name, countsBefore[name] + ' slides named ' + quoted(name) +
+          ' join into ' + count + '.'));
+      }
+    });
+
+    return found;
+  }
+
+  function slideNamesOf(view) {
+    return view.shown.map(function (entry) {
+      return entry.slideName;
+    });
+  }
+
+  // A name that starts two slides after the change and did not before.
+  function repeatedNameWarnings(before, after) {
+    var repeatedBefore = Object.create(null);
+
+    rules.repeatedNames(slideNamesOf(before)).forEach(function (repeated) {
+      repeatedBefore[repeated.name] = true;
+    });
+
+    return rules.repeatedNames(slideNamesOf(after)).filter(function (repeated) {
+      return !repeatedBefore[repeated.name];
+    }).map(function (repeated) {
+      return warning('repeated', repeated.name, 'The name ' + quoted(repeated.name) +
+        ' would start slides ' + listed(repeated.numbers.map(String)) +
+        ', which the build counts as different slides.');
+    });
+  }
+
+  // A slide whose steps do not run 1, 2, 3 after the change and did before.
+  function stepWarnings(before, after) {
+    function problemKey(problem) {
+      return problem.name + '\u0000' + problem.steps.join(',');
+    }
+
+    function problemsOf(view) {
+      return rules.stepProblems(slideNamesOf(view), view.shown.map(function (entry) {
+        return entry.step;
+      }));
+    }
+
+    var problemsBefore = Object.create(null);
+
+    problemsOf(before).forEach(function (problem) {
+      problemsBefore[problemKey(problem)] = true;
+    });
+
+    return problemsOf(after).filter(function (problem) {
+      return !problemsBefore[problemKey(problem)];
+    }).map(function (problem) {
+      return warning('steps', problemKey(problem), 'Slide ' + problem.number + ', ' +
+        quoted(problem.name) + ', would have the steps ' + listed(problem.steps.map(String)) +
+        ' in page order, where 1 to ' + problem.steps.length + ' is expected.');
+    });
+  }
+
+  // A slide that runs on into another section file and loses a page of the drawing, which leaves
+  // its pages in that file under the old slide name.  The pages of other files that all come before
+  // the pages of the drawing still start the slide, so they keep it whole.
+  function runOnWarnings(deck, before, after, shownAfter) {
+    var slidesBefore = slidesOf(before);
+    var byKey = {};
+    var found = [];
+
+    after.all.forEach(function (entry) {
+      byKey[entry.key] = entry;
+    });
+
+    Object.keys(slidesBefore).forEach(function (number) {
+      var entries = slidesBefore[number];
+      var drawingIds = entries.filter(function (entry) {
+        return entry.drawing;
+      }).map(function (entry) {
+        return entry.id;
+      });
+      var others = entries.filter(function (entry) {
+        return !entry.drawing;
+      });
+
+      var firstOfDrawing = entries.findIndex(function (entry) {
+        return entry.drawing;
+      });
+
+      if (drawingIds.length == 0 || others.length == 0 ||
+        entries.indexOf(others[others.length - 1]) < firstOfDrawing) {
+        return;
+      }
+
+      var numbersAfter = {};
+
+      others.forEach(function (entry) {
+        numbersAfter[byKey[entry.key].number] = true;
+      });
+
+      var kept = Object.create(null);
+
+      after.shown.forEach(function (entry) {
+        if (entry.drawing && numbersAfter[entry.number]) {
+          kept[entry.id] = true;
+        }
+      });
+
+      // A page that the change removes or hides leaves the slide on purpose, unless the pages of
+      // the other file then keep the slide name without a page of the drawing.
+      if (drawingIds.every(function (id) {
+        return kept[id] || !shownAfter[id];
+      }) && Object.keys(kept).length > 0) {
+        return;
+      }
+
+      var bySection = {};
+
+      others.forEach(function (entry) {
+        (bySection[entry.section] = bySection[entry.section] || []).push(entry.name);
+      });
+      Object.keys(bySection).forEach(function (section) {
+        var several = bySection[section].length > 1;
+
+        found.push(warning('runsOn', section + '\u0000' + number, 'The ' +
+          (several ? 'pages ' : 'page ') + listed(bySection[section]) + ' of ' +
+          fileName(deck.sections[section]) + (several ? ' keep' : ' keeps') + ' the slide name ' +
+          quoted(entries[0].slideName) + '.'));
+      });
+    });
+
+    return found;
+  }
+
+  // A link that leads to a page that the change removes or hides, from a page that the deck still
+  // shows after the change.
+  function linkWarnings(deck, before, shownAfter) {
     var gone = Object.create(null);
 
     before.drawing.forEach(function (entry) {
@@ -436,60 +468,90 @@ function slideMoves(nameRules) {
         gone[entry.id] = entry.name;
       }
     });
-    (deck.links || []).forEach(function (link) {
-      if (link.target in gone && (link.file != null || shownAfter[link.pageId])) {
-        add('links', link.target + '\u0000' + link.file + '\u0000' + link.page, 'The page ' +
-          quoted(link.page) + (link.file != null ? ' of ' + String(link.file).split('/').pop() : '') +
-          ' links to the page ' + quoted(gone[link.target]) + ', which the deck would no longer show.');
+
+    return (deck.links || []).filter(function (link) {
+      return link.target in gone && (link.file != null || shownAfter[link.pageId]);
+    }).map(function (link) {
+      return warning('links', link.target + '\u0000' + link.file + '\u0000' + link.page, 'The page ' +
+        quoted(link.page) + (link.file != null ? ' of ' + String(link.file).split('/').pop() : '') +
+        ' links to the page ' + quoted(gone[link.target]) + ', which the deck would no longer show.');
+    });
+  }
+
+  // The warnings of a change, from the surveys before and after it, each once by its kind and its
+  // key.  The options name the slide names to leave out of the names that disappear or join, and
+  // the ids of the pages that stay a slide of their own.
+  function warningsOf(deck, before, after, options) {
+    var shownAfter = shownIdsOf(after);
+    var found = deck.plain ? [] : [].concat(
+      joinWarnings(after, options.own),
+      countWarnings(before, after, options.exempt || []),
+      repeatedNameWarnings(before, after),
+      stepWarnings(before, after),
+      runOnWarnings(deck, before, after, shownAfter)
+    );
+    var seen = Object.create(null);
+    var warnings = [];
+
+    found.concat(linkWarnings(deck, before, shownAfter)).forEach(function (each) {
+      if (!seen[each.kind + '\u0000' + each.key]) {
+        seen[each.kind + '\u0000' + each.key] = true;
+        warnings.push({kind: each.kind, text: each.text, asks: true});
       }
     });
 
     if (deck.outOfForm && warnings.length > 0) {
-      add('outOfForm', '', 'The section file is out of the form that the editor writes, so the save ' +
-        'writes its other pages in that form too, and an undo leaves them so.', false);
+      warnings.push({kind: 'outOfForm', text: 'The section file is out of the form that the ' +
+        'editor writes, so the save writes its other pages in that form too, and an undo leaves ' +
+        'them so.', asks: false});
     }
 
     return warnings;
   }
 
-  // The change from the pages of the drawing after it, each with the name that the change gives
-  // it, after the renames of the slides whose pages or order of pages change, with its warnings.
-  // The options hold the moves, the removals, the page to select, the slide names left out of the
-  // names that disappear or join, and the ids of the pages that stay a slide of their own.
-  function settle(deck, proposed, options) {
-    var pages = drawingPages(deck);
-    var before = survey(deck, pages);
+  // The names of the proposed pages after the renames of the slides whose pages or order of pages
+  // change: each shown page of such a slide takes <slide name>-<step>, unless its name already
+  // gives that slide name and that step.
+  function renamedNames(deck, before, proposed) {
     var names = proposed.map(function (page) {
       return page.name;
     });
 
-    if (!deck.plain) {
-      var lists = {};
-      var moved = survey(deck, proposed);
-      var slidesBefore = slidesOf(before);
-      var slidesAfter = slidesOf(moved);
-      var changed = {};
-
-      Object.keys(slidesBefore).forEach(function (number) {
-        lists[keysOf(slidesBefore[number])] = true;
-      });
-      Object.keys(slidesAfter).forEach(function (number) {
-        if (!lists[keysOf(slidesAfter[number])]) {
-          changed[number] = true;
-        }
-      });
-      moved.drawing.forEach(function (entry, index) {
-        if (!entry.hidden && changed[entry.number]) {
-          var split = rules.splitStep(names[index]);
-
-          if (split.name != entry.slideName || split.step != entry.stepIndex) {
-            names[index] = entry.slideName + '-' + entry.stepIndex;
-          }
-        }
-      });
+    if (deck.plain) {
+      return names;
     }
 
-    var settled = proposed.map(function (page, index) {
+    var lists = {};
+    var moved = survey(deck, proposed);
+    var slidesBefore = slidesOf(before);
+    var slidesAfter = slidesOf(moved);
+    var changed = {};
+
+    Object.keys(slidesBefore).forEach(function (number) {
+      lists[keysOf(slidesBefore[number])] = true;
+    });
+    Object.keys(slidesAfter).forEach(function (number) {
+      if (!lists[keysOf(slidesAfter[number])]) {
+        changed[number] = true;
+      }
+    });
+    moved.drawing.forEach(function (entry, index) {
+      if (!entry.hidden && changed[entry.number]) {
+        var split = rules.splitStep(names[index]);
+
+        if (split.name != entry.slideName || split.step != entry.stepIndex) {
+          names[index] = entry.slideName + '-' + entry.stepIndex;
+        }
+      }
+    });
+
+    return names;
+  }
+
+  // The pages of a change, each with its id, or null for a new page, its name, and copyOf or
+  // layout for a new page.
+  function settledPages(proposed, names) {
+    return proposed.map(function (page, index) {
       var result = {id: page.id != null && page.id.indexOf(NEW_PAGE) == 0 ? null : page.id,
         name: names[index]};
 
@@ -503,15 +565,17 @@ function slideMoves(nameRules) {
 
       return result;
     });
+  }
+
+  // The new pages and the new names that take the pages of the drawing to the settled pages.
+  function copiesAndRenames(pages, settled) {
     var oldNames = Object.create(null);
+    var copies = [];
+    var renames = [];
 
     pages.forEach(function (page) {
       oldNames[page.id] = page.name;
     });
-
-    var renames = [];
-    var copies = [];
-
     settled.forEach(function (page, index) {
       if (page.id == null) {
         var copy = {index: index, name: page.name};
@@ -528,12 +592,26 @@ function slideMoves(nameRules) {
       }
     });
 
+    return {copies: copies, renames: renames};
+  }
+
+  // The change from the pages of the drawing after it, each with the name that the change gives
+  // it, after the renames of the slides whose pages or order of pages change, with its warnings.
+  // The options hold the moves, the removals, the page to select, the slide names left out of the
+  // names that disappear or join, and the ids of the pages that stay a slide of their own.
+  function settle(deck, proposed, options) {
+    var pages = drawingPages(deck);
+    var before = survey(deck, pages);
+    var names = renamedNames(deck, before, proposed);
+    var settled = settledPages(proposed, names);
+    var edits = copiesAndRenames(pages, settled);
     var moves = (options.moves || []).filter(function (move) {
       return move.index != move.start;
     });
     var removals = options.removals || [];
 
-    if (moves.length == 0 && copies.length == 0 && removals.length == 0 && renames.length == 0) {
+    if (moves.length == 0 && edits.copies.length == 0 && removals.length == 0 &&
+      edits.renames.length == 0) {
       return null;
     }
 
@@ -545,13 +623,13 @@ function slideMoves(nameRules) {
     return {
       pages: settled,
       moves: moves,
-      copies: copies,
+      copies: edits.copies,
       removals: removals,
-      renames: renames,
+      renames: edits.renames,
       select: options.select || null,
       warnings: warnings,
-      asks: warnings.some(function (warning) {
-        return warning.asks;
+      asks: warnings.some(function (each) {
+        return each.asks;
       })
     };
   }
@@ -704,15 +782,15 @@ function slideMoves(nameRules) {
   // id of a new page.
   function withCopies(deck, index, copies) {
     var proposed = copied(drawingPages(deck));
-    var ids = [];
-
-    copies.forEach(function (copy, offset) {
-      copy.id = NEW_PAGE + offset;
-      ids.push(copy.id);
+    var withIds = copies.map(function (copy, offset) {
+      return {id: NEW_PAGE + offset, name: copy.name, copyOf: copy.copyOf, layout: copy.layout};
     });
-    proposed.splice.apply(proposed, [index, 0].concat(copies));
 
-    return {pages: proposed, ids: ids};
+    proposed.splice.apply(proposed, [index, 0].concat(withIds));
+
+    return {pages: proposed, ids: withIds.map(function (copy) {
+      return copy.id;
+    })};
   }
 
   // Insert slide after: a copy of a layout of a template after the last step of the slide, under a
@@ -732,7 +810,9 @@ function slideMoves(nameRules) {
 
   // Duplicate slide: a copy of each page of the slide after its last step, under a slide name that
   // no page of the deck has, so that the copy is a slide of its own.  A hidden page of the slide
-  // name of the slide takes the new slide name, and another hidden page keeps its name.
+  // name of the slide takes the new slide name, and a hidden page of another slide name takes a
+  // slide name that no page of the deck has, as Duplicate page names a copy, so that no two pages
+  // share a name.
   function duplicateSlide(deck, id) {
     var block = blockOfKind(deck, id, 'slide');
 
@@ -744,9 +824,10 @@ function slideMoves(nameRules) {
     var base = newSlideName(deck, block.slideName);
     var copies = pages.slice(block.start, block.end + 1).map(function (page) {
       var split = rules.splitStep(rules.shownName(page.name));
-      var keeps = rules.isHidden(page.name) && split.name != block.slideName;
+      var other = rules.isHidden(page.name) && split.name != block.slideName;
 
-      return {name: keeps ? page.name : withSlideName(page.name, base), copyOf: page.id};
+      return {name: withSlideName(page.name, other ? newSlideName(deck, split.name) : base),
+        copyOf: page.id};
     });
     var inserted = withCopies(deck, block.end + 1, copies);
 

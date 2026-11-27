@@ -63,7 +63,9 @@ import {
 
 /** The bars of a video and of a page, which the editor plugin shares, written into the HTML file. */
 const MEDIA_BAR_SCRIPT = "media-bar.js";
-const PAGE_LINK = "data:page/id,";
+/** The start of the address of a link to a page, from the plain script that the editor runs as well. */
+const PAGE_LINK: string =
+	require("../../drawio-custom-plugins/slides/page-links.js").PAGE_LINK_PREFIX;
 /** The `data:` address of a link inside the text of a label, in the SVG of a page. */
 const LABEL_LINK =
 	/(<a\b[^>]*?\s(?:xlink:)?href\s*=\s*)(["'])(data:[^"']*)\2/gi;

@@ -1,11 +1,12 @@
-// The functions, the values and the events of draw.io that the plugins of the repository wrap, call,
-// read or listen to, checked in the draw.io editor of the submodule without the plugins, so that an
-// update of draw.io that renames or removes one fails here with its name.
+// The functions, the values, the events and the fields of draw.io that the plugins of the repository
+// wrap, call, read, write or listen to, checked in the draw.io editor of the submodule without the
+// plugins, so that an update of draw.io that renames or removes one fails here with its name.
 //
 // A plugin that wraps a function of draw.io keeps the editor running when the function is gone,
 // because its wrap is a function itself, so the editor runs here without any plugin.  The plugins
 // are those of drawio-custom-plugins/slides/ and drawio-custom-plugins/src/.  A plugin that wraps,
-// calls or reads a new member of draw.io, or listens to a new event, adds it to the tables below.
+// calls, reads or writes a new member of draw.io, or listens to a new event, adds it to the tables
+// below.
 const assert = require("node:assert/strict");
 const { after, test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
@@ -26,7 +27,6 @@ const FUNCTIONS = [
 	["ui.editor.undoManager.undo", "undo-history"],
 	["ui.editor.undoManager.redo", "undo-history"],
 	["ui.editor.undoManager.addListener", "undo-history"],
-	["ui.editor.fireEvent", "undo-history"],
 	["ui.format.refresh", "deck-colors, deck-colors-section, deck-styles-section, list-styles"],
 	["ui.fireEvent", "deck-colors-section"],
 	["ui.getSelectionState", "deck-colors-section"],
@@ -101,7 +101,10 @@ const FUNCTIONS = [
 	["ui.updatePageRoot", "insert-slide, slide-navigator"],
 	["DiagramPage", "insert-slide, slide-navigator"],
 	["DrawioFile.prototype.mergeFile", "deck-color-links, undo-history"],
-	["ui.getCurrentFile().getShadowPages", "undo-history"],
+	["ui.getCurrentFile().setShadowPages", "undo-history"],
+	["ui.clonePages", "undo-history"],
+	["ui.actions.get('undo').funct", "undo-history"],
+	["ui.actions.get('redo').funct", "undo-history"],
 	["Graph.setTextColor", "deck-color-links"],
 	["Graph.removeTextColors", "deck-color-links"],
 	["Graph.sanitizeHtml", "deck-color-links"],
@@ -115,7 +118,6 @@ const FUNCTIONS = [
 	["graph.getPageLayout", "single-page"],
 	["graph.saveViewState", "page-attribute-order, slide-navigator"],
 	["graph.dblClick", "media"],
-	["graph.updatePlaceholders", "undo-history"],
 	["graph.refresh", "click-through, deck-color-links, deck-pictures, math-definitions, media, single-page, slide-numbers, slide-navigator"],
 	["graph.convertValueToString", "slide-numbers"],
 	["graph.getPreferredSizeForCell", "slide-numbers"],
@@ -225,9 +227,20 @@ const EVENTS = [
  * Each event that a plugin fires for a listener of draw.io, with the object that fires it, the
  * editor `ui` or its `ui.editor`, and the plugins that fire it.
  */
-const FIRED_EVENTS = [
-	["styleChanged", "ui", "deck-colors-section"],
-	["pagesPatched", "ui.editor", "undo-history"],
+const FIRED_EVENTS = [["styleChanged", "ui", "deck-colors-section"]];
+
+/**
+ * Each field of an object of draw.io that a plugin reads or writes, with the expression of `ui`
+ * and `graph` that gives the object, the names of the fields, and the plugins that use them.  The
+ * test reads the fields after one edit of the graph and one dialog shown and hidden, and a field
+ * may come from the prototype of the object.
+ */
+const FIELDS = [
+	["new MovePage(ui, 0, 1)", ["ui", "oldIndex", "newIndex"], "undo-history"],
+	["new RenamePage(ui, ui.currentPage, 'x')", ["ui", "page", "previous"], "undo-history"],
+	["new ChangePage(ui, ui.currentPage, ui.currentPage, 0)", ["ui", "relatedPage", "index"], "undo-history"],
+	["ui.editor.undoManager.history[0]", ["changes", "die"], "undo-history"],
+	["ui", ["dialogs"], "undo-history"],
 ];
 
 const browserStarts = browser.launchBrowser().then(
@@ -239,7 +252,7 @@ after(async () => {
 	await (await browserStarts)?.close();
 });
 
-test("each function, value and event of draw.io that the plugins use exists in the editor of the submodule", async (t) => {
+test("each function, value, event and field of draw.io that the plugins use exists in the editor of the submodule", async (t) => {
 	const launched = await browserStarts;
 	if (launched === undefined) {
 		t.skip("no headless browser starts on this machine");
@@ -262,7 +275,7 @@ test("each function, value and event of draw.io that the plugins use exists in t
 	await editorPage.waitForFunction(() => window.testUi !== undefined);
 
 	const found = await editorPage.evaluate(
-		({ functions, values, events, firedEvents, file }) => {
+		({ functions, values, events, firedEvents, fields, file }) => {
 			const ui = window.testUi;
 			ui.fileLoaded(new LocalFile(ui, file, "deck.drawio", true));
 			const graph = ui.editor.graph;
@@ -295,6 +308,8 @@ test("each function, value and event of draw.io that the plugins use exists in t
 			graph.getRubberband().start(0, 0);
 			graph.getRubberband().update(50, 50);
 			graph.getRubberband().reset();
+			ui.showDialog(document.createElement("div"), 100, 100, true, false);
+			ui.hideDialog();
 
 			const listened = { ui: ui.eventListeners || [], "ui.editor": ui.editor.eventListeners || [] };
 			return {
@@ -305,6 +320,10 @@ test("each function, value and event of draw.io that the plugins use exists in t
 						typeof mxEvent[name] != "string" || !fired[source].includes(mxEvent[name])
 				),
 				firedEvents: firedEvents.filter(([name, source]) => !listened[source].includes(name)),
+				fields: fields.filter(([expression, names]) => {
+					const object = read(expression);
+					return object == null || names.some((name) => !(name in object));
+				}),
 			};
 		},
 		{
@@ -312,9 +331,10 @@ test("each function, value and event of draw.io that the plugins use exists in t
 			values: VALUES,
 			events: EVENTS,
 			firedEvents: FIRED_EVENTS,
+			fields: FIELDS,
 			file: drawing(page("first-1"), page("second-1")),
 		}
 	);
 
-	assert.deepEqual(found, { functions: [], values: [], events: [], firedEvents: [] });
+	assert.deepEqual(found, { functions: [], values: [], events: [], firedEvents: [], fields: [] });
 });

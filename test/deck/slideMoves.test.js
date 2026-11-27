@@ -128,8 +128,6 @@ test("a slide row carries its later steps and the hidden pages between them, als
 		start: 1,
 		end: 4,
 		slideName: "plot",
-		step: 1,
-		stepIndex: 1,
 	});
 	assert.equal(moves.blockOf(EXAMPLE, "plot-2").kind, "step");
 	assert.equal(moves.blockOf(EXAMPLE, "aside-1-hide").kind, "hidden");
@@ -214,6 +212,42 @@ test("a step that leaves a slide which runs on into the next section file names 
 	assert.deepEqual(outcome(moves.deleteStep(deck, "plot-2")).warnings, ["steps"]);
 });
 
+test("a change of the steps of a slide that runs on from the section file before leaves that slide whole and gives no warning of the pages there", () => {
+	const deck = deckOf(
+		[
+			["1-a", ["intro-1", "plot-1", "plot-2"]],
+			["2-b", ["plot-3", "table-1", "summary-1"]],
+		],
+		1
+	);
+	for (const change of [
+		moves.deleteStep(deck, "plot-3"),
+		moves.hideStep(deck, "plot-3"),
+		moves.splitSlide(deck, "plot-3", "curve"),
+		dropAt(deck, "plot-3", 2, "left", "curve"),
+	]) {
+		assert.ok(change != null);
+		assert.deepEqual(
+			change.warnings.filter((warning) => warning.kind === "runsOn"),
+			[]
+		);
+	}
+
+	// Delete slide of plot in the file before still names the page of the drawing that keeps the
+	// slide name.
+	const before = deckOf(
+		[
+			["1-a", ["intro-1", "plot-1", "plot-2"]],
+			["2-b", ["plot-3", "table-1", "summary-1"]],
+		],
+		0
+	);
+	assert.equal(
+		moves.deleteSlide(before, "plot-1").warnings.find((warning) => warning.kind === "runsOn").text,
+		'The page plot-3 of 2-b.drawio.xml keeps the slide name "plot".'
+	);
+});
+
 test("over the steps that run on from the section file before, both halves of the gap before the first row give a step of that slide", () => {
 	const deck = deckOf(
 		[
@@ -271,7 +305,10 @@ test("the items of the menu of a slide row give their pages, names and warnings"
 	assert.equal(inserted.asks, false);
 
 	const duplicated = moves.duplicateSlide(EXAMPLE, "plot-1");
-	assert.deepEqual(names(duplicated).slice(5, 9), ["plot-new-1", "plot-new-2", "aside-1-hide", "plot-new-3"]);
+	// The hidden page of another slide name between the steps takes a slide name that no page of
+	// the deck has, so that no two pages share a name.
+	assert.deepEqual(names(duplicated).slice(5, 9), ["plot-new-1", "plot-new-2", "aside-new-1-hide", "plot-new-3"]);
+	assert.equal(new Set(names(duplicated)).size, names(duplicated).length);
 	assert.deepEqual(
 		duplicated.copies.map((copy) => [copy.index, copy.copyOf]),
 		[[5, "plot-1"], [6, "plot-2"], [7, "aside-1-hide"], [8, "plot-3"]]

@@ -6,192 +6,27 @@
 // outside the list, the scrolling of the list, the rows built once a drag ends, the text of the
 // file after a drop, and a drawing without an outline.
 const assert = require("node:assert/strict");
-const { after, test } = require("node:test");
-const { loadTsModule } = require("../loadTsModule");
+const { test } = require("node:test");
 const { page, drawing } = require("./deckHelpers");
-const { serveEditor, openerBridge, editorAddress, slidePlugins } = require("./editorServer");
+const {
+	LIST_PLUGINS: PLUGINS,
+	EXAMPLE_NAMES: NAMES,
+	exampleCells: cells,
+	outlineOf,
+	useBrowser,
+	sendLoaded,
+	sendOutline,
+	start,
+	withEditor,
+	state,
+	pageIds,
+	documentText,
+	rowOf,
+	dialog,
+	pressInDialog,
+} = require("./slideListHarness");
 
-const browser = loadTsModule("deck/deckBrowser.ts");
-const { formatDrawioXml, withExtensionHost } = loadTsModule("utils/formatDrawioXml.ts");
-
-const browserStarts = browser.launchBrowser().then(
-	(launched) => launched,
-	() => undefined
-);
-
-after(async () => {
-	await (await browserStarts)?.close();
-});
-
-/** The plugins of the list, of its moves and of the undo history, in the order of the extension. */
-const PLUGINS = slidePlugins([
-	"deck-files.js",
-	"graph-hooks.js",
-	"slide-settings.js",
-	"slide-name-rules.js",
-	"single-page.plugin.js",
-	"view-position.plugin.js",
-	"page-attribute-order.plugin.js",
-	"deck-numbering.js",
-	"slide-moves.js",
-	"slide-numbers.plugin.js",
-	"undo-history.plugin.js",
-	"slide-navigator.plugin.js",
-]);
-
-const SETTINGS = { slideSize: { width: 1920, height: 1080 }, undoHistorySize: 200 };
-
-const NAMES = ["intro-1", "plot-1", "plot-2", "aside-1-hide", "plot-3", "table-1", "table-2", "summary-1"];
-
-/** The cells of a page: a title of the name of the page and a box. */
-function cells(name) {
-	return (
-		`<mxCell id="title-${name}" value="${name}" style="text;html=1;fontSize=60;" vertex="1" parent="1">` +
-		'<mxGeometry x="100" y="100" width="1200" height="120" as="geometry" /></mxCell>' +
-		`<mxCell id="box-${name}" value="" style="rounded=0;fillColor=#dae8fc;" vertex="1" parent="1">` +
-		'<mxGeometry x="300" y="400" width="800" height="400" as="geometry" /></mxCell>'
-	);
-}
-
-const FILE = drawing(...NAMES.map((name) => page(name, cells(name))));
-
-const CURRENT_FILE = "sections/1-talk.drawio.xml";
-
-/** The deck of the section file of the editor and of a second file, whose rows are gray. */
-const DECK = {
-	version: 1,
-	currentFile: CURRENT_FILE,
-	unsaved: [],
-	sections: [
-		[CURRENT_FILE, 1, "talk", NAMES],
-		["sections/2-results.drawio.xml", 2, "results", ["results-1", "appendix-1"]],
-	].map(([file, number, name, pages]) => ({
-		file,
-		number,
-		name,
-		pages: pages.map((pageName) => ({ id: pageName, name: pageName })),
-	})),
-};
-
-/**
- * Opens the editor in the theme with the plugins, tall enough to show every row in the pane, and
- * keeps the XML of the last autosave in `window.lastXml` and the errors of the page.
- */
-async function openEditor(launched, baseUrl, theme) {
-	const editorPage = await launched.newPage({ viewport: { width: 1400, height: 1400 } });
-	editorPage.errors = [];
-	editorPage.on("pageerror", (error) => editorPage.errors.push(String(error)));
-	await editorPage.addInitScript(openerBridge);
-	await editorPage.addInitScript(() => {
-		const bridge = window.opener;
-		const post = bridge.postMessage;
-		window.lastXml = null;
-		bridge.postMessage = (data) => {
-			if (typeof data === "string" && data.includes('"event":"autosave"')) {
-				window.lastXml = JSON.parse(data).xml;
-			}
-			post(data);
-		};
-	});
-	await editorPage.goto(editorAddress(baseUrl, theme));
-	await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
-	await editorPage.evaluate((settings) => {
-		window.drawSlidesCodeSettings = settings;
-		window.mediaPluginDeckFolders = ["/deck"];
-	}, SETTINGS);
-	for (const plugin of PLUGINS) {
-		await editorPage.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
-	}
-	await editorPage.addScriptTag({
-		content:
-			"Draw.loadPlugin(function (ui) { window.testUi = ui; window.loads = 0;" +
-			" ui.addListener('embedLoaded', function () { window.loads++; }); });",
-	});
-	await editorPage.waitForFunction(() => window.testUi !== undefined);
-	return editorPage;
-}
-
-/** Opens the editor in the theme, loads the file with the outline of the deck, and runs the test. */
-async function withEditor(t, theme, run) {
-	const launched = await browserStarts;
-	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
-		return;
-	}
-	const server = await serveEditor();
-	t.after(() => server.close());
-	const baseUrl = `http://127.0.0.1:${server.address().port}`;
-	const editorPage = await openEditor(launched, baseUrl, theme);
-	t.after(() => editorPage.close());
-	await start(editorPage);
-	await run(editorPage);
-	assert.deepEqual(editorPage.errors, []);
-}
-
-/** Sends the editor an action of the embed protocol and waits for the event embedLoaded of it. */
-async function sendLoaded(editorPage, message) {
-	const loads = await editorPage.evaluate(() => window.loads);
-	await editorPage.evaluate((data) => window.toEditor(data), message);
-	await editorPage.waitForFunction((count) => window.loads > count, loads);
-}
-
-/** Sends the outline as the extension does, and waits until the plugins have numbered it. */
-async function sendOutline(editorPage, outline) {
-	await editorPage.evaluate((value) => {
-		window.toEditor({ action: "drawSlidesCodeDeckOutline", outline: value });
-	}, outline);
-	await editorPage.waitForFunction(
-		(version) => deckNumbering() !== null && deckNumbering().version >= version,
-		outline.version
-	);
-}
-
-let outlineVersion = 1;
-
-/**
- * Loads the file as the extension does, shows the page, which waits for its opener otherwise, and
- * sends a new version of the outline unless the test asks for none.
- */
-async function start(editorPage, withOutline = true) {
-	await sendLoaded(editorPage, { action: "load", xml: FILE, autosave: 1 });
-	await editorPage.evaluate(() => {
-		for (const element of [document.body, ...document.body.children]) {
-			element.style.visibility = "visible";
-		}
-	});
-	if (withOutline) {
-		outlineVersion += 1;
-		await sendOutline(editorPage, { ...DECK, version: outlineVersion });
-	}
-}
-
-/** The names of the pages in their order, the current page, and the steps of the undo history before and after the current one. */
-function state(editorPage) {
-	return editorPage.evaluate(() => {
-		const ui = window.testUi;
-		const manager = ui.editor.undoManager;
-		return {
-			pages: ui.pages.map((each) => each.getName()),
-			current: ui.currentPage.getName(),
-			undos: manager.indexOfNextAdd,
-			redos: manager.history.length - manager.indexOfNextAdd,
-		};
-	});
-}
-
-function pageIds(editorPage) {
-	return editorPage.evaluate(() => window.testUi.pages.map((each) => each.getId()));
-}
-
-/** The text of the document after the last autosave, formatted as the extension writes it. */
-async function documentText(editorPage) {
-	const xml = await editorPage.evaluate(() => window.lastXml);
-	return formatDrawioXml(withExtensionHost(xml), "\n", "end\n");
-}
-
-function rowOf(editorPage, id) {
-	return editorPage.locator(`.slide-nav-row[data-page-id="${id}"]`);
-}
+useBrowser();
 
 /**
  * The point of a drop on the row of the id, in its upper or lower half and in the left or the
@@ -245,15 +80,6 @@ async function dragRow(editorPage, id, target, half, side) {
 	await rowOf(editorPage, target).scrollIntoViewIfNeeded();
 	await rowOf(editorPage, id).scrollIntoViewIfNeeded();
 	await dragTo(editorPage, id, await pointAt(editorPage, target, half, side));
-}
-
-function dialog(editorPage) {
-	return editorPage.locator(".geDialog");
-}
-
-async function pressInDialog(editorPage, label) {
-	await dialog(editorPage).getByRole("button", { name: label, exact: true }).click();
-	await editorPage.waitForFunction(() => document.querySelector(".geDialog") === null);
 }
 
 /** The label of the line of the place and whether the line is indented as a step, or null without a line. */
@@ -488,6 +314,19 @@ test("a step that drops as a slide takes the name typed in the dialog, and its r
 	});
 });
 
+test("a slide dropped above the slides before it shows no number until the save, and the slides that it passed keep theirs", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await dragRow(editorPage, "summary-1", "plot-1", "upper", "left");
+		assert.deepEqual((await state(editorPage)).pages, [
+			"intro-1", "summary-1", "plot-1", "plot-2", "aside-1-hide", "plot-3", "table-1", "table-2",
+		]);
+		assert.equal(await numberOf(editorPage, "intro-1"), "1");
+		assert.equal(await numberOf(editorPage, "summary-1"), "");
+		assert.equal(await numberOf(editorPage, "plot-1"), "2");
+		assert.equal(await numberOf(editorPage, "table-1"), "3");
+	});
+});
+
 test("a merge that changes the pages while the dialog of the warning is open keeps the pages of the merge after Move", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		await dragRow(editorPage, "table-1", "plot-3", "lower", "right");
@@ -518,10 +357,9 @@ test("a click on a row after a drag selects its page, and the arrow keys move am
 test("an outline that arrives during a drag builds the rows once the drag ends", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		const extra = {
-			...DECK,
-			version: outlineVersion + 1,
+			...outlineOf(),
 			sections: [
-				...DECK.sections,
+				...outlineOf().sections,
 				{ file: "sections/3-extra.drawio.xml", number: 3, name: "extra", pages: [{ id: "extra-1", name: "extra-1" }] },
 			],
 		};
@@ -577,53 +415,30 @@ test("a drop changes no page of the text of the file apart from the order and th
 });
 
 test("in a drawing without an outline, a drop in the right half moves the row as a slide and renames no page", async (t) => {
-	const launched = await browserStarts;
-	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
-		return;
-	}
-	const server = await serveEditor();
-	t.after(() => server.close());
-	const editorPage = await openEditor(launched, `http://127.0.0.1:${server.address().port}`, "kennedy");
-	t.after(() => editorPage.close());
-	await start(editorPage, false);
-	await dragRow(editorPage, "plot-3", "table-2", "lower", "right");
-	assert.deepEqual(await state(editorPage), {
-		pages: ["intro-1", "plot-1", "plot-2", "aside-1-hide", "table-1", "table-2", "plot-3", "summary-1"],
-		current: "plot-3",
-		undos: 1,
-		redos: 0,
-	});
-	assert.deepEqual(editorPage.errors, []);
+	await withEditor(
+		t,
+		"kennedy",
+		async (editorPage) => {
+			await dragRow(editorPage, "plot-3", "table-2", "lower", "right");
+			assert.deepEqual(await state(editorPage), {
+				pages: ["intro-1", "plot-1", "plot-2", "aside-1-hide", "table-1", "table-2", "plot-3", "summary-1"],
+				current: "plot-3",
+				undos: 1,
+				redos: 0,
+			});
+		},
+		{ outline: null }
+	);
 });
 
 test("without slide-moves.js, no row drags", async (t) => {
-	const launched = await browserStarts;
-	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
-		return;
-	}
-	const server = await serveEditor();
-	t.after(() => server.close());
-	const baseUrl = `http://127.0.0.1:${server.address().port}`;
-	const editorPage = await launched.newPage({ viewport: { width: 1400, height: 1400 } });
-	t.after(() => editorPage.close());
-	await editorPage.addInitScript(openerBridge);
-	await editorPage.goto(editorAddress(baseUrl, "kennedy"));
-	await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
-	await editorPage.evaluate((settings) => {
-		window.drawSlidesCodeSettings = settings;
-	}, SETTINGS);
-	for (const plugin of PLUGINS.filter((name) => name !== "slide-moves.js")) {
-		await editorPage.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
-	}
-	await editorPage.addScriptTag({
-		content:
-			"Draw.loadPlugin(function (ui) { window.testUi = ui; window.loads = 0;" +
-			" ui.addListener('embedLoaded', function () { window.loads++; }); });",
-	});
-	await editorPage.waitForFunction(() => window.testUi !== undefined);
-	await start(editorPage);
-	assert.equal(await rowOf(editorPage, "table-1").getAttribute("draggable"), null);
-	assert.deepEqual((await state(editorPage)).pages, NAMES);
+	await withEditor(
+		t,
+		"kennedy",
+		async (editorPage) => {
+			assert.equal(await rowOf(editorPage, "table-1").getAttribute("draggable"), null);
+			assert.deepEqual((await state(editorPage)).pages, NAMES);
+		},
+		{ plugins: PLUGINS.filter((name) => name !== "slide-moves.js") }
+	);
 });

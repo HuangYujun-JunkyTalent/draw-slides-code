@@ -63,6 +63,7 @@ export const SLIDE_PLUGINS = [
 	"graph-hooks.js",
 	"slide-settings.js",
 	"slide-name-rules.js",
+	"page-links.js",
 	"math-definitions.plugin.js",
 	"deck-colors.plugin.js",
 	"deck-color-links.plugin.js",
@@ -127,6 +128,7 @@ export const SLIDE_PLUGIN_USERS: Readonly<Record<string, readonly string[]>> = {
 		"slide-navigator.plugin.js",
 	],
 	"slide-moves.js": ["slide-navigator.plugin.js"],
+	"page-links.js": ["slide-navigator.plugin.js"],
 	"deck-style-rules.js": ["deck-styles-section.plugin.js"],
 	"list-marker-rules.js": [
 		"list-styles.plugin.js",
@@ -188,24 +190,11 @@ export interface SavedDeck {
 }
 
 /**
- * The address of a link to a page, as Edit Link > Page writes it, in the text of a page, where the
- * link of a cell ends at a quote and the link of a label at an escaped quote.
+ * The ids of the pages that the links of the cells and the labels of a text lead to, each once, from
+ * the plain script `page-links.js`, which the Slides list of the editor runs as well.
  */
-const PAGE_LINK = /data:page\/id,([^"'&<>\s]+)/g;
-
-/** The ids of the pages that the links of the cells and the labels lead to, each once. */
-function linkedPagesOf(diagram: string): string[] {
-	const targets = new Set<string>();
-	PAGE_LINK.lastIndex = 0;
-	for (
-		let match = PAGE_LINK.exec(diagram);
-		match !== null;
-		match = PAGE_LINK.exec(diagram)
-	) {
-		targets.add(match[1]);
-	}
-	return Array.from(targets);
-}
+const linkedPagesOf: (text: string) => string[] =
+	require("../../drawio-custom-plugins/slides/page-links.js").pageLinkTargets;
 
 /** A path relative to the deck folder, with "/". */
 function relativeToDeck(deckFolder: string, file: string): string {

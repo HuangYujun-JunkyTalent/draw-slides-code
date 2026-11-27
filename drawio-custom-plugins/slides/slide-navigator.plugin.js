@@ -18,9 +18,9 @@
 // row there, as the build numbers them.  A page whose name ends in -hide is a short gray row.  The
 // section of the drawing heads its slides, a backup section included.  The numbers come from
 // deckNumbering() of deck-numbering.js, the numbering of the deck as saved on disk, so a page that
-// the saved section file lacks shows no number.  A slide row of the drawing shows its number only
-// while its page starts a slide in the saved deck with a number above the number of the slide row
-// before it, so a slide moved since the save may show none.  A drawing that receives no outline,
+// the saved section file lacks shows no number.  A slide row of the drawing shows its number while
+// its page starts a slide in the saved deck and its saved number keeps the order of the most rows,
+// so a slide moved since the save shows no number.  A drawing that receives no outline,
 // such as a template, shows its rows alone, with neither numbers nor a section.  The header of
 // the list warns while a section file of the deck has unsaved changes, because the numbers then
 // leave those changes out, and while a section file is not in the form that the editor writes,
@@ -77,8 +77,8 @@
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
 // drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
-// without asking, after graph-hooks.js, slide-name-rules.js, deck-numbering.js, slide-moves.js and
-// slide-numbers.plugin.js.
+// without asking, after graph-hooks.js, slide-name-rules.js, page-links.js, deck-numbering.js,
+// slide-moves.js and slide-numbers.plugin.js.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.
@@ -250,6 +250,52 @@ Draw.loadPlugin(function (ui) {
     });
   }
 
+  // Gives the entries their numbers.  A slide row of the drawing shows the number of its page in
+  // the saved deck only when the page starts a slide there and the row lies on the longest run of
+  // slide rows whose saved numbers rise in the order of the rows, so that a slide moved since the
+  // save shows no number and the slides that it passed keep theirs.  A gray row keeps its number.
+  function numberRows(all) {
+    var numbered = all.filter(function (entry) {
+      entry.number = null;
+
+      return !entry.hidden && entry.level == 0 && entry.saved != null &&
+        entry.saved.number != null && (entry.page == null || entry.saved.starts);
+    });
+    var rows = numbered.filter(function (entry) {
+      return entry.page != null;
+    });
+    // The length of the longest rising run that ends at each row, and the row before it in the run.
+    var runs = [];
+    var previous = [];
+    var end = -1;
+
+    rows.forEach(function (entry, index) {
+      runs[index] = 1;
+      previous[index] = -1;
+
+      for (var before = 0; before < index; before++) {
+        if (rows[before].saved.number < entry.saved.number && runs[before] + 1 > runs[index]) {
+          runs[index] = runs[before] + 1;
+          previous[index] = before;
+        }
+      }
+
+      if (end < 0 || runs[index] > runs[end]) {
+        end = index;
+      }
+    });
+
+    for (var at = end; at >= 0; at = previous[at]) {
+      rows[at].number = rows[at].saved.number;
+    }
+
+    numbered.forEach(function (entry) {
+      if (entry.page == null) {
+        entry.number = entry.saved.number;
+      }
+    });
+  }
+
   // The groups of rows of the list, each with its section, or none without an outline, and its
   // entries.  The section of the drawing holds its pages as the drawing holds them, and the other
   // sections their saved pages.  numberDeck of slide-name-rules.js numbers these pages as the
@@ -312,25 +358,7 @@ Draw.loadPlugin(function (ui) {
       });
     });
 
-    // A slide row of the drawing shows the number of its page in the saved deck only when the page
-    // starts a slide there and the number is above the number of the slide row before it, so that
-    // a slide moved since the save shows no number that disagrees with the order of the rows.
-    var lastNumber = -Infinity;
-
-    all.forEach(function (entry) {
-      var saved = entry.saved;
-
-      entry.number = null;
-
-      if (entry.hidden || entry.level != 0 || saved == null || saved.number == null) {
-        return;
-      }
-
-      if (entry.page == null || (saved.starts && saved.number > lastNumber)) {
-        entry.number = saved.number;
-        lastNumber = saved.number;
-      }
-    });
+    numberRows(all);
 
     all.forEach(function (entry, index) {
       if (entry.hidden) {
@@ -947,8 +975,8 @@ Draw.loadPlugin(function (ui) {
     }
   }
 
-  // A new page that copies the page of the drawing that the copy of a change names, without its
-  // id, so that draw.io gives the new page an id of its own.
+  // A new page that copies the page of the drawing that the copy of a change names, with a new id
+  // in place of the id of the page, and without the cells read from its node yet.
   function pageCopy(copy) {
     var source = ui.getPageById(copy.copyOf);
 
@@ -960,14 +988,28 @@ Draw.loadPlugin(function (ui) {
 
     node.removeAttribute('id');
 
-    return ui.updatePageRoot(new DiagramPage(node));
+    return new DiagramPage(node);
+  }
+
+  // The copy of a page with its cells read from its node, after each link of the node to a page
+  // that copyIds names leads to the copy of that page, as replacePageLinks of page-links.js leads
+  // it.
+  function readCopy(page, copyIds) {
+    var xml = mxUtils.getXml(page.node);
+    var linked = typeof replacePageLinks == 'function' ? replacePageLinks(xml, function (id) {
+      return copyIds[id];
+    }) : xml;
+
+    return ui.updatePageRoot(linked == xml ? page :
+      new DiagramPage(mxUtils.parseXml(linked).documentElement));
   }
 
   // Runs the moves, the removals, the copies and the renames of a change of slideMoves() as one
   // edit, after a quiet switch to the page that the change shows, so that the undo and the redo of
   // the edit show that page.  newPage makes the page of each copy, and copies a page of the drawing
-  // by default.  The copies go in from the last, each at its index less the copies before it, so
-  // that the first copy, which a change shows, is the current page when the edit ends.
+  // by default.  A link of a copy to a page that the change also copies leads to the copy of that
+  // page.  The copies go in from the last, each at its index less the copies before it, so that the
+  // first copy, which a change shows, is the current page when the edit ends.
   function applyChange(change, newPage) {
     var model = graph.getModel();
     var shown = change.select != null && change.select.id != null ?
@@ -996,11 +1038,26 @@ Draw.loadPlugin(function (ui) {
         }
       });
 
+      var made = change.copies.map(function (copy) {
+        return makePage(copy);
+      });
+      var copyIds = {};
+
+      change.copies.forEach(function (copy, index) {
+        if (copy.copyOf != null && made[index] != null) {
+          copyIds[copy.copyOf] = made[index].getId();
+        }
+      });
+
       for (var index = change.copies.length - 1; index >= 0; index--) {
         var copy = change.copies[index];
-        var page = makePage(copy);
+        var page = made[index];
 
         if (page != null) {
+          if (copy.copyOf != null) {
+            page = readCopy(page, copyIds);
+          }
+
           page.setName(copy.name);
           ui.insertPage(page, copy.index - index);
         }
@@ -1071,29 +1128,49 @@ Draw.loadPlugin(function (ui) {
   }
 
   // Asks a slide name in a dialog of the title, with the name given as its default and a button of
-  // the label, and calls done with the name, which may not be empty.
-  function askSlideName(title, label, defaultName, done) {
+  // the label, and calls done with the name.  The dialog stays open while the name is empty or
+  // while gives, when given, returns false for the name.
+  function askSlideName(title, label, defaultName, done, gives) {
     var dialog = new FilenameDialog(ui, defaultName, label, function (name) {
       done(name.trim());
     }, title, function (name) {
-      return name.trim().length > 0;
+      return name.trim().length > 0 && (gives == null || gives(name.trim()));
     });
 
     ui.showDialog(dialog.container, 340, 80, true, true);
     dialog.init();
   }
 
-  // The drop of the row of the page at the place, after the dialog of the name of a new slide when
-  // the place asks for one.
-  function dropRow(id, place, expected) {
-    if (!place.needsName) {
-      runChange(function (deck) {
-        return moves.drop(deck, id, place, null);
-      }, expected, 'Move');
-
-      return;
+  // The changes that ask a slide name first, each with the title of its dialog, the name that the
+  // dialog starts with, the change of the name, and whether the dialog stays open while the name
+  // gives no change.  Rename slide asks the new name of the slide, where the name of the slide is a
+  // choice to change nothing, and Split into a new slide here asks the name of the new slide.
+  var NAMED_CHANGES = {
+    renameSlide: {
+      title: 'New name of the slide',
+      initial: function (deck, block) {
+        return block.slideName;
+      },
+      run: function (deck, id, name) {
+        return moves.renameSlide(deck, id, name);
+      },
+      checksName: false
+    },
+    splitSlide: {
+      title: 'Name of the new slide',
+      initial: function (deck, block) {
+        return moves.newSlideName(deck, block.slideName);
+      },
+      run: function (deck, id, name) {
+        return moves.splitSlide(deck, id, name);
+      },
+      checksName: true
     }
+  };
 
+  // Asks the slide name of the named change in a dialog with a button of the label, and runs its
+  // change with the name.
+  function runNamedChange(named, id, expected, label) {
     var deck = currentDeck();
     var block = moves.blockOf(deck, id);
 
@@ -1103,13 +1180,32 @@ Draw.loadPlugin(function (ui) {
       return;
     }
 
-    var initial = moves.newSlideName(deck, block.slideName);
-
-    askSlideName('Name of the new slide', 'Move', initial, function (name) {
+    askSlideName(named.title, label, named.initial(deck, block), function (name) {
       runChange(function (deckNow) {
-        return moves.drop(deckNow, id, place, name);
+        return named.run(deckNow, id, name);
+      }, expected, label);
+    }, named.checksName ? function (name) {
+      return named.run(currentDeck(), id, name) != null;
+    } : null);
+  }
+
+  // The drop of the row of the page at the place, after the dialog of the name of a new slide when
+  // the place asks for one.
+  function dropRow(id, place, expected) {
+    var run = function (deck, pageId, name) {
+      return moves.drop(deck, pageId, place, name);
+    };
+
+    if (!place.needsName) {
+      runChange(function (deck) {
+        return run(deck, id, null);
       }, expected, 'Move');
-    });
+
+      return;
+    }
+
+    runNamedChange({title: NAMED_CHANGES.splitSlide.title, initial: NAMED_CHANGES.splitSlide.initial,
+      run: run, checksName: true}, id, expected, 'Move');
   }
 
   if (moves != null) {
@@ -1192,26 +1288,13 @@ Draw.loadPlugin(function (ui) {
   // A right click on a row, or a key of the menu, opens the menu of the operations on its slide,
   // its step or its page.
 
-  // The address of a link to a page of draw.io, as Edit Link › Page writes it, in the text of a
-  // page, where the link of a cell ends at a quote and the link of a label at an escaped quote.
-  var PAGE_LINK = /data:page\/id,([^"'&<>\s]+)/g;
   // The items of draw.io that act on the current page alone, in the submenu Page.
   var PAGE_ITEMS = ['renamePage', 'duplicatePage', 'removePage'];
 
-  // The ids of the pages that the text links to, each once.
+  // The ids of the pages that the text links to, each once, as pageLinkTargets of page-links.js
+  // reads them, or none without that script.
   function linkTargets(text) {
-    var targets = [];
-    var match;
-
-    PAGE_LINK.lastIndex = 0;
-
-    while ((match = PAGE_LINK.exec(text)) != null) {
-      if (targets.indexOf(match[1]) < 0) {
-        targets.push(match[1]);
-      }
-    }
-
-    return targets;
+    return typeof pageLinkTargets == 'function' ? pageLinkTargets(text) : [];
   }
 
   // The deck of currentDeck() with its links: the links of the cells and the labels of each page
@@ -1252,12 +1335,13 @@ Draw.loadPlugin(function (ui) {
   }
 
   // The items of a row of the drawing by the kind of its row, each with its label, the function of
-  // slideMoves() that gives its change, the label of the button of its dialog of warnings, whether
-  // it renames pages, and whether it removes or hides pages, so that its warnings name the links.
+  // slideMoves() that gives its change, or the key of NAMED_CHANGES of an item that asks a slide
+  // name first, the label of the button of its dialogs, whether it renames pages, and whether it
+  // removes or hides pages, so that its warnings name the links.
   var CHANGE_ITEMS = {
     slide: [
       {label: 'Duplicate slide', change: 'duplicateSlide', button: 'Duplicate'},
-      {label: 'Rename slide…', ask: 'Rename', renames: true},
+      {label: 'Rename slide…', named: 'renameSlide', button: 'Rename', renames: true},
       {label: 'Hide slide', change: 'hideSlide', button: 'Hide', renames: true, linked: true},
       {label: 'Move up', change: 'moveSlideUp', button: 'Move'},
       {label: 'Move down', change: 'moveSlideDown', button: 'Move'},
@@ -1269,7 +1353,7 @@ Draw.loadPlugin(function (ui) {
       {label: 'Duplicate step', change: 'duplicateStep', button: 'Duplicate', renames: true},
       {label: 'Move step up', change: 'moveStepUp', button: 'Move', renames: true},
       {label: 'Move step down', change: 'moveStepDown', button: 'Move', renames: true},
-      {label: 'Split into a new slide here…', ask: 'Split', renames: true},
+      {label: 'Split into a new slide here…', named: 'splitSlide', button: 'Split', renames: true},
       {label: 'Hide step', change: 'hideStep', button: 'Hide', renames: true, linked: true},
       {label: 'Delete step', change: 'deleteStep', button: 'Delete', linked: true}
     ],
@@ -1279,43 +1363,6 @@ Draw.loadPlugin(function (ui) {
       {label: 'Delete page', change: 'deletePage', button: 'Delete'}
     ]
   };
-
-  // The function of an item that asks a slide name first: Rename slide asks the new name of the
-  // slide, and Split into a new slide here asks the name of the new slide.
-  var NAMED_CHANGES = {
-    Rename: {
-      change: 'renameSlide',
-      title: 'New name of the slide',
-      initial: function (deck, block) {
-        return block.slideName;
-      }
-    },
-    Split: {
-      change: 'splitSlide',
-      title: 'Name of the new slide',
-      initial: function (deck, block) {
-        return moves.newSlideName(deck, block.slideName);
-      }
-    }
-  };
-
-  // Asks the slide name of the item and runs its change with the name.
-  function runNamedChange(named, id, expected, label) {
-    var deck = currentDeck();
-    var block = moves.blockOf(deck, id);
-
-    if (block == null || signature() != expected) {
-      ui.alert(CHANGED_PAGES);
-
-      return;
-    }
-
-    askSlideName(named.title, label, named.initial(deck, block), function (name) {
-      runChange(function (deckNow) {
-        return moves[named.change](deckNow, id, name);
-      }, expected, label);
-    });
-  }
 
   // Adds the submenu Insert slide after, whose layouts of the templates insert-slide.plugin.js
   // lists, and whose items insert a copy of the layout after the last step of the slide.
@@ -1364,13 +1411,13 @@ Draw.loadPlugin(function (ui) {
         return;
       }
 
-      if (item.ask != null) {
-        var named = NAMED_CHANGES[item.ask];
+      if (item.named != null) {
+        var named = NAMED_CHANGES[item.named];
 
         menu.addItem(item.label, null, function () {
-          runNamedChange(named, entry.id, expected, item.ask);
+          runNamedChange(named, entry.id, expected, item.button);
         }, null, null, isEnabled &&
-          moves[named.change](deck, entry.id, moves.newSlideName(deck, block.slideName)) != null);
+          named.run(deck, entry.id, moves.newSlideName(deck, block.slideName)) != null);
 
         return;
       }
@@ -1493,6 +1540,10 @@ Draw.loadPlugin(function (ui) {
       }
     }
 
+    // Draw.io keeps attributes of a page, such as alt and viewBox, on its <diagram>.
+    Array.prototype.forEach.call(page.node.attributes, function (attribute) {
+      diagram.setAttribute(attribute.name, attribute.value);
+    });
     diagram.setAttribute('id', page.getId());
     diagram.appendChild(model.ownerDocument == doc ? model : doc.importNode(model, true));
 

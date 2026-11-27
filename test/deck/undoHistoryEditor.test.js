@@ -2,152 +2,34 @@
 // of the Slides list in the draw.io editor of the submodule, driven headless through the browser of
 // the build: the page changes that stay out of the history, the page that an undo and a redo show,
 // the size of the history and its setting, the undo of a move, a rename and a removal of pages
-// after a merge, the pages after a merge of a text without a move, and the keys of undo in a text
-// field.
+// after a merge, the pages and the cells after a merge of a text without an edit, and the keys of
+// undo in a text field and on a checkbox.
 const assert = require("node:assert/strict");
-const { after, test } = require("node:test");
-const { loadTsModule } = require("../loadTsModule");
-const { page, drawing } = require("./deckHelpers");
-const { serveEditor, openerBridge, editorAddress, slidePlugins } = require("./editorServer");
+const { test } = require("node:test");
+const { page } = require("./deckHelpers");
+const {
+	LIST_SETTINGS: SETTINGS,
+	EXAMPLE_NAMES: NAMES,
+	EXAMPLE_FILE: FILE,
+	exampleCells: cells,
+	useBrowser,
+	sendLoaded,
+	load,
+	withEditor: withListEditor,
+	state,
+	documentText,
+} = require("./slideListHarness");
 
-const browser = loadTsModule("deck/deckBrowser.ts");
-const { formatDrawioXml, withExtensionHost } = loadTsModule("utils/formatDrawioXml.ts");
+useBrowser();
 
-const browserStarts = browser.launchBrowser().then(
-	(launched) => launched,
-	() => undefined
-);
-
-after(async () => {
-	await (await browserStarts)?.close();
-});
-
-/** The plugins of the Slides list, which the clicks on its rows need, and the plugin of the history. */
-const PLUGINS = slidePlugins([
-	"deck-files.js",
-	"graph-hooks.js",
-	"slide-settings.js",
-	"slide-name-rules.js",
-	"single-page.plugin.js",
-	"view-position.plugin.js",
-	"page-attribute-order.plugin.js",
-	"deck-numbering.js",
-	"slide-moves.js",
-	"slide-numbers.plugin.js",
-	"undo-history.plugin.js",
-	"slide-navigator.plugin.js",
-]);
-
-const SETTINGS = { slideSize: { width: 1920, height: 1080 }, undoHistorySize: 200 };
-
-const NAMES = ["intro-1", "plot-1", "plot-2", "aside-1-hide", "plot-3", "table-1", "table-2", "summary-1"];
-
-/** The cells of a page: a title of the name of the page and a box. */
-function cells(name) {
-	return (
-		`<mxCell id="title-${name}" value="${name}" style="text;html=1;fontSize=60;" vertex="1" parent="1">` +
-		'<mxGeometry x="100" y="100" width="1200" height="120" as="geometry" /></mxCell>' +
-		`<mxCell id="box-${name}" value="" style="rounded=0;fillColor=#dae8fc;" vertex="1" parent="1">` +
-		'<mxGeometry x="300" y="400" width="800" height="400" as="geometry" /></mxCell>'
-	);
-}
-
-const FILE = drawing(...NAMES.map((name) => page(name, cells(name))));
-
-/**
- * Opens the editor in the theme with the plugins, and keeps the XML of the last autosave in
- * `window.lastXml`, which the extension formats into the document.
- */
-async function openEditor(launched, baseUrl, theme) {
-	const editorPage = await launched.newPage({ viewport: { width: 1400, height: 900 } });
-	editorPage.errors = [];
-	editorPage.on("pageerror", (error) => editorPage.errors.push(String(error)));
-	await editorPage.addInitScript(openerBridge);
-	await editorPage.addInitScript(() => {
-		const bridge = window.opener;
-		const post = bridge.postMessage;
-		window.lastXml = null;
-		bridge.postMessage = (data) => {
-			if (typeof data === "string" && data.includes('"event":"autosave"')) {
-				window.lastXml = JSON.parse(data).xml;
-			}
-			post(data);
-		};
-	});
-	await editorPage.goto(editorAddress(baseUrl, theme));
-	await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
-	await editorPage.evaluate((settings) => {
-		window.drawSlidesCodeSettings = settings;
-		window.mediaPluginDeckFolders = ["/deck"];
-	}, SETTINGS);
-	for (const plugin of PLUGINS) {
-		await editorPage.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
-	}
-	await editorPage.addScriptTag({
-		content:
-			"Draw.loadPlugin(function (ui) { window.testUi = ui; window.loads = 0;" +
-			" ui.addListener('embedLoaded', function () { window.loads++; }); });",
-	});
-	await editorPage.waitForFunction(() => window.testUi !== undefined);
-	return editorPage;
-}
-
-async function withEditor(t, theme, run) {
-	const launched = await browserStarts;
-	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
-		return;
-	}
-	const server = await serveEditor();
-	t.after(() => server.close());
-	const baseUrl = `http://127.0.0.1:${server.address().port}`;
-	const editorPage = await openEditor(launched, baseUrl, theme);
-	t.after(() => editorPage.close());
-	await load(editorPage, FILE);
-	await run(editorPage);
-	assert.deepEqual(editorPage.errors, []);
-}
-
-/** Sends the editor an action of the embed protocol and waits for the event embedLoaded of it. */
-async function sendLoaded(editorPage, message) {
-	const loads = await editorPage.evaluate(() => window.loads);
-	await editorPage.evaluate((data) => window.toEditor(data), message);
-	await editorPage.waitForFunction((count) => window.loads > count, loads);
-}
-
-/** Loads the file as the extension does, and shows the page, which waits for its opener otherwise. */
-async function load(editorPage, xml) {
-	await sendLoaded(editorPage, { action: "load", xml, autosave: 1 });
-	await editorPage.evaluate(() => {
-		for (const element of [document.body, ...document.body.children]) {
-			element.style.visibility = "visible";
-		}
-	});
+/** Opens the editor in a page of the height 900, loads the example deck without an outline, and runs the test. */
+function withEditor(t, theme, run) {
+	return withListEditor(t, theme, run, { height: 900, outline: null });
 }
 
 /** Merges a text into the drawing as the extension merges a change of the document. */
 function merge(editorPage, xml) {
 	return sendLoaded(editorPage, { action: "merge", xml });
-}
-
-/** The text of the document after the last autosave, formatted as the extension writes it. */
-async function documentText(editorPage) {
-	const xml = await editorPage.evaluate(() => window.lastXml);
-	return formatDrawioXml(withExtensionHost(xml), "\n", "end\n");
-}
-
-/** The names of the pages in their order, the current page, and the steps of the history before and after the current one. */
-function state(editorPage) {
-	return editorPage.evaluate(() => {
-		const ui = window.testUi;
-		const manager = ui.editor.undoManager;
-		return {
-			pages: ui.pages.map((each) => each.getName()),
-			current: ui.currentPage.getName(),
-			undos: manager.indexOfNextAdd,
-			redos: manager.history.length - manager.indexOfNextAdd,
-		};
-	});
 }
 
 /** Gives the title of the page of the name a new value, as one edit. */
@@ -280,6 +162,71 @@ for (const theme of ["kennedy", "min"]) {
 		});
 	});
 }
+
+for (const theme of ["kennedy", "min"]) {
+	test(`in the theme ${theme}, Ctrl+Z and Ctrl+Shift+Z on the checkbox Fill of the Format panel undo and redo its click in draw.io and reach no listener on the window`, async (t) => {
+		await withEditor(t, theme, async (editorPage) => {
+			await editorPage.evaluate(() => {
+				window.reachedWindow = [];
+				window.addEventListener("keydown", (evt) => {
+					if (evt.ctrlKey && /^[zy]$/i.test(evt.key)) {
+						window.reachedWindow.push(evt.key);
+					}
+				});
+				const ui = window.testUi;
+				const graph = ui.editor.graph;
+				ui.selectPage(ui.getPageById("intro-1"));
+				graph.setSelectionCell(graph.model.getCell("box-intro-1"));
+			});
+			const fill = editorPage
+				.locator(".geFormatContainer input[type=checkbox]:visible")
+				.filter({ has: editorPage.locator("xpath=..", { hasText: /^Fill/ }) })
+				.first();
+			const style = () => editorPage.evaluate(() => window.testUi.editor.graph.model.getCell("box-intro-1").style);
+			const before = await style();
+			await fill.click();
+			const clicked = await style();
+			assert.notEqual(clicked, before);
+			assert.equal(await editorPage.evaluate(() => document.activeElement.type), "checkbox");
+
+			await editorPage.keyboard.press("Control+z");
+			assert.equal(await style(), before);
+			await editorPage.keyboard.press("Control+Shift+z");
+			assert.equal(await style(), clicked);
+			assert.deepEqual(await editorPage.evaluate(() => window.reachedWindow), []);
+		});
+	});
+}
+
+test("a merge of the text before an edit, as Edit > Undo of VS Code sends it, gives the drawing the pages of a deleted slide and a cell as the text holds them, and the next autosave keeps them", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await editTitle(editorPage, "intro-1", "Edited");
+		const edited = await documentText(editorPage);
+
+		// Delete slide of the menu on the slide table: the removal of its two pages in one edit.
+		await editorPage.evaluate(() => {
+			const ui = window.testUi;
+			const model = ui.editor.graph.model;
+			model.beginUpdate();
+			try {
+				ui.removePage(ui.getPageById("table-1"));
+				ui.removePage(ui.getPageById("table-2"));
+			} finally {
+				model.endUpdate();
+			}
+		});
+		assert.deepEqual((await state(editorPage)).pages, NAMES.filter((name) => !name.startsWith("table-")));
+		await merge(editorPage, edited);
+		assert.deepEqual((await state(editorPage)).pages, NAMES);
+
+		await selectPage(editorPage, "intro-1");
+		await editTitle(editorPage, "intro-1", "Edited again");
+		assert.match(await documentText(editorPage), /name="table-1"/);
+		await merge(editorPage, edited);
+		assert.equal(await titleOf(editorPage, "intro-1"), "Edited");
+		assert.equal(await documentText(editorPage), edited);
+	});
+});
 
 test("the history keeps an edit through 250 page changes, keeps 200 edits of 210, and follows a new size of the setting", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {

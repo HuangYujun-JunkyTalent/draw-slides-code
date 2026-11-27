@@ -249,7 +249,7 @@ A slide or a step dropped as a step takes the slide name of its new slide, and e
 A slide dropped as a slide keeps its names, and a hidden page keeps its name wherever it drops.
 A step dropped as a slide asks the name of its new slide in a dialog, with `<slide name>-new` filled in, and the page takes that name followed by `-1`.
 A dialog with Move and Cancel asks first when the drop gives a warning.
-The warnings are a slide name that disappears, two slides of one name that join, a name that starts two slides, steps out of order, and pages of another section file left under the old slide name.
+The warnings are a slide name that disappears, two slides of one name that join, a name that starts two slides, steps out of order, and pages of a later section file left under the old slide name.
 Cancel leaves the file as it was.
 
 | drag in the file `intro-1`, `plot-1`, `plot-2`, `plot-3`, `table-1`, `table-2`, `summary-1` | new names | dialog |
@@ -279,12 +279,15 @@ An item acts on every page of the slide, its steps and the hidden pages between 
 
 - *Insert slide after* offers the layouts of the templates, as *Insert slide* of the menu *Insert* does, and inserts the copy after the last step of the slide.
 - *Duplicate slide* inserts a copy of the slide after its last step, under the slide name followed by `-new`, or `-new2` and the next free number when the deck already has that name.
+  A hidden page of another slide name between the steps takes a slide name that no page of the deck has, as *Duplicate page* gives it.
+  A link between two pages of the slide leads between their copies in the copy.
 - *Rename slide…* asks the new slide name, and each page of the slide keeps its step and its `-hide`.
   A hidden page of another slide name between the steps keeps its name.
 - *Hide slide* and *Hide step* append `-hide` to the pages, and *Show page* removes it.
 - *Move up* and *Move down* move the slide past the whole slide above or below it in the section file, and *Move step up* and *Move step down* swap the step with the step before or after it.
 - *Make steps of the slide before* renames the pages of the slide as the last steps of the slide above it, as a drop in the right half below that slide does.
 - *Split into a new slide here…* asks the name of a new slide, and the step and the later steps of its slide take that name with the steps 1, 2 and so on.
+  The dialog stays open while the name is the slide name of the step.
 - *Delete slide*, *Delete step* and *Delete page* remove the pages, and they are disabled when the pages are every page of the section file.
 - *Duplicate step* inserts a copy of the step as the next step, and the later steps of the slide move up by one.
 - *Duplicate page* inserts a copy of the hidden page after it, hidden under a slide name that no page of the deck has.
@@ -305,7 +308,7 @@ A click on a gray row opens its section file in the editor of the extension, or 
 The up and down arrow keys stay among the rows of the section file in the editor.
 
 The list numbers the deck as saved on disk, as the section on the slide number below says, so a page added since the last save shows no number until the save.
-A slide moved since the last save shows its number only while its saved number is above the number of the slide row before it.
+A slide row shows its number while its saved number keeps the order of the most rows, so a slide moved since the last save shows no number, and the slides that it passed keep theirs.
 While a section file of the deck has unsaved changes, the header of the list names the file, such as `⚠ Unsaved changes in 1-opening.drawio.xml. The numbers count the saved section files.`
 A deck that the build cannot read, such as one with two section files of one number, shows the reason in the header and the rows of the section file in the editor alone.
 While the last build found a section file out of the form that the editor writes, the header names the file and the command *Normalize Section Files*, because a click on a page of that file changes the file, as the section on that command below says.
@@ -330,6 +333,7 @@ A change of the text merged in the meantime, such as a slide that an agent added
 
 While the focus is in a text field, such as a field of the Format panel or of a dialog, Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y undo and redo the typing in the field.
 The history of the drawing and the text of the section file then stay as they are.
+On a checkbox or a radio button outside a dialog, such as *Fill* of the Format panel after a click, the keys undo and redo the edits of the drawing.
 On a Mac, Cmd takes the place of Ctrl, and whether VS Code lets Cmd+Z reach the field before its menu Edit has not been checked.
 
 Four kinds of change stay outside the history:
@@ -341,8 +345,7 @@ Four kinds of change stay outside the history:
 - A new name or a removal of a color or a style of the deck starts a new history in every open drawing of the deck, as the sections on the colors and on the styles say.
 - *Edit › Undo* of the menu of VS Code and the command Undo of the command palette undo the text of the section file, wherever the focus is.
   VS Code lets no extension take these commands over for its editor.
-  The drawing takes the text back as a merged change, with its cells as the text holds them.
-  Its pages take the order and the names of the text as well, also after a move or a new name of a page.
+  The drawing takes the text back as a merged change: its cells, its pages, their order and their names follow the text.
   The history of the drawing keeps its steps, so its next Undo may change nothing visible, and its Redo makes the step again.
 
 ## The template defines the slide numbers, the formulas and the colors of a slide
@@ -721,7 +724,8 @@ With `drawSlidesCode.slides` on, the extension loads the plugins in its folder `
 - `slide-moves.js` works out the order and the names of the pages after a move of a slide, a step or a hidden page of the Slides list, from the rules of `slide-name-rules.js`.
   It does the same for each item of the menu of a row, and finds the warnings of the build that the change would add.
 - `undo-history.plugin.js` keeps the switches of pages out of the undo history and shows the page of an edit before its undo and its redo, as the section on the undo history above says.
-  It also keeps the number of edits of `drawSlidesCode.undoHistorySize`, and leaves the keys of undo in a text field to the field.
+  It also keeps the number of edits of `drawSlidesCode.undoHistorySize`, leaves the keys of undo in a text field to the field, and gives the drawing every change of a merged text.
+- `page-links.js` finds the links to pages in the text of a page, for the menu of the Slides list and for the links of the saved section files that the extension sends in the outline.
 - `slide-navigator.plugin.js` shows the Slides list, as the section on the Slides list above says.
 - `insert-slide.plugin.js` adds *Insert slide* to the menus *Insert* and *Pages*, with one entry per page of each template, as the paragraph after the list styles says.
   The plugin gives the menu of a slide in the Slides list the same layouts for *Insert slide after*.
