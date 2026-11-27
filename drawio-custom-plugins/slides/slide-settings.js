@@ -2,17 +2,19 @@
 // the slide plugins of the VS Code extension yujunhuang.drawslidescode.
 //
 // The extension gives the plugins the settings in window.drawSlidesCodeSettings when the editor
-// loads.  After a change of the settings "drawSlidesCode.colors", "drawSlidesCode.listStyles",
-// "drawSlidesCode.listMarkers", "drawSlidesCode.customColorSchemes", "drawSlidesCode.presetColors" or
-// "drawSlidesCode.colorNames" of the drawing, the extension sends the action drawSlidesCodeSettings,
-// whose settings are colors, listStyles, listMarkers, mathDefinitions, presetColors, colorNames and
-// colorSchemes, with each name of a color in listStyles and colorSchemes replaced by its value.
+// loads.  After a change of the settings "drawSlidesCode.colors", "drawSlidesCode.deckStyles",
+// "drawSlidesCode.listStyles", "drawSlidesCode.listMarkers", "drawSlidesCode.customColorSchemes",
+// "drawSlidesCode.presetColors", "drawSlidesCode.colorNames" or "drawSlidesCode.undoHistorySize" of
+// the drawing, the extension sends the action drawSlidesCodeSettings, whose settings are colors,
+// listStyles, listMarkers, mathDefinitions, presetColors, colorNames, colorSchemes, styles and
+// undoHistorySize, with each name of a color in listStyles and colorSchemes replaced by its value.
 // The script copies them into window.drawSlidesCodeSettings and calls every listener with them, in
 // the order of registration.
 //
 // The extension loads this file before math-definitions.plugin.js, deck-colors.plugin.js,
-// deck-colors-section.plugin.js, list-styles.plugin.js and slide-navigator.plugin.js, and the
-// script defines the one global function onSlideSettingsChange.
+// deck-color-links.plugin.js, deck-colors-section.plugin.js, deck-styles-section.plugin.js,
+// list-styles.plugin.js, undo-history.plugin.js and slide-navigator.plugin.js, and the script
+// defines the one global function onSlideSettingsChange.
 var onSlideSettingsChange = (function () {
   var listeners = [];
 

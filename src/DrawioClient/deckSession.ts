@@ -79,6 +79,7 @@ export const SLIDE_PLUGINS = [
 	"deck-numbering.js",
 	"slide-moves.js",
 	"slide-numbers.plugin.js",
+	"undo-history.plugin.js",
 	"slide-navigator.plugin.js",
 	"insert-slide.plugin.js",
 	"media-bar.js",
@@ -109,6 +110,7 @@ export const SLIDE_PLUGIN_USERS: Readonly<Record<string, readonly string[]>> = {
 		"deck-colors-section.plugin.js",
 		"deck-styles-section.plugin.js",
 		"list-styles.plugin.js",
+		"undo-history.plugin.js",
 		"slide-navigator.plugin.js",
 	],
 	"slide-name-rules.js": [

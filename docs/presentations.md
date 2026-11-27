@@ -245,6 +245,40 @@ A deck that the build cannot read, such as one with two section files of one num
 While the last build found a section file out of the form that the editor writes, the header names the file and the command *Normalize Section Files*, because a click on a page of that file changes the file, as the section on that command below says.
 A drawing outside the section files of a deck, such as a template, shows its pages in the list, with neither numbers nor sections.
 
+## The undo history holds the edits of a drawing, and a switch of pages is no step of it
+
+The editor of a section file keeps one undo history of its edits, in the order in which they were made.
+An edit is a change of the cells, or an insert, a removal, a move or a new name of a page.
+A switch of pages, such as a click on a row of the Slides list, a click on a page tab or an arrow key in the list, is no step of the history.
+Undo, with Ctrl+Z or *Edit › Undo* of the menu of draw.io, takes back the last edit and first shows the page on which the edit was made, so the cells of the edit are selected on the page shown.
+An edit made before the user looked at five other slides therefore takes one press of Undo.
+Redo, with Ctrl+Shift+Z or Ctrl+Y, makes the edit again and shows its page in the same way, also after a switch of pages that followed the undo.
+The undo of *Insert slide* removes the new page and shows the page before it.
+
+The setting `drawSlidesCode.undoHistorySize`, 200 by default and at least 10, gives the number of edits that the history keeps, and each edit past that number drops the oldest.
+The editor follows a change of the setting without a reload, and a smaller number drops the oldest edits at once.
+A value that is no whole number of at least 10 gives 200, with a line in the output channel Drawio Integration Log.
+
+The undo of a move, an insert or a removal of pages puts each page back beside the pages that were beside it.
+A change of the text merged in the meantime, such as a slide that an agent added at the start of the file, therefore leaves the undo of such an edit right.
+
+While the focus is in a text field, such as a field of the Format panel or of a dialog, Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y undo and redo the typing in the field.
+The history of the drawing and the text of the section file then stay as they are.
+On a Mac, Cmd takes the place of Ctrl, and whether VS Code lets Cmd+Z reach the field before its menu Edit has not been checked.
+
+Four kinds of change stay outside the history:
+
+- A reload of the editor starts a new history.
+  A tab closed and opened again, *Developer: Reload Window*, a change of a setting that reloads the editor, such as `drawSlidesCode.theme`, and *Apply* in the Configuration dialog each reload it.
+- A change merged from outside the drawing, such as an edit as text, a change by git or by an agent, or the command *Normalize Section Files*, is no step of the history, and Undo leaves it in place.
+  An older step on a page or a cell that the change removed changes nothing visible.
+- A new name or a removal of a color or a style of the deck starts a new history in every open drawing of the deck, as the sections on the colors and on the styles say.
+- *Edit › Undo* of the menu of VS Code and the command Undo of the command palette undo the text of the section file, wherever the focus is.
+  VS Code lets no extension take these commands over for its editor.
+  The drawing takes the text back as a merged change, with its cells as the text holds them.
+  Its pages take the order and the names of the text as well, also after a move or a new name of a page.
+  The history of the drawing keeps its steps, so its next Undo may change nothing visible, and its Redo makes the step again.
+
 ## The template defines the slide numbers, the formulas and the colors of a slide
 
 The table points to the place of each part of a slide, and the sections below say more.
@@ -598,7 +632,7 @@ With `drawSlidesCode.slides` on, the extension loads the plugins in its folder `
   `deck-style-rules.js` holds the rules of a give and of an update, which the plugin and the extension share.
 - `deck-color-links.plugin.js` draws each use of a color linked to a color of the deck in the value of that color, as the section on the links above says.
   The plugin takes a link out when another option of draw.io changes the color, gives a pasted shape the current values of its links, and starts a new undo history after a new name or a removal of a color.
-- `slide-settings.js` receives the settings that the extension sends after a change, and passes them to `math-definitions.plugin.js`, `deck-colors.plugin.js`, `deck-color-links.plugin.js`, `deck-colors-section.plugin.js`, `deck-styles-section.plugin.js`, `list-styles.plugin.js` and `slide-navigator.plugin.js`, as the paragraph after the templates says.
+- `slide-settings.js` receives the settings that the extension sends after a change, and passes them to `math-definitions.plugin.js`, `deck-colors.plugin.js`, `deck-color-links.plugin.js`, `deck-colors-section.plugin.js`, `deck-styles-section.plugin.js`, `list-styles.plugin.js`, `undo-history.plugin.js` and `slide-navigator.plugin.js`, as the paragraph after the templates says.
 - `single-page.plugin.js` keeps a page of the size of the setting `drawSlidesCode.slideSize`, 1920 by 1080 by default, at one page in the page view, so content past the edge is cut as the build cuts it.
 - `click-through.plugin.js` lets a click on the empty inside of a shape or a text box without fill select the shape behind it.
 - `edit-at-click.plugin.js` keeps the view still when a double-click starts editing a label, and puts the caret at the character under the double-click.
@@ -620,6 +654,8 @@ With `drawSlidesCode.slides` on, the extension loads the plugins in its folder `
 - `slide-numbers.plugin.js` draws `%slide%` and `%slides%` as those numbers, asks what a picture of the current page shows in their place, and gives the status bar the place of the current page, as the section on the slide number above says.
 - `slide-moves.js` works out the order and the names of the pages after a move of a slide, a step or a hidden page of the Slides list, from the rules of `slide-name-rules.js`.
   It also finds the warnings of the build that the move would add.
+- `undo-history.plugin.js` keeps the switches of pages out of the undo history and shows the page of an edit before its undo and its redo, as the section on the undo history above says.
+  It also keeps the number of edits of `drawSlidesCode.undoHistorySize`, and leaves the keys of undo in a text field to the field.
 - `slide-navigator.plugin.js` shows the Slides list, as the section on the Slides list above says.
 - `insert-slide.plugin.js` adds *Insert slide* to the menus *Insert* and *Pages*, with one entry per page of each template, as the paragraph after the list styles says.
 - `deck-files.js` gives the plugins that read a file of the presentation, such as a video or a picture, the address of the file in the editor.
@@ -654,6 +690,7 @@ Each presentation holds its templates and its colors in its own repository, so a
 The menu shows a template as it was last saved, without a reload of the window.
 
 As the README of this repository says, the editor of a presentation follows a change of `drawSlidesCode.colors`, `drawSlidesCode.listStyles`, `drawSlidesCode.listMarkers`, `drawSlidesCode.customColorSchemes`, `drawSlidesCode.presetColors` and `drawSlidesCode.colorNames` without a reload, so the zoom and the undo history stay.
+It also follows a change of `drawSlidesCode.undoHistorySize`, as the section on the undo history says.
 Reload the window after a change of another setting or a new version of the extension, with *Developer: Reload Window* in the command palette.
 The `.drawio.xml` name keeps the editor from compressing the XML on save, so the file stays readable as text.
 

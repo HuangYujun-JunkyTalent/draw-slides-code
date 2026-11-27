@@ -10,6 +10,7 @@ import {
 } from "vscode";
 import * as path from "path";
 import { DiagramConfig } from "../Config";
+import * as packageJson from "../../package.json";
 import { ColorScheme } from "./DrawioTypes";
 import { BufferImpl } from "../utils/buffer";
 import { changedPart } from "../utils/changedPart";
@@ -50,6 +51,11 @@ export interface LiveSlideSettingsReading {
 /** A template file of a deck, with its pages, the layouts of the slides. */
 export type SlideTemplate = SlideTemplatesAction["templates"][number];
 
+/** The declaration of `drawSlidesCode.undoHistorySize` in `package.json`, with its default and its minimum. */
+const UNDO_HISTORY_SETTING = declaredSetting(
+	"drawSlidesCode.undoHistorySize"
+) as { default: number; minimum: number };
+
 interface DeckColor {
 	readonly name: string;
 	/** The color as six upper-case hexadecimal digits, as draw.io writes a color. */
@@ -60,8 +66,9 @@ interface DeckColor {
  * The live settings of a drawing: the valid colors of `drawSlidesCode.colors`, the same colors as
  * definitions of MathJax before the commands that MathJax lacks, the presets and the names of the color picker with the
  * colors added, and the swatches of `drawSlidesCode.customColorSchemes`, the list styles and the
- * list markers, in which each name of a color stands for its value, and the styles of
- * `drawSlidesCode.deckStyles` with their kinds, in the order of the setting.
+ * list markers, in which each name of a color stands for its value, the styles of
+ * `drawSlidesCode.deckStyles` with their kinds, in the order of the setting, and the size of the
+ * undo history of `drawSlidesCode.undoHistorySize`.
  */
 export function readLiveSlideSettings(
 	config: DiagramConfig,
@@ -121,6 +128,17 @@ export function readLiveSlideSettings(
 	const unknownSchemeColors =
 		schemeColors(colorSchemes).filter(isColorName);
 	const styles = readDeckStyles(config.deckStyles, styleRules);
+	const isUndoHistorySize =
+		Number.isInteger(config.undoHistorySize) &&
+		(config.undoHistorySize as number) >= UNDO_HISTORY_SETTING.minimum;
+	if (!isUndoHistorySize) {
+		structureProblems.push(
+			`drawSlidesCode.undoHistorySize holds ${JSON.stringify(config.undoHistorySize)}, where a whole number of at least ${UNDO_HISTORY_SETTING.minimum} was expected, so the undo history keeps ${UNDO_HISTORY_SETTING.default} edits.`
+		);
+	}
+	const undoHistorySize = isUndoHistorySize
+		? (config.undoHistorySize as number)
+		: UNDO_HISTORY_SETTING.default;
 	const problems = [
 		...structureProblems,
 		...styles.problems,
@@ -155,6 +173,7 @@ export function readLiveSlideSettings(
 			colorNames: withColorNames(config.colorNames, colors),
 			colorSchemes,
 			styles: namedStyles(styles.styles),
+			undoHistorySize,
 		},
 		problems,
 	};
@@ -410,6 +429,18 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 /** Whether a page of `drawSlidesCode.customColorSchemes` is an array of swatches. */
 function isSchemePage(page: unknown): page is ColorScheme[] {
 	return Array.isArray(page) && page.every(isPlainObject);
+}
+
+/** The declaration of a setting in `contributes.configuration` of `package.json`. */
+function declaredSetting(name: string): Record<string, unknown> {
+	const sections = packageJson.contributes.configuration as unknown as {
+		properties: Record<string, Record<string, unknown>>;
+	}[];
+	const section = sections.find((each) => name in each.properties);
+	if (section === undefined) {
+		throw new Error(`package.json declares no setting ${name}.`);
+	}
+	return section.properties[name];
 }
 
 /** The default value of a setting, which `package.json` declares. */

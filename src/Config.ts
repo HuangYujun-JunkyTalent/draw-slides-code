@@ -688,6 +688,19 @@ export class DiagramConfig {
 		return this._languageTool.get();
 	}
 
+	private readonly _undoHistorySize = new VsCodeSetting<unknown>(
+		`${settingPrefix}.undoHistorySize`,
+		{ scope: this.uri }
+	);
+
+	/**
+	 * The number of edits of the undo history of `undo-history.plugin.js`, as the setting gives it,
+	 * before it is checked.
+	 */
+	public get undoHistorySize(): unknown {
+		return this._undoHistorySize.get();
+	}
+
 	private readonly _templates = new VsCodeSetting<string[]>(
 		`${settingPrefix}.templates`,
 		{

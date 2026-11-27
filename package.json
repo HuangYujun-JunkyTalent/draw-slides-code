@@ -696,6 +696,13 @@
 						"default": "http://localhost:8081",
 						"description": "The address of the LanguageTool server that checks the spelling and the grammar of the label being edited. The command Check the Spelling and Grammar of the Presentation and `npm run check` of a presentation check every slide with the same server."
 					},
+					"drawSlidesCode.undoHistorySize": {
+						"type": "integer",
+						"scope": "resource",
+						"default": 200,
+						"minimum": 10,
+						"description": "The number of edits that the undo history of the editor of a slide keeps. A change of the current page is no edit, so it takes no place in the history. A smaller number drops the oldest edits first. The editor follows a change of this setting without a reload."
+					},
 					"drawSlidesCode.colors": {
 						"type": "object",
 						"scope": "resource",

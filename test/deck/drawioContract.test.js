@@ -22,6 +22,11 @@ const browser = loadTsModule("deck/deckBrowser.ts");
 const FUNCTIONS = [
 	["ui.editor.getGraphXml", "view-position, page-attribute-order, slide-navigator"],
 	["ui.editor.undoManager.clear", "deck-color-links, deck-styles-section"],
+	["ui.editor.undoManager.undoableEditHappened", "undo-history"],
+	["ui.editor.undoManager.undo", "undo-history"],
+	["ui.editor.undoManager.redo", "undo-history"],
+	["ui.editor.undoManager.addListener", "undo-history"],
+	["ui.editor.fireEvent", "undo-history"],
 	["ui.format.refresh", "deck-colors, deck-colors-section, deck-styles-section, list-styles"],
 	["ui.fireEvent", "deck-colors-section"],
 	["ui.getSelectionState", "deck-colors-section"],
@@ -71,11 +76,17 @@ const FUNCTIONS = [
 	["ui.importLocalFile", "menu-entries"],
 	["ui.getSelectedPageIndex", "insert-slide"],
 	["ui.insertPage", "insert-slide"],
-	["ui.selectPage", "insert-slide, slide-navigator"],
-	["ui.getPageById", "slide-navigator"],
+	["ui.selectPage", "insert-slide, slide-navigator, undo-history"],
+	["ui.getPageById", "slide-navigator, undo-history"],
+	["ui.currentPage.setName", "undo-history"],
+	["SelectPage", "undo-history"],
+	["MovePage.prototype.execute", "undo-history"],
+	["RenamePage.prototype.execute", "undo-history"],
+	["ChangePage.prototype.execute", "undo-history"],
 	["ui.updatePageRoot", "insert-slide"],
 	["DiagramPage", "insert-slide, slide-navigator"],
-	["DrawioFile.prototype.mergeFile", "deck-color-links"],
+	["DrawioFile.prototype.mergeFile", "deck-color-links, undo-history"],
+	["ui.getCurrentFile().getShadowPages", "undo-history"],
 	["Graph.setTextColor", "deck-color-links"],
 	["Graph.removeTextColors", "deck-color-links"],
 	["Graph.sanitizeHtml", "deck-color-links"],
@@ -89,6 +100,7 @@ const FUNCTIONS = [
 	["graph.getPageLayout", "single-page"],
 	["graph.saveViewState", "page-attribute-order, slide-navigator"],
 	["graph.dblClick", "media"],
+	["graph.updatePlaceholders", "undo-history"],
 	["graph.refresh", "click-through, deck-color-links, deck-pictures, math-definitions, media, single-page, slide-numbers, slide-navigator"],
 	["graph.convertValueToString", "slide-numbers"],
 	["graph.getPreferredSizeForCell", "slide-numbers"],
@@ -139,6 +151,7 @@ const FUNCTIONS = [
 	["mxUtils.button", "deck-colors-section, deck-styles-section, slide-numbers"],
 	["mxUtils.getTextContent", "deck-styles-section"],
 	["mxUtils.isNode", "deck-color-links, media, linkSelectedNodeWithData"],
+	["mxUtils.indexOf", "undo-history"],
 	["mxUtils.parseXml", "insert-slide"],
 	["mxUtils.setStyle", "deck-color-links"],
 	["mxUtils.trim", "deck-colors-section, deck-styles-section"],
@@ -156,8 +169,11 @@ const VALUES = [
 	["StyleFormatPanel.prototype.defaultColorSchemes", "deck-colors"],
 	["Graph.backupStyleAttribute", "deck-color-links, deck-colors-section"],
 	["ui.emptyDiagramXml", "math-definitions"],
-	["ui.pages", "insert-slide, deck-styles-section, slide-navigator"],
-	["ui.currentPage", "deck-styles-section, slide-numbers, slide-navigator"],
+	["ui.pages", "insert-slide, deck-styles-section, slide-navigator, undo-history"],
+	["ui.currentPage", "deck-styles-section, slide-numbers, slide-navigator, undo-history"],
+	["ui.editor.undoManager.history", "undo-history"],
+	["ui.editor.undoManager.indexOfNextAdd", "undo-history"],
+	["ui.editor.undoManager.size", "undo-history"],
 	["ui.sidebarContainer", "slide-navigator"],
 	["ui.container", "slide-navigator"],
 	["ui.diagramContainer", "slide-navigator"],
@@ -165,7 +181,7 @@ const VALUES = [
 	["mxConstants.VERTEX_SELECTION_COLOR", "slide-navigator"],
 	["mxConstants.NS_SVG", "slide-navigator"],
 	["graph.defaultMathEnabled", "math-definitions"],
-	["graph.cellEditor.textarea", "deck-colors-section, edit-at-click, list-styles, language-check"],
+	["graph.cellEditor.textarea", "deck-colors-section, edit-at-click, list-styles, language-check, undo-history"],
 	["graph.container", "edit-at-click, media"],
 	["graph.view.scale", "media"],
 	["graph.getModel().cells", "deck-styles-section, linkSelectedNodeWithData"],
@@ -174,7 +190,8 @@ const VALUES = [
 /**
  * Each event of draw.io that a plugin listens to, as the name of a key of `mxEvent`, with the
  * object that fires it and the plugins that use it. The editor fires each event of a graph, of its
- * selection, of its rubber band or of its model here, through the steps that the test takes.
+ * selection, of its rubber band, of its model or of its undo history here, through the steps that
+ * the test takes.
  */
 const EVENTS = [
 	["CELLS_ADDED", "graph", "deck-color-links"],
@@ -184,10 +201,17 @@ const EVENTS = [
 	["CHANGE", "model", "slide-navigator"],
 	["UPDATE", "rubberband", "liveshare"],
 	["RESET", "rubberband", "liveshare"],
+	["ADD", "undoManager", "undo-history"],
 ];
 
-/** Each event that a plugin fires on the editor for a listener of draw.io, with the plugins that fire it. */
-const FIRED_EVENTS = [["styleChanged", "deck-colors-section"]];
+/**
+ * Each event that a plugin fires for a listener of draw.io, with the object that fires it, the
+ * editor `ui` or its `ui.editor`, and the plugins that fire it.
+ */
+const FIRED_EVENTS = [
+	["styleChanged", "ui", "deck-colors-section"],
+	["pagesPatched", "ui.editor", "undo-history"],
+];
 
 const browserStarts = browser.launchBrowser().then(
 	(launched) => launched,
@@ -234,7 +258,7 @@ test("each function, value and event of draw.io that the plugins use exists in t
 			};
 
 			// The steps that fire the events of the graph and of its selection, recorded by name.
-			const fired = { graph: [], selection: [], rubberband: [], model: [] };
+			const fired = { graph: [], selection: [], rubberband: [], model: [], undoManager: [] };
 			const record = (source, kind) => {
 				const fire = source.fireEvent;
 				source.fireEvent = function (evt, sender) {
@@ -246,6 +270,7 @@ test("each function, value and event of draw.io that the plugins use exists in t
 			record(graph.getSelectionModel(), "selection");
 			record(graph.getRubberband(), "rubberband");
 			record(graph.getModel(), "model");
+			record(ui.editor.undoManager, "undoManager");
 			const cell = graph.insertVertex(graph.getDefaultParent(), null, "label", 10, 10, 100, 40);
 			graph.setSelectionCell(cell);
 			graph.dblClick(new MouseEvent("dblclick"), cell);
@@ -254,7 +279,7 @@ test("each function, value and event of draw.io that the plugins use exists in t
 			graph.getRubberband().update(50, 50);
 			graph.getRubberband().reset();
 
-			const listened = ui.eventListeners || [];
+			const listened = { ui: ui.eventListeners || [], "ui.editor": ui.editor.eventListeners || [] };
 			return {
 				functions: functions.filter(([expression]) => typeof read(expression) != "function"),
 				values: values.filter(([expression]) => read(expression) === undefined),
@@ -262,7 +287,7 @@ test("each function, value and event of draw.io that the plugins use exists in t
 					([name, source]) =>
 						typeof mxEvent[name] != "string" || !fired[source].includes(mxEvent[name])
 				),
-				firedEvents: firedEvents.filter(([name]) => !listened.includes(name)),
+				firedEvents: firedEvents.filter(([name, source]) => !listened[source].includes(name)),
 			};
 		},
 		{

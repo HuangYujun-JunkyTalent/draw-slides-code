@@ -29,8 +29,9 @@ declare interface SlideTemplatesAction {
  * The settings of a deck that the slide plugins follow without a reload, as the extension gives
  * them in `window.drawSlidesCodeSettings` and again after a change: the valid colors of
  * `drawSlidesCode.colors` in the order of the setting, the same colors as definitions of MathJax,
- * presets and names of the color picker, and the swatches, the list styles and the markers of the
- * menu List style, with each name of a color replaced by its value.
+ * presets and names of the color picker, the swatches, the list styles and the markers of the
+ * menu List style, with each name of a color replaced by its value, the styles of the deck, and the
+ * size of the undo history.
  */
 declare interface SlideSettingsAction {
     action: "drawSlidesCodeSettings";
@@ -53,6 +54,8 @@ declare interface SlideSettingsAction {
          * `rectangle` or `ellipse`, in the order of the setting.
          */
         styles: { kind: string; name: string; style: string }[];
+        /** The number of edits that the undo history keeps, from `drawSlidesCode.undoHistorySize`. */
+        undoHistorySize: number;
     };
 }
 
