@@ -42,6 +42,22 @@
 // history, which shows the moved page.  The rows of the drawing alone drag and take a drop, and
 // they drag only when slide-moves.js has loaded.
 //
+// A right click on a row opens a menu of the operations on its slide, its step or its page, and
+// selects the page of a row of the drawing first.  The key ContextMenu and Shift and F10 open the
+// menu of the current row while the list has the focus.  A slide offers Insert slide after, with
+// the layouts of the templates that insert-slide.plugin.js gives through its global function
+// drawSlidesCodeAddSlideMenu, and Duplicate slide, Rename slide, Hide slide, Move up, Move down,
+// Make steps of the slide before, Delete slide and Hide steps or Show steps.  A step offers
+// Duplicate step, Move step up, Move step down, Split into a new slide here, Hide step and Delete
+// step, and a hidden page offers Show page, Duplicate page and Delete page.  Each of these rows
+// also offers the submenu Page with Rename Page, Duplicate Page and Remove Page of draw.io.  A gray
+// row offers Open at this slide.  slideMoves() gives the pages and the names after each operation,
+// and an item is disabled where it gives no change.  An operation that gives a warning, such as a
+// link to a page that it removes or hides, asks first in a dialog, and each operation is one edit
+// of the undo history.  In a drawing without an outline, the items that rename pages are left out.
+// The links of the other section files come from the outline, as linkedPages of each saved page.
+// The menu opens only when slide-moves.js has loaded.
+//
 // The slides of the other section files of the deck show in gray, without previews, in the order
 // of the sections, as the outline gives them from the files saved on disk.  A click on such a row
 // sends the extension the event drawSlidesCodeOpenSlide with the file and the page, and the
@@ -119,6 +135,8 @@ Draw.loadPlugin(function (ui) {
   var drag = null;
   // Whether the rows changed during a drag, so that they are built again once the drag ends.
   var isRenderDeferred = false;
+  // The entries of the rows shown, by the key of each entry, the gray rows included.
+  var entriesByKey = {};
 
   function numbering() {
     return typeof deckNumbering == 'function' ? deckNumbering() : null;
@@ -413,6 +431,7 @@ Draw.loadPlugin(function (ui) {
 
     row.className = 'slide-nav-row';
     row.setAttribute('role', 'option');
+    row.setAttribute('data-key', entry.key);
 
     if (entry.id != null) {
       row.setAttribute('data-page-id', entry.id);
@@ -531,6 +550,7 @@ Draw.loadPlugin(function (ui) {
       var row = createRow(entry);
 
       list.appendChild(row);
+      entriesByKey[entry.key] = entry;
 
       if (entry.page == null) {
         return;
@@ -563,6 +583,7 @@ Draw.loadPlugin(function (ui) {
 
     entries = [];
     rowsById = {};
+    entriesByKey = {};
     inView = {};
 
     if (observer != null) {
@@ -672,6 +693,15 @@ Draw.loadPlugin(function (ui) {
   }
 
   list.addEventListener('keydown', function (evt) {
+    if (moves != null && (evt.key == 'ContextMenu' || (evt.key == 'F10' && evt.shiftKey))) {
+      // The default of the key would send a contextmenu event at the list.
+      evt.preventDefault();
+      evt.stopPropagation();
+      openCurrentMenu(evt);
+
+      return;
+    }
+
     if (evt.key != 'ArrowUp' && evt.key != 'ArrowDown') {
       return;
     }
@@ -917,12 +947,32 @@ Draw.loadPlugin(function (ui) {
     }
   }
 
-  // Runs the moves and the renames of a change of slideMoves() as one edit, after a quiet switch
-  // to the page that the change shows, so that the undo and the redo of the edit show that page.
-  function applyChange(change) {
+  // A new page that copies the page of the drawing that the copy of a change names, without its
+  // id, so that draw.io gives the new page an id of its own.
+  function pageCopy(copy) {
+    var source = ui.getPageById(copy.copyOf);
+
+    if (source == null) {
+      return null;
+    }
+
+    var node = detachedPage(source).node;
+
+    node.removeAttribute('id');
+
+    return ui.updatePageRoot(new DiagramPage(node));
+  }
+
+  // Runs the moves, the removals, the copies and the renames of a change of slideMoves() as one
+  // edit, after a quiet switch to the page that the change shows, so that the undo and the redo of
+  // the edit show that page.  newPage makes the page of each copy, and copies a page of the drawing
+  // by default.  The copies go in from the last, each at its index less the copies before it, so
+  // that the first copy, which a change shows, is the current page when the edit ends.
+  function applyChange(change, newPage) {
     var model = graph.getModel();
     var shown = change.select != null && change.select.id != null ?
       ui.getPageById(change.select.id) : null;
+    var makePage = newPage || pageCopy;
 
     if (graph.isEditing()) {
       graph.stopEditing(false);
@@ -938,6 +988,24 @@ Draw.loadPlugin(function (ui) {
       change.moves.forEach(function (move) {
         ui.movePages(move.start, move.end, move.index);
       });
+      change.removals.forEach(function (id) {
+        var page = ui.getPageById(id);
+
+        if (page != null) {
+          ui.removePage(page);
+        }
+      });
+
+      for (var index = change.copies.length - 1; index >= 0; index--) {
+        var copy = change.copies[index];
+        var page = makePage(copy);
+
+        if (page != null) {
+          page.setName(copy.name);
+          ui.insertPage(page, copy.index - index);
+        }
+      }
+
       change.renames.forEach(function (rename) {
         var page = ui.getPageById(rename.id);
 
@@ -952,26 +1020,31 @@ Draw.loadPlugin(function (ui) {
     markCurrent(true);
   }
 
-  var CHANGED_PAGES = 'The pages of the drawing changed in the meantime, so nothing moved.';
+  var CHANGED_PAGES = 'The pages of the drawing changed in the meantime, so nothing changed.';
 
   // Runs the change that compute gives for the deck of now, once the pages of the drawing still
   // have the signature expected.  A change with a warning that asks waits for the dialog of its
-  // warnings, whose button of the label given runs the change, computed again.
-  function runChange(compute, expected, label) {
+  // warnings, whose button of the label given runs the change, computed again.  The options may
+  // give readDeck, which reads the deck in place of currentDeck, and newPage, which makes the page
+  // of each copy of the change.
+  function runChange(compute, expected, label, options) {
+    var readDeck = (options || {}).readDeck || currentDeck;
+    var newPage = (options || {}).newPage;
+
     if (signature() != expected) {
       ui.alert(CHANGED_PAGES);
 
       return;
     }
 
-    var change = compute(currentDeck());
+    var change = compute(readDeck());
 
     if (change == null) {
       return;
     }
 
     if (!change.asks) {
-      applyChange(change);
+      applyChange(change, newPage);
 
       return;
     }
@@ -983,10 +1056,10 @@ Draw.loadPlugin(function (ui) {
         return;
       }
 
-      var again = compute(currentDeck());
+      var again = compute(readDeck());
 
       if (again != null) {
-        applyChange(again);
+        applyChange(again, newPage);
       }
     };
     var cancel = function () {};
@@ -997,11 +1070,12 @@ Draw.loadPlugin(function (ui) {
     }).join(' '), proceed, cancel, label, 'Cancel', true, cancel);
   }
 
-  // Asks the name of a new slide, with the name given as its default, and calls done with it.
-  function askSlideName(defaultName, done) {
-    var dialog = new FilenameDialog(ui, defaultName, 'Move', function (name) {
+  // Asks a slide name in a dialog of the title, with the name given as its default and a button of
+  // the label, and calls done with the name, which may not be empty.
+  function askSlideName(title, label, defaultName, done) {
+    var dialog = new FilenameDialog(ui, defaultName, label, function (name) {
       done(name.trim());
-    }, 'Name of the new slide', function (name) {
+    }, title, function (name) {
       return name.trim().length > 0;
     });
 
@@ -1029,7 +1103,9 @@ Draw.loadPlugin(function (ui) {
       return;
     }
 
-    askSlideName(moves.newSlideName(deck, block.slideName), function (name) {
+    var initial = moves.newSlideName(deck, block.slideName);
+
+    askSlideName('Name of the new slide', 'Move', initial, function (name) {
       runChange(function (deckNow) {
         return moves.drop(deckNow, id, place, name);
       }, expected, 'Move');
@@ -1110,6 +1186,273 @@ Draw.loadPlugin(function (ui) {
       if (found != null) {
         dropRow(dropped.id, found.place, dropped.signature);
       }
+    });
+  }
+
+  // A right click on a row, or a key of the menu, opens the menu of the operations on its slide,
+  // its step or its page.
+
+  // The address of a link to a page of draw.io, as Edit Link › Page writes it, in the text of a
+  // page, where the link of a cell ends at a quote and the link of a label at an escaped quote.
+  var PAGE_LINK = /data:page\/id,([^"'&<>\s]+)/g;
+  // The items of draw.io that act on the current page alone, in the submenu Page.
+  var PAGE_ITEMS = ['renamePage', 'duplicatePage', 'removePage'];
+
+  // The ids of the pages that the text links to, each once.
+  function linkTargets(text) {
+    var targets = [];
+    var match;
+
+    PAGE_LINK.lastIndex = 0;
+
+    while ((match = PAGE_LINK.exec(text)) != null) {
+      if (targets.indexOf(match[1]) < 0) {
+        targets.push(match[1]);
+      }
+    }
+
+    return targets;
+  }
+
+  // The deck of currentDeck() with its links: the links of the cells and the labels of each page
+  // of the drawing, read from the text of the page, and the links of the saved pages of the other
+  // section files that the deck shows, which the outline gives as linkedPages.
+  function linkedDeck() {
+    var deck = currentDeck();
+    var numbered = numbering();
+    var links = [];
+
+    (ui.pages || []).forEach(function (page) {
+      linkTargets(mxUtils.getXml(detachedPage(page).node)).forEach(function (target) {
+        links.push({target: target, page: page.getName(), file: null, pageId: page.getId()});
+      });
+    });
+
+    if (!deck.plain) {
+      numbered.outline.sections.forEach(function (section) {
+        if (section.file == numbered.outline.currentFile) {
+          return;
+        }
+
+        section.pages.forEach(function (page) {
+          if (rules.isHidden(page.name)) {
+            return;
+          }
+
+          (page.linkedPages || []).forEach(function (target) {
+            links.push({target: target, page: page.name, file: section.file, pageId: page.id});
+          });
+        });
+      });
+    }
+
+    deck.links = links;
+
+    return deck;
+  }
+
+  // The items of a row of the drawing by the kind of its row, each with its label, the function of
+  // slideMoves() that gives its change, the label of the button of its dialog of warnings, whether
+  // it renames pages, and whether it removes or hides pages, so that its warnings name the links.
+  var CHANGE_ITEMS = {
+    slide: [
+      {label: 'Duplicate slide', change: 'duplicateSlide', button: 'Duplicate'},
+      {label: 'Rename slide…', ask: 'Rename', renames: true},
+      {label: 'Hide slide', change: 'hideSlide', button: 'Hide', renames: true, linked: true},
+      {label: 'Move up', change: 'moveSlideUp', button: 'Move'},
+      {label: 'Move down', change: 'moveSlideDown', button: 'Move'},
+      {label: 'Make steps of the slide before', change: 'makeStepsOfSlideBefore', button: 'Move',
+        renames: true},
+      {label: 'Delete slide', change: 'deleteSlide', button: 'Delete', linked: true}
+    ],
+    step: [
+      {label: 'Duplicate step', change: 'duplicateStep', button: 'Duplicate', renames: true},
+      {label: 'Move step up', change: 'moveStepUp', button: 'Move', renames: true},
+      {label: 'Move step down', change: 'moveStepDown', button: 'Move', renames: true},
+      {label: 'Split into a new slide here…', ask: 'Split', renames: true},
+      {label: 'Hide step', change: 'hideStep', button: 'Hide', renames: true, linked: true},
+      {label: 'Delete step', change: 'deleteStep', button: 'Delete', linked: true}
+    ],
+    hidden: [
+      {label: 'Show page', change: 'showPage', button: 'Show', renames: true},
+      {label: 'Duplicate page', change: 'duplicatePage', button: 'Duplicate'},
+      {label: 'Delete page', change: 'deletePage', button: 'Delete'}
+    ]
+  };
+
+  // The function of an item that asks a slide name first: Rename slide asks the new name of the
+  // slide, and Split into a new slide here asks the name of the new slide.
+  var NAMED_CHANGES = {
+    Rename: {
+      change: 'renameSlide',
+      title: 'New name of the slide',
+      initial: function (deck, block) {
+        return block.slideName;
+      }
+    },
+    Split: {
+      change: 'splitSlide',
+      title: 'Name of the new slide',
+      initial: function (deck, block) {
+        return moves.newSlideName(deck, block.slideName);
+      }
+    }
+  };
+
+  // Asks the slide name of the item and runs its change with the name.
+  function runNamedChange(named, id, expected, label) {
+    var deck = currentDeck();
+    var block = moves.blockOf(deck, id);
+
+    if (block == null || signature() != expected) {
+      ui.alert(CHANGED_PAGES);
+
+      return;
+    }
+
+    askSlideName(named.title, label, named.initial(deck, block), function (name) {
+      runChange(function (deckNow) {
+        return moves[named.change](deckNow, id, name);
+      }, expected, label);
+    });
+  }
+
+  // Adds the submenu Insert slide after, whose layouts of the templates insert-slide.plugin.js
+  // lists, and whose items insert a copy of the layout after the last step of the slide.
+  function addInsertSlideMenu(menu, id, expected, isEnabled) {
+    var label = 'Insert slide after';
+
+    if (!isEnabled || typeof drawSlidesCodeAddSlideMenu != 'function') {
+      menu.addItem(label, null, null, null, null, false);
+
+      return;
+    }
+
+    drawSlidesCodeAddSlideMenu(menu, null, label, function (layoutName, newPage) {
+      runChange(function (deck) {
+        return moves.insertSlide(deck, id, layoutName);
+      }, expected, 'Insert', {newPage: newPage});
+    });
+  }
+
+  // Fills the menu of the row of the entry with the items of the kind of its row.  expected is the
+  // signature of the pages when the menu opened, which the items check before they change a page.
+  function fillMenu(menu, entry, expected) {
+    if (entry.page == null) {
+      menu.addItem('Open at this slide', null, function () {
+        openSlide(entry);
+      });
+
+      return;
+    }
+
+    var deck = currentDeck();
+    var block = moves.blockOf(deck, entry.id);
+
+    if (block == null) {
+      return;
+    }
+
+    var isEnabled = graph.isEnabled();
+
+    if (block.kind == 'slide') {
+      addInsertSlideMenu(menu, entry.id, expected, isEnabled);
+    }
+
+    CHANGE_ITEMS[block.kind].forEach(function (item) {
+      if (item.renames && deck.plain) {
+        return;
+      }
+
+      if (item.ask != null) {
+        var named = NAMED_CHANGES[item.ask];
+
+        menu.addItem(item.label, null, function () {
+          runNamedChange(named, entry.id, expected, item.ask);
+        }, null, null, isEnabled &&
+          moves[named.change](deck, entry.id, moves.newSlideName(deck, block.slideName)) != null);
+
+        return;
+      }
+
+      menu.addItem(item.label, null, function () {
+        runChange(function (deckNow) {
+          return moves[item.change](deckNow, entry.id);
+        }, expected, item.button, {readDeck: item.linked ? linkedDeck : currentDeck});
+      }, null, null, isEnabled && moves[item.change](deck, entry.id) != null);
+    });
+
+    if (block.kind == 'slide' && entry.steps.length > 0) {
+      menu.addSeparator();
+      menu.addItem(collapsed[entry.key] ? 'Show steps' : 'Hide steps', null, function () {
+        collapsed[entry.key] = !collapsed[entry.key];
+        renderRows();
+      });
+    }
+
+    menu.addSeparator();
+    var pageMenu = menu.addItem('Page', null, null, null, null, isEnabled);
+
+    ui.menus.addMenuItems(menu, PAGE_ITEMS, pageMenu);
+  }
+
+  // Opens the menu of the row of the entry, at the pointer of a click or at the row for a key, as
+  // draw.io opens the menu of a page tab.  A press elsewhere closes the menu, and Escape gives the
+  // focus back to the list, because an operation may build the rows again.
+  function openMenu(entry, row, evt) {
+    var expected = signature();
+    var menu = new mxPopupMenu(function (popup) {
+      fillMenu(popup, entry, expected);
+    });
+
+    menu.smartSeparators = true;
+    menu.showDisabled = true;
+    menu.autoExpand = true;
+    menu.hideMenu = function () {
+      mxPopupMenu.prototype.hideMenu.apply(menu, arguments);
+      ui.resetCurrentMenu();
+      menu.destroy();
+    };
+    ui.hideCurrentMenu();
+    ui.popupTabMenu(menu, row, evt);
+    menu.returnFocus = list;
+    ui.setCurrentMenu(menu, list);
+  }
+
+  // Opens the menu of the row of the current page, or of the row of its slide while its steps are
+  // hidden, for a key.
+  function openCurrentMenu(evt) {
+    var entry = currentEntry();
+
+    if (entry != null && rowsById[entry.id] == null && entry.slide != null) {
+      entry = entry.slide;
+    }
+
+    if (entry != null && rowsById[entry.id] != null) {
+      selectEntry(entry);
+      openMenu(entry, rowsById[entry.id], evt);
+    }
+  }
+
+  if (moves != null) {
+    // The default of a right click anywhere in the list would open the menu of the webview of VS
+    // Code, so the panel prevents it, and a row opens its own menu.
+    panel.addEventListener('contextmenu', function (evt) {
+      var row = evt.target != null && evt.target.closest != null ?
+        evt.target.closest('.slide-nav-row') : null;
+      var entry = row != null ? entriesByKey[row.getAttribute('data-key')] : null;
+
+      evt.preventDefault();
+
+      if (entry == null) {
+        return;
+      }
+
+      if (entry.page != null) {
+        selectEntry(entry);
+      }
+
+      openMenu(entry, row, evt);
     });
   }
 

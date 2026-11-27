@@ -15,6 +15,13 @@
 // first free number from 2, such as title-and-body-new2-1.  No other page has the name of the copy,
 // so the build of the framework counts the copy as a slide of its own until the page is renamed.
 //
+// The plugin defines the global function drawSlidesCodeAddSlideMenu(menu, parent, label, insert),
+// which adds a submenu of the label with the same layouts to a menu of draw.io.  An item of that
+// submenu calls insert with the name of the layout and a function that makes a new page of the
+// layout without a name, and inserts nothing itself.  The menu of a slide in the Slides list of
+// slide-navigator.plugin.js builds its submenu Insert slide after so, and inserts the copy after
+// the last step of the slide.
+//
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
 // drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
 // without asking, after slide-name-rules.js, whose function slideNameRules splits the step off a
@@ -22,6 +29,8 @@
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.
+var drawSlidesCodeAddSlideMenu = null;
+
 Draw.loadPlugin(function (ui) {
   var templates = (window.drawSlidesCodeSettings || {}).templates || [];
   var nameRules = slideNameRules();
@@ -65,21 +74,26 @@ Draw.loadPlugin(function (ui) {
     }
   }
 
-  // Inserts a copy of a layout after the current page, as draw.io inserts the pages of an
-  // imported file: a page made from the <diagram> without its id, whose root and view state
-  // updatePageRoot reads from the model, so the page keeps the size, the grid, the mathematics
-  // and the background of the layout.
-  function insertLayout(layout) {
+  // A new page of a layout, as draw.io makes the pages of an imported file: a page made from the
+  // <diagram> without its id, whose root and view state updatePageRoot reads from the model, so the
+  // page keeps the size, the grid, the mathematics and the background of the layout.
+  function layoutPage(layout) {
     var diagram = mxUtils.parseXml(layout.xml).documentElement;
     diagram.removeAttribute('id');
-    var page = ui.updatePageRoot(new DiagramPage(diagram));
+    return ui.updatePageRoot(new DiagramPage(diagram));
+  }
+
+  // Inserts a copy of a layout after the current page.
+  function insertLayout(layout) {
+    var page = layoutPage(layout);
     page.setName(copyName(layout.name));
     ui.selectPage(ui.insertPage(page, ui.getSelectedPageIndex() + 1));
   }
 
-  function addSlideMenu(menu, parent) {
-    var submenu = menu.addItem('Insert slide', null, null, parent, null,
-      templates.length > 0);
+  // Adds the submenu of the label with one item per layout of the templates, each of which calls
+  // choose with its layout.
+  function addLayoutMenu(menu, parent, label, choose) {
+    var submenu = menu.addItem(label, null, null, parent, null, templates.length > 0);
 
     templates.forEach(function (template, index) {
       if (index > 0) {
@@ -87,13 +101,21 @@ Draw.loadPlugin(function (ui) {
       }
 
       template.pages.forEach(function (layout) {
-        var label = (templates.length > 1) ? template.name + ' › ' + layout.name : layout.name;
-        menu.addItem(label, null, function () {
-          insertLayout(layout);
+        var itemLabel = (templates.length > 1) ? template.name + ' › ' + layout.name : layout.name;
+        menu.addItem(itemLabel, null, function () {
+          choose(layout);
         }, submenu);
       });
     });
   }
+
+  drawSlidesCodeAddSlideMenu = function (menu, parent, label, insert) {
+    addLayoutMenu(menu, parent, label, function (layout) {
+      insert(layout.name, function () {
+        return layoutPage(layout);
+      });
+    });
+  };
 
   ['insert', 'pages'].forEach(function (name) {
     var menu = ui.menus.get(name);
@@ -108,7 +130,7 @@ Draw.loadPlugin(function (ui) {
 
       if (ui.editor.graph.isEnabled()) {
         popup.addSeparator(parent);
-        addSlideMenu(popup, parent);
+        addLayoutMenu(popup, parent, 'Insert slide', insertLayout);
       }
     };
   });

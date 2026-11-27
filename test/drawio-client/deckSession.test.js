@@ -327,6 +327,30 @@ test("the editor of an export, a drawing outside a deck and a file of another sc
 	);
 });
 
+test("each page of the outline names the pages that the links of its cells and of its labels lead to, each once", () => {
+	standIn.resetState();
+	const label =
+		'<mxCell id="label" value="See &lt;a href=&quot;data:page/id,plot-1&quot;&gt;the plot&lt;/a&gt;" ' +
+		'style="text;html=1;" vertex="1" parent="1"><mxGeometry as="geometry" /></mxCell>';
+	const cell =
+		'<UserObject label="" link="data:page/id,table-1" id="to-table"><mxCell vertex="1" parent="1">' +
+		'<mxGeometry as="geometry" /></mxCell></UserObject>' +
+		'<UserObject label="" link="data:page/id,plot-1" id="to-plot"><mxCell vertex="1" parent="1">' +
+		'<mxGeometry as="geometry" /></mxCell></UserObject>';
+	const deck = folderWith({
+		"package.json": "{}",
+		"sections/1-talk.drawio.xml": drawing(page("plot-1"), page("table-1")),
+		"sections/2-end.drawio.xml": drawing(page("thanks-1", label + cell), page("plain-1")),
+	});
+	const sessions = new DeckSessions(() => {}, 0);
+	const { client } = openEditor(sessions, deck, "sections/1-talk.drawio.xml");
+	client.init();
+	assert.deepEqual(client.received[0].sections[1].pages, [
+		{ id: "thanks-1", name: "thanks-1", linkedPages: ["plot-1", "table-1"] },
+		{ id: "plain-1", name: "plain-1" },
+	]);
+});
+
 test("a deck of one multi-page file is section 1", () => {
 	standIn.resetState();
 	const deck = folderWith({

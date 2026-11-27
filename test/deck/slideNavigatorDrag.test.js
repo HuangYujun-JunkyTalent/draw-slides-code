@@ -496,7 +496,7 @@ test("a merge that changes the pages while the dialog of the warning is open kee
 			xml: drawing(page("agent-1", cells("agent-1")), ...NAMES.map((name) => page(name, cells(name)))),
 		});
 		await dialog(editorPage).getByRole("button", { name: "Move", exact: true }).click();
-		assert.match(await dialog(editorPage).textContent(), /changed in the meantime, so nothing moved/);
+		assert.match(await dialog(editorPage).textContent(), /changed in the meantime, so nothing changed/);
 		await dialog(editorPage).locator("button").first().click();
 		assert.deepEqual((await state(editorPage)).pages, ["agent-1", ...NAMES]);
 	});

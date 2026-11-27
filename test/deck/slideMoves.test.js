@@ -464,6 +464,14 @@ test("Rename slide, Hide slide and Delete slide leave out the name of their own 
 		]
 	);
 	assert.deepEqual(outcome(moves.deleteSlide(linked, "plot-1")).warnings, []);
+	// A page that the change hides takes its own links out of the deck as well.
+	assert.deepEqual(
+		moves.hideSlide(linked, "table-1").warnings.map((warning) => warning.text),
+		[
+			'The page "thanks-1" of 2-end.drawio.xml links to the page "table-1", which the deck would no longer show.',
+			'The page "summary-1" links to the page "table-2", which the deck would no longer show.',
+		]
+	);
 });
 
 test("a change in a file out of the form of the editor says so beside the warnings that ask, and asks for no change alone", () => {

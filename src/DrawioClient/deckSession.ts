@@ -6,7 +6,9 @@
  *
  * The outline holds the section files as they are on disk, each page with its id and its name,
  * because the build reads the disk, and the numbers in the editor are the numbers that the build
- * gives. The outline also names the section files whose documents in VS Code have unsaved
+ * gives. Each page also names the pages that its links lead to, so that the menu of a row of the
+ * Slides list warns before it removes or hides a page that another section file links to. The
+ * outline also names the section files whose documents in VS Code have unsaved
  * changes, so that the editor can warn that the numbers leave those changes out, and the section
  * files that the last build found out of the form of the editor, so that the editor can warn that
  * a click on one of their pages changes the file.
@@ -185,6 +187,26 @@ export interface SavedDeck {
 	readonly problem?: string;
 }
 
+/**
+ * The address of a link to a page, as Edit Link > Page writes it, in the text of a page, where the
+ * link of a cell ends at a quote and the link of a label at an escaped quote.
+ */
+const PAGE_LINK = /data:page\/id,([^"'&<>\s]+)/g;
+
+/** The ids of the pages that the links of the cells and the labels lead to, each once. */
+function linkedPagesOf(diagram: string): string[] {
+	const targets = new Set<string>();
+	PAGE_LINK.lastIndex = 0;
+	for (
+		let match = PAGE_LINK.exec(diagram);
+		match !== null;
+		match = PAGE_LINK.exec(diagram)
+	) {
+		targets.add(match[1]);
+	}
+	return Array.from(targets);
+}
+
 /** A path relative to the deck folder, with "/". */
 function relativeToDeck(deckFolder: string, file: string): string {
 	return path.relative(deckFolder, file).split(path.sep).join("/");
@@ -192,7 +214,8 @@ function relativeToDeck(deckFolder: string, file: string): string {
 
 /**
  * The section files of the deck folder as saved on disk, in the order of their section numbers,
- * each page with its id and its name, or the problem that stops the deck from reading.
+ * each page with its id, its name and the pages that it links to, or the problem that stops the
+ * deck from reading.
  */
 export function readSavedDeck(deckFolder: string): SavedDeck {
 	const location = deckSlidesLocation(deckFolder);
@@ -211,10 +234,14 @@ export function readSavedDeck(deckFolder: string): SavedDeck {
 				file: relativeToDeck(deckFolder, found.file),
 				number: found.section,
 				name: found.sectionName,
-				pages: found.pages.map((page) => ({
-					id: page.id,
-					name: page.pageName,
-				})),
+				pages: found.pages.map((page) => {
+					const linkedPages = linkedPagesOf(page.diagram);
+					return {
+						id: page.id,
+						name: page.pageName,
+						...(linkedPages.length === 0 ? {} : { linkedPages }),
+					};
+				}),
 			})),
 		};
 	} catch (error) {

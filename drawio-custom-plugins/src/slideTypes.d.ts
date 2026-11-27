@@ -154,8 +154,11 @@ declare interface DeckOutlineSection {
     file: string;
     number: number;
     name: string;
-    /** Each page with the id of its `<diagram>`, which a page without one lacks, and its name. */
-    pages: { id?: string; name: string }[];
+    /**
+     * Each page with the id of its `<diagram>`, which a page without one lacks, its name, and the
+     * ids of the pages that its links lead to, left out when there is none.
+     */
+    pages: { id?: string; name: string; linkedPages?: string[] }[];
 }
 
 /**

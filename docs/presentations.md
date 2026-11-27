@@ -264,6 +264,42 @@ A drop changes the order and the names of the pages and no other text of a secti
 In a file out of that form, the save writes the other pages in that form as well, as after any edit, and the dialog of a drop with a warning says so.
 In a drawing outside the section files of a deck, such as a template, and in a deck whose outline holds a problem, a drop moves the pages without new names, and both halves drop the row as a slide.
 
+A right click on a row opens a menu of the operations on its slide, its step or its page, and first selects the page of a row of the section file in the editor.
+The key ContextMenu and Shift+F10 open the menu of the current row while the list has the focus, and Escape closes it.
+The items depend on the kind of the row.
+
+| row | items |
+|---|---|
+| a slide | *Insert slide after*, *Duplicate slide*, *Rename slide…*, *Hide slide*, *Move up*, *Move down*, *Make steps of the slide before*, *Delete slide*, *Hide steps* or *Show steps*, *Page* |
+| a step | *Duplicate step*, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step*, *Delete step*, *Page* |
+| a hidden page | *Show page*, *Duplicate page*, *Delete page*, *Page* |
+| a gray row of another section file | *Open at this slide* |
+
+An item acts on every page of the slide, its steps and the hidden pages between them, or on the page of a step or of a hidden page.
+
+- *Insert slide after* offers the layouts of the templates, as *Insert slide* of the menu *Insert* does, and inserts the copy after the last step of the slide.
+- *Duplicate slide* inserts a copy of the slide after its last step, under the slide name followed by `-new`, or `-new2` and the next free number when the deck already has that name.
+- *Rename slide…* asks the new slide name, and each page of the slide keeps its step and its `-hide`.
+  A hidden page of another slide name between the steps keeps its name.
+- *Hide slide* and *Hide step* append `-hide` to the pages, and *Show page* removes it.
+- *Move up* and *Move down* move the slide past the whole slide above or below it in the section file, and *Move step up* and *Move step down* swap the step with the step before or after it.
+- *Make steps of the slide before* renames the pages of the slide as the last steps of the slide above it, as a drop in the right half below that slide does.
+- *Split into a new slide here…* asks the name of a new slide, and the step and the later steps of its slide take that name with the steps 1, 2 and so on.
+- *Delete slide*, *Delete step* and *Delete page* remove the pages, and they are disabled when the pages are every page of the section file.
+- *Duplicate step* inserts a copy of the step as the next step, and the later steps of the slide move up by one.
+- *Duplicate page* inserts a copy of the hidden page after it, hidden under a slide name that no page of the deck has.
+- *Hide steps* and *Show steps* hide and show the step rows, as the triangle of the slide does.
+- *Page* holds *Rename Page...*, *Duplicate Page* and *Remove Page* of draw.io, which act on the selected page and keep the page names as draw.io gives them.
+- *Open at this slide* opens the section file of a gray row at its page, as a click on the row does.
+
+An item renames the pages of each slide whose pages or order it changes to `<slide name>-<step>`, as a drop does.
+An item that a row does not allow, such as *Move up* on the first slide of the file, is disabled.
+An item asks first in a dialog when it gives one of the warnings of a drop, apart from the slide name that the item itself renames, hides or removes.
+It also asks before it removes or hides a page that a link of another page leads to, and the dialog names the page of each link and its section file.
+A link from a page that the item also removes or hides is left out, because the deck no longer shows that page either.
+Each item is one edit of the undo history, which one Undo takes back.
+In a drawing outside the section files of a deck, the items that rename pages are left out.
+
 The rows of the other section files of the deck are gray and have no previews, and they show those files as saved on disk.
 A click on a gray row opens its section file in the editor of the extension, or brings the editor of the file to the front when the file is open, and selects the page of the row there.
 The up and down arrow keys stay among the rows of the section file in the editor.
@@ -683,11 +719,12 @@ With `drawSlidesCode.slides` on, the extension loads the plugins in its folder `
   The extension sends the outline when the editor opens, after each save, and after a section file is added, renamed or deleted or gains or loses unsaved changes.
 - `slide-numbers.plugin.js` draws `%slide%` and `%slides%` as those numbers, asks what a picture of the current page shows in their place, and gives the status bar the place of the current page, as the section on the slide number above says.
 - `slide-moves.js` works out the order and the names of the pages after a move of a slide, a step or a hidden page of the Slides list, from the rules of `slide-name-rules.js`.
-  It also finds the warnings of the build that the move would add.
+  It does the same for each item of the menu of a row, and finds the warnings of the build that the change would add.
 - `undo-history.plugin.js` keeps the switches of pages out of the undo history and shows the page of an edit before its undo and its redo, as the section on the undo history above says.
   It also keeps the number of edits of `drawSlidesCode.undoHistorySize`, and leaves the keys of undo in a text field to the field.
 - `slide-navigator.plugin.js` shows the Slides list, as the section on the Slides list above says.
 - `insert-slide.plugin.js` adds *Insert slide* to the menus *Insert* and *Pages*, with one entry per page of each template, as the paragraph after the list styles says.
+  The plugin gives the menu of a slide in the Slides list the same layouts for *Insert slide after*.
 - `deck-files.js` gives the plugins that read a file of the presentation, such as a video or a picture, the address of the file in the editor.
 - `media-bar.js` holds the bars of controls of a video and of a page, which `media.plugin.js` uses and the HTML file shares.
 - `media.plugin.js` plays the video of a shape with the property `video` and shows the page of a shape with the property `html`, inside the shape, as the HTML file shows them.

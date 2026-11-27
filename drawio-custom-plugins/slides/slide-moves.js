@@ -15,12 +15,13 @@
 // and warns when the change makes a slide name disappear, joins two slides of one name, adds a
 // name that starts two slides or a slide whose steps do not run 1, 2, 3, leaves the pages of a
 // slide in another section file under the old slide name, or removes or hides a page that a link
-// leads to.  The checks of the names compare the slide names and not the slide numbers, which a
-// move shifts.  An operation on the slide or the step of a row leaves the slide name of that row
-// out of the names that disappear or join, because the user removes, hides or renames that slide
-// on purpose.  In a drawing without an outline, such as a template, or whose outline holds a problem,
-// a change keeps the names of the pages it moves, copies or removes, and it checks the links
-// alone.  The operations that rename pages give no change there.
+// leads to.  A link counts while the page that holds it stays in the deck.  The checks of the
+// names compare the slide names and not the slide numbers, which a move shifts.  An operation on
+// the slide or the step of a row leaves the slide name of that row out of the names that disappear
+// or join, because the user removes, hides or renames that slide on purpose.  In a drawing without
+// an outline, such as a template, or whose outline holds a problem, a change keeps the names of the
+// pages it moves, copies or removes, and it checks the links alone.  The operations that rename
+// pages give no change there.
 //
 // The script touches no object of draw.io.  It defines the one global function slideMoves, which
 // takes the rules of slideNameRules() and returns the functions below.  Each function takes a deck,
@@ -256,8 +257,8 @@ function slideMoves(nameRules) {
   }
 
   // The warnings of a change, from the surveys before and after it.  The options name the slide
-  // names to leave out of the names that disappear or join, the ids of the pages that stay a slide
-  // of their own, and the ids of the removed pages.
+  // names to leave out of the names that disappear or join, and the ids of the pages that stay a
+  // slide of their own.
   function warningsOf(deck, before, after, options) {
     var warnings = [];
     var seen = {};
@@ -426,20 +427,17 @@ function slideMoves(nameRules) {
       });
     }
 
-    // A link that leads to a page that the change removes or hides.
+    // A link that leads to a page that the change removes or hides, from a page that the deck still
+    // shows after the change.
     var gone = Object.create(null);
-    var removed = Object.create(null);
 
     before.drawing.forEach(function (entry) {
       if (!entry.hidden && !shownAfter[entry.id]) {
         gone[entry.id] = entry.name;
       }
     });
-    (options.removals || []).forEach(function (id) {
-      removed[id] = true;
-    });
     (deck.links || []).forEach(function (link) {
-      if (link.target in gone && !(link.file == null && removed[link.pageId])) {
+      if (link.target in gone && (link.file != null || shownAfter[link.pageId])) {
         add('links', link.target + '\u0000' + link.file + '\u0000' + link.page, 'The page ' +
           quoted(link.page) + (link.file != null ? ' of ' + String(link.file).split('/').pop() : '') +
           ' links to the page ' + quoted(gone[link.target]) + ', which the deck would no longer show.');
