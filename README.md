@@ -9,7 +9,7 @@ The editor `hediet.vscode-drawio-text` of the original is `drawSlidesCode.textEd
 
 DrawSlidesCode is made by Yujun Huang and is not made or endorsed by draw.io Ltd. draw.io is a registered trademark of draw.io Ltd.
 
-The guide for authors of slides, [docs/presentations.md](./docs/presentations.md), says how to start a deck and how the build numbers the slides.
+The guide for authors of slides, [docs/presentations.md](./docs/presentations.md), says how to start a deck, how the build numbers the slides, and how the Slides list of the editor shows them.
 The guide also says how a formula, a color, a style of the deck, a link, a video and an embedded page work, and what each warning of the build means.
 
 | folder or file | what it holds |
@@ -26,6 +26,9 @@ The guide also says how a formula, a color, a style of the deck, a link, a video
 The setting `drawSlidesCode.slides`, `false` by default and `true` in the `.vscode/settings.json` of a deck, loads the plugins in `drawio-custom-plugins/slides/` into the editor of every drawing it covers, without asking.
 The plugins play the videos and show the pages of the cells, style the lists of the template and check the language with LanguageTool on this machine.
 They also draw the pictures named relative to the deck, and keep the page view and the saved files as the build expects.
+The plugins show the Slides list on the left of the editor, with the number, the title and a preview of each slide of the deck.
+A click on a slide of another section file in the list opens that file at the slide.
+The plugins draw `%slide%` and `%slides%` as the numbers of the deck saved on disk, and the status bar shows the number of the current slide.
 Their headers say what each one does.
 The fork tells them the folder of the deck, the nearest folder above the drawing that holds a `package.json`.
 The page of the editor gives the text of a label its font color, where the original gives it the color of the interface.
@@ -99,6 +102,7 @@ The build of `src/deck/` exports each page of a deck to SVG with the draw.io vie
 It then writes the HTML file, which shows the SVGs with the links, the videos and the embedded pages of the cells, and prints the SVGs into the PDF.
 The commands of the category DrawSlidesCode, the command line `dist/cli.js` and the launcher `drawslidescode.cjs` of each deck are in the section The scripts of package.json and the commands of VS Code build the presentation of [docs/presentations.md](./docs/presentations.md).
 The section of the same guide on what the build needs names the command Install Chromium for the Build, and the section on the colors of a formula names the commands Import Colors from TeX and Export Colors to TeX.
+The section on the form of the editor names the command Normalize Section Files, which writes the section files as the editor writes them.
 
 The build drives a headless browser through `playwright-core`, the first that starts of the Chromium of Playwright, Google Chrome, Microsoft Edge and the programs `chromium`, `chromium-browser`, `google-chrome` and `google-chrome-stable` of the PATH.
 The user setting `drawSlidesCode.browserPath` names another browser by the path of its program, and a build that finds no browser offers to install Chromium or to set the path.
