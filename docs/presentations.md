@@ -618,6 +618,8 @@ With `drawSlidesCode.slides` on, the extension loads the plugins in its folder `
 - `deck-numbering.js` numbers the deck as saved on disk, from the outline of the section files that the extension sends the editor of each section file.
   The extension sends the outline when the editor opens, after each save, and after a section file is added, renamed or deleted or gains or loses unsaved changes.
 - `slide-numbers.plugin.js` draws `%slide%` and `%slides%` as those numbers, asks what a picture of the current page shows in their place, and gives the status bar the place of the current page, as the section on the slide number above says.
+- `slide-moves.js` works out the order and the names of the pages after a move of a slide, a step or a hidden page of the Slides list, from the rules of `slide-name-rules.js`.
+  It also finds the warnings of the build that the move would add.
 - `slide-navigator.plugin.js` shows the Slides list, as the section on the Slides list above says.
 - `insert-slide.plugin.js` adds *Insert slide* to the menus *Insert* and *Pages*, with one entry per page of each template, as the paragraph after the list styles says.
 - `deck-files.js` gives the plugins that read a file of the presentation, such as a video or a picture, the address of the file in the editor.

@@ -36,6 +36,7 @@ const PLUGINS = slidePlugins([
 	"page-attribute-order.plugin.js",
 	"deck-pictures.plugin.js",
 	"deck-numbering.js",
+	"slide-moves.js",
 	"slide-numbers.plugin.js",
 	"slide-navigator.plugin.js",
 ]);

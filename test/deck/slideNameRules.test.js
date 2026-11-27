@@ -134,6 +134,8 @@ test("the script splits a step, hides a page, finds a backup section and gives a
 	assert.deepEqual(editorRules.splitStep("x-1-hide"), { name: "x-1-hide", step: 1 });
 	assert.equal(editorRules.isHidden("x-1-hide"), true);
 	assert.equal(editorRules.isHidden("hide-1"), false);
+	assert.equal(editorRules.hiddenName("plot-2"), "plot-2-hide");
+	assert.equal(editorRules.hiddenName("plot-2-hide"), "plot-2-hide");
 	assert.equal(editorRules.isBackupSection("backup-slides"), true);
 	assert.equal(editorRules.isBackupSection("results"), false);
 	assert.equal(editorRules.titleOf("point-wise-probability"), "Point wise probability");

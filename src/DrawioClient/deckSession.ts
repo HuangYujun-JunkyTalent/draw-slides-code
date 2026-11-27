@@ -77,6 +77,7 @@ export const SLIDE_PLUGINS = [
 	"page-attribute-order.plugin.js",
 	"deck-pictures.plugin.js",
 	"deck-numbering.js",
+	"slide-moves.js",
 	"slide-numbers.plugin.js",
 	"slide-navigator.plugin.js",
 	"insert-slide.plugin.js",
@@ -112,6 +113,7 @@ export const SLIDE_PLUGIN_USERS: Readonly<Record<string, readonly string[]>> = {
 	],
 	"slide-name-rules.js": [
 		"deck-numbering.js",
+		"slide-moves.js",
 		"slide-numbers.plugin.js",
 		"slide-navigator.plugin.js",
 		"insert-slide.plugin.js",
@@ -120,6 +122,7 @@ export const SLIDE_PLUGIN_USERS: Readonly<Record<string, readonly string[]>> = {
 		"slide-numbers.plugin.js",
 		"slide-navigator.plugin.js",
 	],
+	"slide-moves.js": ["slide-navigator.plugin.js"],
 	"deck-style-rules.js": ["deck-styles-section.plugin.js"],
 	"list-marker-rules.js": [
 		"list-styles.plugin.js",

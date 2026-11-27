@@ -50,6 +50,12 @@ function slideNameRules() {
     return isHidden(pageName) ? pageName.slice(0, -HIDDEN.length) : pageName;
   }
 
+  // The name of the page with -hide after it, which keeps the page out of the deck, or the name of
+  // a hidden page as it is.
+  function hiddenName(pageName) {
+    return isHidden(pageName) ? pageName : pageName + HIDDEN;
+  }
+
   // Whether the section file holds backup slides, its name containing backup-slides.
   function isBackupSection(sectionName) {
     return sectionName.indexOf(BACKUP) >= 0;
@@ -236,6 +242,7 @@ function slideNameRules() {
     splitStep: splitStep,
     isHidden: isHidden,
     shownName: shownName,
+    hiddenName: hiddenName,
     isBackupSection: isBackupSection,
     slideStarts: slideStarts,
     numberSlides: numberSlides,

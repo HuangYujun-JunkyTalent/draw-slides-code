@@ -16,6 +16,7 @@ export interface SlideNameRules {
 	splitStep(pageName: string): { name: string; step: number };
 	isHidden(pageName: string): boolean;
 	shownName(pageName: string): string;
+	hiddenName(pageName: string): string;
 	isBackupSection(sectionName: string): boolean;
 	slideStarts(slideNames: readonly string[]): boolean[];
 	numberSlides(slideNames: readonly string[]): {
