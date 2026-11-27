@@ -54,40 +54,8 @@ import { RefusedStyleEdit } from "./deckStyleEdits";
 import { writeDeckStyleEditWithUses } from "./deckStyleUseEdits";
 import { COLOR_LINK_KEYS, TEXT_COLOR_LINK } from "../deck/deckColors";
 import { deckDrawingFiles, deckSectionFiles } from "../deck/deckColorFiles";
+import { DeckSessions, SLIDE_PLUGINS } from "./deckSession";
 import * as path from "path";
-
-/**
- * The plugins of the slides in `drawio-custom-plugins/slides/`, in the
- * order of loading: `deck-files.js` before `deck-pictures.plugin.js`, `language-check.plugin.js`
- * and `media.plugin.js`, `slide-settings.js` before `math-definitions.plugin.js`,
- * `deck-colors.plugin.js`, `deck-color-links.plugin.js`, `deck-colors-section.plugin.js`,
- * `deck-styles-section.plugin.js` and `list-styles.plugin.js`, `deck-style-rules.js` before
- * `deck-styles-section.plugin.js`,
- * `list-marker-rules.js` before
- * `list-styles.plugin.js`, and `media-bar.js` before `media.plugin.js`, which use them.
- */
-const SLIDE_PLUGINS = [
-	"deck-files.js",
-	"slide-settings.js",
-	"math-definitions.plugin.js",
-	"deck-colors.plugin.js",
-	"deck-color-links.plugin.js",
-	"deck-colors-section.plugin.js",
-	"deck-style-rules.js",
-	"deck-styles-section.plugin.js",
-	"single-page.plugin.js",
-	"click-through.plugin.js",
-	"edit-at-click.plugin.js",
-	"list-marker-rules.js",
-	"list-styles.plugin.js",
-	"language-check.plugin.js",
-	"view-position.plugin.js",
-	"page-attribute-order.plugin.js",
-	"deck-pictures.plugin.js",
-	"insert-slide.plugin.js",
-	"media-bar.js",
-	"media.plugin.js",
-];
 
 /** The file whose folder is the folder of a deck. */
 const DECK_MARKER = "package.json";
@@ -108,6 +76,10 @@ export class DrawioClientFactory {
 
 	// Reloads of all editors while the Configuration dialog writes the settings
 	private readonly dialogReloads = new DeferredReloads();
+
+	private readonly deckSessions = new DeckSessions((line) =>
+		this.log.appendLine(line)
+	);
 
 	constructor(
 		private readonly config: Config,
@@ -358,6 +330,13 @@ export class DrawioClientFactory {
 		const releaseDeckColorWatch = slides
 			? this.holdDeckColorWatch(slides.deckFolder, config)
 			: () => {};
+		this.deckSessions.open(
+			uri,
+			slides?.deckFolder,
+			drawioClient,
+			webviewPanel,
+			options
+		);
 		if (slides) {
 			// The edits of a drawing run one after the other, so that each reads the settings
 			// file that the edit before it saved.
@@ -902,6 +881,8 @@ export class DrawioClientFactory {
 
 export interface DrawioClientOptions {
 	isReadOnly: boolean;
+	/** Whether the client draws a file for an export alone, which takes no part in the session of its deck. */
+	isExport?: boolean;
 }
 
 /**

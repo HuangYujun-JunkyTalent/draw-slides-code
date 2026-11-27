@@ -17,12 +17,14 @@
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
 // drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
-// without asking.
+// without asking, after slide-name-rules.js, whose function slideNameRules splits the step off a
+// name.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.
 Draw.loadPlugin(function (ui) {
   var templates = (window.drawSlidesCodeSettings || {}).templates || [];
+  var nameRules = slideNameRules();
 
   window.addEventListener('message', function (evt) {
     if (evt.source !== window.opener || typeof evt.data != 'string') {
@@ -51,7 +53,7 @@ Draw.loadPlugin(function (ui) {
   // The name of a copy of a layout: its name without the step, then new, a free number from 2 when
   // the name is taken, and the step 1.
   function copyName(layout) {
-    var base = layout.replace(/-\d+$/, '');
+    var base = nameRules.splitStep(layout).name;
     var names = pageNames();
 
     for (var count = 1; ; count++) {

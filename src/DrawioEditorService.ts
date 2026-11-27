@@ -241,7 +241,7 @@ export class DrawioEditorService {
 				await this.drawioClientFactory.createDrawioClientInWebview(
 					source,
 					panel,
-					{ isReadOnly: false }
+					{ isReadOnly: false, isExport: true }
 				);
 			const buffer = await new Promise<BufferImpl>((resolve, reject) => {
 				timeout = setTimeout(

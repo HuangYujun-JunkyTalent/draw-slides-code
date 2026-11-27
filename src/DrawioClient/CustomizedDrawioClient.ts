@@ -121,6 +121,11 @@ export class CustomizedDrawioClient extends DrawioClient<
 		this.sendCustomAction({ action: "drawSlidesCodeStyleUse", edit });
 	}
 
+	/** Gives the slide plugins the outline of the deck as saved on disk. */
+	public updateDeckOutline(outline: DeckOutlineAction["outline"]): void {
+		this.sendCustomAction({ action: "drawSlidesCodeDeckOutline", outline });
+	}
+
 	public updateLiveshareViewState(update: {
 		cursors: ParticipantCursorInfo[];
 		selectedCells: ParticipantSelectedCellsInfo[];

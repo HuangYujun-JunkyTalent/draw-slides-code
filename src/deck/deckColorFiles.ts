@@ -24,6 +24,7 @@ import {
 	configSetting,
 	DIAGRAM,
 	findSlidesLocation,
+	inSectionOrder,
 	readDeckConfigOrDefaults,
 	SUFFIX,
 } from "./deckFiles";
@@ -85,7 +86,7 @@ export function deckDrawingFiles(
 
 /**
  * The section files of a deck folder, or its multi-page file, as `config` of its `package.json`
- * names them, in the order of their names, or none for a folder that holds neither.
+ * names them, in the order of their section numbers, or none for a folder that holds neither.
  */
 export function deckSectionFiles(folder: string): string[] {
 	const config = readDeckConfigOrDefaults(folder);
@@ -100,11 +101,11 @@ export function deckSectionFiles(folder: string): string[] {
 	if (!location.isFolder) {
 		return [location.location];
 	}
-	return fs
-		.readdirSync(location.location)
-		.filter((name) => name.endsWith(SUFFIX))
-		.sort()
-		.map((name) => path.join(location.location, name));
+	return inSectionOrder(
+		fs
+			.readdirSync(location.location)
+			.filter((name) => name.endsWith(SUFFIX))
+	).map((name) => path.join(location.location, name));
 }
 
 function definesColor(page: string, name: string): boolean {

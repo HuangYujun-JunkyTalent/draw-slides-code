@@ -37,6 +37,10 @@ function resetState(options = {}) {
 		appliedEdits: [],
 		/** The paths of the documents saved, in the order of the saves. */
 		saved: [],
+		/** The file system watchers created, each with its pattern and whether it is disposed. */
+		watchers: [],
+		/** The listeners of the events of the documents, by the kind of event: save, close and change. */
+		documentListeners: { save: [], close: [], change: [] },
 		...options,
 	};
 	return state;
@@ -61,6 +65,13 @@ class Uri {
 	}
 	toString() {
 		return `${this.scheme}://${this.fsPath}`;
+	}
+}
+
+class RelativePattern {
+	constructor(base, pattern) {
+		this.baseUri = base;
+		this.pattern = pattern;
 	}
 }
 
@@ -125,6 +136,7 @@ function textDocument(fsPath, text, isDirty = false) {
 			fs.writeFileSync(fsPath, document.text);
 			document.isDirty = false;
 			state.saved.push(fsPath);
+			fireDocumentEvent("save", document);
 			return Promise.resolve(true);
 		},
 	};
@@ -160,8 +172,58 @@ async function applyEdit(edit) {
 			text +
 			document.text.slice(range.end.offset);
 		document.isDirty = true;
+		fireDocumentEvent("change", { document, contentChanges: [] });
 	}
 	return true;
+}
+
+/** A listener of the events of documents of the kind, which `fireDocumentEvent` calls. */
+function documentListener(kind) {
+	return (listener) => {
+		state.documentListeners[kind].push(listener);
+		return {
+			dispose: () => {
+				state.documentListeners[kind] = state.documentListeners[kind].filter(
+					(other) => other !== listener
+				);
+			},
+		};
+	};
+}
+
+/**
+ * Tells the listeners of the kind, save, close or change, of the event: a document for save and
+ * close, and `{document, contentChanges}` for change, as VS Code does.
+ */
+function fireDocumentEvent(kind, event) {
+	for (const listener of [...state.documentListeners[kind]]) {
+		listener(event);
+	}
+}
+
+/**
+ * A file system watcher of the pattern, recorded in `state.watchers`, whose `fire` calls the
+ * listeners of a creation, a change or a deletion with the URI of a file.
+ */
+function createFileSystemWatcher(pattern) {
+	const listeners = { create: [], change: [], delete: [] };
+	const subscribe = (kind) => (listener) => {
+		listeners[kind].push(listener);
+		return { dispose: () => {} };
+	};
+	const watcher = {
+		pattern,
+		disposed: false,
+		onDidCreate: subscribe("create"),
+		onDidChange: subscribe("change"),
+		onDidDelete: subscribe("delete"),
+		fire: (kind, uri) => listeners[kind].forEach((listener) => listener(uri)),
+		dispose: () => {
+			watcher.disposed = true;
+		},
+	};
+	state.watchers.push(watcher);
+	return watcher;
 }
 
 class Diagnostic {
@@ -253,6 +315,7 @@ function createStatusBarItem() {
 
 const vscode = {
 	Uri,
+	RelativePattern,
 	TabInputCustom,
 	TabInputText,
 	Position,
@@ -300,6 +363,10 @@ const vscode = {
 		},
 		openTextDocument,
 		applyEdit,
+		createFileSystemWatcher,
+		onDidSaveTextDocument: documentListener("save"),
+		onDidCloseTextDocument: documentListener("close"),
+		onDidChangeTextDocument: documentListener("change"),
 		fs: {
 			stat: (uri) =>
 				fs.promises.stat(uri.fsPath).then((stats) => ({
@@ -434,6 +501,7 @@ function changeConfiguration(key, value) {
 
 module.exports = {
 	textDocument,
+	fireDocumentEvent,
 	changeConfiguration,
 	vscode,
 	log,

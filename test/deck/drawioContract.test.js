@@ -1,0 +1,229 @@
+// The functions, the values and the events of draw.io that the plugins of the repository wrap, call,
+// read or listen to, checked in the draw.io editor of the submodule without the plugins, so that an
+// update of draw.io that renames or removes one fails here with its name.
+//
+// A plugin that wraps a function of draw.io keeps the editor running when the function is gone,
+// because its wrap is a function itself, so the editor runs here without any plugin.  The plugins
+// are those of drawio-custom-plugins/slides/ and drawio-custom-plugins/src/.  A plugin that wraps,
+// calls or reads a new member of draw.io, or listens to a new event, adds it to the tables below.
+const assert = require("node:assert/strict");
+const { after, test } = require("node:test");
+const { loadTsModule } = require("../loadTsModule");
+const { page, drawing } = require("./deckHelpers");
+const { serveEditor } = require("./editorServer");
+
+const browser = loadTsModule("deck/deckBrowser.ts");
+
+/**
+ * Each function of draw.io that a plugin wraps or calls, as an expression of `ui`, the editor,
+ * and `graph`, its graph, with the plugins that use it. `Editor.MathJaxRender` is left out,
+ * because it exists once MathJax has loaded, and math-definitions.plugin.js checks it itself.
+ */
+const FUNCTIONS = [
+	["ui.editor.getGraphXml", "view-position, page-attribute-order"],
+	["ui.editor.undoManager.clear", "deck-color-links, deck-styles-section"],
+	["ui.format.refresh", "deck-colors, deck-colors-section, deck-styles-section, list-styles"],
+	["ui.fireEvent", "deck-colors-section"],
+	["ui.getSelectionState", "deck-colors-section"],
+	["ui.pickColorModal", "deck-colors-section"],
+	["ui.showDialog", "deck-styles-section, propertiesDialog"],
+	["ui.hideDialog", "propertiesDialog"],
+	["ui.sidebar.createThumb", "deck-styles-section"],
+	["ui.setMathEnabled", "math-definitions"],
+	["ui.menus.get", "insert-slide, menu-entries"],
+	["ui.menus.get('insert').funct", "insert-slide"],
+	["ui.menus.get('pages').funct", "insert-slide"],
+	["ui.menus.addMenuItems", "menu-entries"],
+	["ui.actions.addAction", "menu-entries"],
+	["ui.actions.get('save').funct", "propertiesDialog"],
+	["ui.importLocalFile", "menu-entries"],
+	["ui.getSelectedPageIndex", "insert-slide"],
+	["ui.insertPage", "insert-slide"],
+	["ui.selectPage", "insert-slide"],
+	["ui.updatePageRoot", "insert-slide"],
+	["DiagramPage", "insert-slide"],
+	["DrawioFile.prototype.mergeFile", "deck-color-links"],
+	["Graph.setTextColor", "deck-color-links"],
+	["Graph.removeTextColors", "deck-color-links"],
+	["Graph.sanitizeHtml", "deck-color-links"],
+	["StyleFormatPanel.prototype.init", "deck-colors-section, deck-styles-section"],
+	["DiagramStylePanel.prototype.init", "deck-colors-section, deck-styles-section"],
+	["TextFormatPanel.prototype.init", "deck-colors-section"],
+	["TextFormatPanel.prototype.addFont", "list-styles"],
+	["graph.getCellStyle", "click-through"],
+	["graph.postProcessCellStyle", "deck-pictures, deck-color-links"],
+	["graph.getLabel", "deck-color-links, linkSelectedNodeWithData"],
+	["graph.getPageLayout", "single-page"],
+	["graph.saveViewState", "page-attribute-order"],
+	["graph.dblClick", "media"],
+	["graph.refresh", "click-through, deck-color-links, deck-pictures, math-definitions, media, single-page"],
+	["graph.isHtmlLabel", "deck-color-links"],
+	["graph.isEditing", "deck-colors-section, media"],
+	["graph.isEnabled", "insert-slide"],
+	["graph.getCurrentCellStyle", "deck-colors-section"],
+	["graph.getFillColorKey", "deck-colors-section"],
+	["graph.isEdgeLabelCell", "deck-colors-section"],
+	["graph.isFillState", "deck-colors-section"],
+	["graph.setCellStyles", "deck-colors-section"],
+	["graph.setEditingFontColor", "deck-colors-section"],
+	["graph.updateLabelElements", "deck-colors-section"],
+	["graph.getStylesheet", "deck-styles-section"],
+	["graph.getSelectionCells", "deck-styles-section, media"],
+	["graph.getSelectionModel", "media, linkSelectedNodeWithData, liveshare"],
+	["graph.addListener", "deck-color-links, media, linkSelectedNodeWithData"],
+	["graph.addMouseListener", "liveshare"],
+	["graph.getRubberband", "liveshare"],
+	["graph.insertVertex", "linkSelectedNodeWithData"],
+	["graph.cellEditor.startEditing", "edit-at-click, list-styles, language-check"],
+	["graph.cellEditor.stopEditing", "language-check"],
+	["graph.cellEditor.isContentEditing", "deck-colors-section, list-styles"],
+	["graph.cellEditor.saveSelection", "deck-colors-section"],
+	["graph.cellEditor.restoreSelection", "deck-colors-section"],
+	["graph.cellEditor.resize", "list-styles"],
+	["graph.cellRenderer.redraw", "media"],
+	["graph.cellRenderer.destroy", "media"],
+	["graph.cellRenderer.insertStateAfter", "media"],
+	["graph.view.getDrawPane", "media"],
+	["graph.view.getOverlayPane", "media"],
+	["graph.view.getState", "deck-colors-section, media"],
+	["graph.getModel().setStyle", "deck-color-links, deck-styles-section"],
+	["graph.getModel().getStyle", "deck-color-links, deck-styles-section"],
+	["graph.getModel().getValue", "deck-color-links"],
+	["graph.getModel().setValue", "deck-color-links, linkSelectedNodeWithData"],
+	["graph.getModel().getDescendants", "deck-color-links"],
+	["graph.getModel().beginUpdate", "deck-styles-section, linkSelectedNodeWithData"],
+	["graph.getModel().endUpdate", "deck-styles-section, linkSelectedNodeWithData"],
+	["graph.getModel().isVertex", "click-through, media, linkSelectedNodeWithData"],
+	["mxResources.get", "deck-colors-section, deck-styles-section, list-styles"],
+	["mxUtils.button", "deck-colors-section, deck-styles-section"],
+	["mxUtils.getTextContent", "deck-styles-section"],
+	["mxUtils.isNode", "deck-color-links, media, linkSelectedNodeWithData"],
+	["mxUtils.parseXml", "insert-slide"],
+	["mxUtils.setStyle", "deck-color-links"],
+	["mxUtils.trim", "deck-colors-section, deck-styles-section"],
+	["mxUtils.write", "deck-colors-section, deck-styles-section, list-styles"],
+	["mxUtils.createXmlDocument", "linkSelectedNodeWithData"],
+	["mxEvent.addGestureListeners", "deck-colors-section"],
+	["mxEvent.addListener", "deck-colors-section"],
+	["mxEvent.consume", "deck-colors-section, deck-styles-section, media"],
+];
+
+/** Each value of draw.io that a plugin reads or replaces, as an expression, with the plugins that use it. */
+const VALUES = [
+	["ColorDialog.prototype.presetColors", "deck-colors"],
+	["ColorDialog.prototype.colorNames", "deck-colors"],
+	["StyleFormatPanel.prototype.defaultColorSchemes", "deck-colors"],
+	["Graph.backupStyleAttribute", "deck-color-links, deck-colors-section"],
+	["ui.emptyDiagramXml", "math-definitions"],
+	["ui.pages", "insert-slide, deck-styles-section"],
+	["ui.currentPage", "deck-styles-section"],
+	["graph.defaultMathEnabled", "math-definitions"],
+	["graph.cellEditor.textarea", "deck-colors-section, edit-at-click, list-styles, language-check"],
+	["graph.container", "edit-at-click, media"],
+	["graph.view.scale", "media"],
+	["graph.getModel().cells", "deck-styles-section, linkSelectedNodeWithData"],
+];
+
+/**
+ * Each event of draw.io that a plugin listens to, as the name of a key of `mxEvent`, with the
+ * object that fires it and the plugins that use it. The editor fires each event of a graph or of
+ * its selection here, through the steps that the test takes.
+ */
+const EVENTS = [
+	["CELLS_ADDED", "graph", "deck-color-links"],
+	["START_EDITING", "graph", "media"],
+	["DOUBLE_CLICK", "graph", "linkSelectedNodeWithData"],
+	["CHANGE", "selection", "media, linkSelectedNodeWithData, liveshare"],
+	["UPDATE", "rubberband", "liveshare"],
+	["RESET", "rubberband", "liveshare"],
+];
+
+/** Each event that a plugin fires on the editor for a listener of draw.io, with the plugins that fire it. */
+const FIRED_EVENTS = [["styleChanged", "deck-colors-section"]];
+
+const browserStarts = browser.launchBrowser().then(
+	(launched) => launched,
+	() => undefined
+);
+
+after(async () => {
+	await (await browserStarts)?.close();
+});
+
+test("each function, value and event of draw.io that the plugins use exists in the editor of the submodule", async (t) => {
+	const launched = await browserStarts;
+	if (launched === undefined) {
+		t.skip("no headless browser starts on this machine");
+		return;
+	}
+	const server = await serveEditor();
+	t.after(() => server.close());
+	const baseUrl = `http://127.0.0.1:${server.address().port}`;
+	const editorPage = await launched.newPage({ viewport: { width: 1400, height: 900 } });
+	t.after(() => editorPage.close());
+
+	// Without offline=1, draw.io installs Draw.loadPlugin, and stealth=1 keeps it off the network.
+	await editorPage.goto(
+		`${baseUrl}/index.html?embed=1&proto=json&spin=0&stealth=1&pwa=0&lang=en&dev=0&ui=kennedy`
+	);
+	await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
+	await editorPage.addScriptTag({
+		content: "Draw.loadPlugin(function (ui) { window.testUi = ui; });",
+	});
+	await editorPage.waitForFunction(() => window.testUi !== undefined);
+
+	const found = await editorPage.evaluate(
+		({ functions, values, events, firedEvents, file }) => {
+			const ui = window.testUi;
+			ui.fileLoaded(new LocalFile(ui, file, "deck.drawio", true));
+			const graph = ui.editor.graph;
+			const read = (expression) => {
+				try {
+					return new Function("ui", "graph", `return ${expression};`)(ui, graph);
+				} catch (error) {
+					return undefined;
+				}
+			};
+
+			// The steps that fire the events of the graph and of its selection, recorded by name.
+			const fired = { graph: [], selection: [], rubberband: [] };
+			const record = (source, kind) => {
+				const fire = source.fireEvent;
+				source.fireEvent = function (evt, sender) {
+					fired[kind].push(evt.getName());
+					return fire.apply(this, arguments);
+				};
+			};
+			record(graph, "graph");
+			record(graph.getSelectionModel(), "selection");
+			record(graph.getRubberband(), "rubberband");
+			const cell = graph.insertVertex(graph.getDefaultParent(), null, "label", 10, 10, 100, 40);
+			graph.setSelectionCell(cell);
+			graph.dblClick(new MouseEvent("dblclick"), cell);
+			graph.stopEditing(true);
+			graph.getRubberband().start(0, 0);
+			graph.getRubberband().update(50, 50);
+			graph.getRubberband().reset();
+
+			const listened = ui.eventListeners || [];
+			return {
+				functions: functions.filter(([expression]) => typeof read(expression) != "function"),
+				values: values.filter(([expression]) => read(expression) === undefined),
+				events: events.filter(
+					([name, source]) =>
+						typeof mxEvent[name] != "string" || !fired[source].includes(mxEvent[name])
+				),
+				firedEvents: firedEvents.filter(([name]) => !listened.includes(name)),
+			};
+		},
+		{
+			functions: FUNCTIONS,
+			values: VALUES,
+			events: EVENTS,
+			firedEvents: FIRED_EVENTS,
+			file: drawing(page("first-1"), page("second-1")),
+		}
+	);
+
+	assert.deepEqual(found, { functions: [], values: [], events: [], firedEvents: [] });
+});

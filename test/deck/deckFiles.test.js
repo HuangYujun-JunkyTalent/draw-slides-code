@@ -286,3 +286,79 @@ test("a title reads from a name, and a name from a title", () => {
 	assert.equal(files.slug("!!!"), "slide");
 	assert.equal(files.sectionFileName(2, "results"), "2-results.drawio.xml");
 });
+
+test("each page carries the id and the name of the start tag of its <diagram>, and a page without an id has none", () => {
+	const text = drawing(
+		'<diagram name="first-1" id="a&amp;b"><mxGraphModel><root><UserObject id="u" name="inner" /></root></mxGraphModel></diagram>',
+		'<diagram id="empty" name="second-1"/>',
+		'<diagram name="third-1"><mxGraphModel><root><mxCell id="0" /></root></mxGraphModel></diagram>',
+		'<diagram pageid="x" id="fourth" name="fourth-1"></diagram>'
+	);
+	const pages = files.readPagesOfText(text, 1, "a", "a.drawio.xml");
+	assert.deepEqual(
+		pages.map((found) => [found.id, found.pageName]),
+		[
+			["a&b", "first-1"],
+			["empty", "second-1"],
+			[undefined, "third-1"],
+			["fourth", "fourth-1"],
+		]
+	);
+});
+
+test("the section files read in the order of their numbers, an empty one with its section, and every list of them keeps that order", () => {
+	const folder = folderWith({
+		"package.json": "{}",
+		"sections/10-end.drawio.xml": drawing(page("thanks-1")),
+		"sections/2-results.drawio.xml": drawing(page("plot-1")),
+		"sections/1-opening.drawio.xml": drawing(page("title-1")),
+		"sections/3-empty.drawio.xml": "<mxfile>\n</mxfile>\n",
+	});
+	const sections = path.join(folder, "sections");
+	const names = ["1-opening", "2-results", "3-empty", "10-end"].map(
+		(name) => path.join(sections, `${name}.drawio.xml`)
+	);
+	assert.deepEqual(
+		files.readSectionFiles(sections).map((found) => [
+			found.file,
+			found.section,
+			found.sectionName,
+			found.pages.map((onePage) => onePage.id),
+		]),
+		[
+			[names[0], 1, "opening", ["title-1"]],
+			[names[1], 2, "results", ["plot-1"]],
+			[names[2], 3, "empty", []],
+			[names[3], 10, "end", ["thanks-1"]],
+		]
+	);
+	assert.deepEqual(files.slideFiles(folder, "sections", "slides.drawio.xml"), names);
+	assert.deepEqual(
+		loadTsModule("deck/deckColorFiles.ts").deckSectionFiles(folder),
+		names
+	);
+	assert.deepEqual(
+		files.inSectionOrder(["b.drawio.xml", "10-a.drawio.xml", "2-b.drawio.xml", "2-a.drawio.xml"]),
+		["2-a.drawio.xml", "2-b.drawio.xml", "10-a.drawio.xml", "b.drawio.xml"]
+	);
+});
+
+test("a multi-page file reads as section 1, and two section files of one number are refused", () => {
+	const single = folderWith({ "slides.drawio.xml": drawing(page("a-1"), page("b-1")) });
+	assert.deepEqual(
+		files
+			.readLocationFiles({ location: path.join(single, "slides.drawio.xml"), isFolder: false })
+			.map((found) => [found.section, found.sectionName, found.pages.length]),
+		[[1, "slides", 2]]
+	);
+	const twice = deckWith({
+		"1-a.drawio.xml": ["a-1"],
+		"1-b.drawio.xml": ["b-1"],
+	});
+	assert.throws(
+		() => files.readSectionFiles(path.join(twice, "sections")),
+		(error) =>
+			error instanceof DeckError &&
+			error.message === "1-a.drawio.xml and 1-b.drawio.xml both carry the section number 1"
+	);
+});
