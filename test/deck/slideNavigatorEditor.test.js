@@ -1,0 +1,405 @@
+// The Slides list on the left of the editor of a section file, through slide-navigator.plugin.js
+// and the plugins that it uses in the draw.io editor of the submodule, driven headless through the
+// browser of the build: its place in the themes kennedy and min, its rows, the click on a row, and
+// the previews, which leave the file as it was.
+const assert = require("node:assert/strict");
+const { after, test } = require("node:test");
+const { loadTsModule } = require("../loadTsModule");
+const { page, drawing } = require("./deckHelpers");
+const { serveEditor, openerBridge, editorAddress } = require("./editorServer");
+
+const browser = loadTsModule("deck/deckBrowser.ts");
+
+const browserStarts = browser.launchBrowser().then(
+	(launched) => launched,
+	() => undefined
+);
+
+after(async () => {
+	await (await browserStarts)?.close();
+});
+
+/** The plugins of the list and the plugins that write the pages as the editor of the extension does. */
+const PLUGINS = [
+	"deck-files.js",
+	"graph-hooks.js",
+	"slide-name-rules.js",
+	"single-page.plugin.js",
+	"view-position.plugin.js",
+	"page-attribute-order.plugin.js",
+	"deck-pictures.plugin.js",
+	"deck-numbering.js",
+	"slide-navigator.plugin.js",
+];
+
+/** The cells of a page: a title that holds the tokens and a box. */
+function cells(name) {
+	return (
+		`<mxCell id="title-${name}" value="${name} %slide%/%slides%" style="text;html=1;fontSize=60;" vertex="1" parent="1">` +
+		'<mxGeometry x="100" y="100" width="1200" height="120" as="geometry" /></mxCell>' +
+		`<mxCell id="box-${name}" value="" style="rounded=0;fillColor=#dae8fc;" vertex="1" parent="1">` +
+		'<mxGeometry x="300" y="400" width="800" height="400" as="geometry" /></mxCell>'
+	);
+}
+
+const SAVED_RESULTS = ["plot-1", "plot-2", "aside-1-hide", "plot-3", "table-1"];
+
+/**
+ * The section file of the editor: three steps of a slide with a hidden page among them, a slide of
+ * one step, and a page that the saved file lacks.
+ */
+const FILE = drawing(...[...SAVED_RESULTS, "new-1"].map((name) => page(name, cells(name))));
+
+/** The deck of three files whose second file the editor holds, with unsaved changes in the first. */
+const DECK = {
+	version: 1,
+	currentFile: "sections/2-results.drawio.xml",
+	unsaved: ["sections/1-opening.drawio.xml"],
+	sections: [
+		["sections/1-opening.drawio.xml", 1, "opening", ["title-1", "outline-1"]],
+		["sections/2-results.drawio.xml", 2, "results", SAVED_RESULTS],
+		["sections/3-backup-slides.drawio.xml", 3, "backup-slides", ["proof-1"]],
+	].map(([file, number, name, pages]) => ({
+		file,
+		number,
+		name,
+		pages: pages.map((pageName) => ({ id: pageName, name: pageName })),
+	})),
+};
+
+/** Opens the editor in the theme with the plugins of the list, and returns the page. */
+async function openEditor(launched, baseUrl, theme) {
+	const editorPage = await launched.newPage({ viewport: { width: 1400, height: 900 } });
+	await editorPage.addInitScript(openerBridge);
+	await editorPage.goto(editorAddress(baseUrl, theme));
+	await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
+	await editorPage.evaluate(() => {
+		window.drawSlidesCodeSettings = { slideSize: { width: 1920, height: 1080 } };
+		window.mediaPluginDeckFolders = ["/deck"];
+	});
+	for (const plugin of PLUGINS) {
+		await editorPage.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
+	}
+	await editorPage.addScriptTag({
+		content:
+			"Draw.loadPlugin(function (ui) { window.testUi = ui; window.loads = 0;" +
+			" ui.addListener('embedLoaded', function () { window.loads++; }); });",
+	});
+	await editorPage.waitForFunction(() => window.testUi !== undefined);
+	return editorPage;
+}
+
+async function withEditor(t, theme, run) {
+	const launched = await browserStarts;
+	if (launched === undefined) {
+		t.skip("no headless browser starts on this machine");
+		return;
+	}
+	const server = await serveEditor();
+	t.after(() => server.close());
+	const baseUrl = `http://127.0.0.1:${server.address().port}`;
+	const editorPage = await openEditor(launched, baseUrl, theme);
+	t.after(() => editorPage.close());
+	await run(editorPage, baseUrl);
+}
+
+/** Loads the file through the action load of the embed protocol, as the extension does. */
+async function load(editorPage, file) {
+	const loads = await editorPage.evaluate(() => window.loads);
+	await editorPage.evaluate((xml) => {
+		window.toEditor({ action: "load", xml, autosave: 1 });
+	}, file);
+	await editorPage.waitForFunction((count) => window.loads > count, loads);
+	await editorPage.evaluate(() => {
+		// draw.io in embed mode shows its page after the handshake with its opener, which the test
+		// leaves out.
+		for (const element of [document.body, ...document.body.children]) {
+			element.style.visibility = "visible";
+		}
+	});
+}
+
+/** Sends the outline as the extension does, and waits until the plugins have numbered it. */
+async function sendOutline(editorPage, given) {
+	await editorPage.evaluate((value) => {
+		window.toEditor({ action: "drawSlidesCodeDeckOutline", outline: value });
+	}, given);
+	await editorPage.waitForFunction(
+		(version) => deckNumbering() !== null && deckNumbering().version >= version,
+		given.version
+	);
+}
+
+/**
+ * The file in the form in which the editor writes it once each page has been shown, so that a
+ * selection of a page changes nothing in it.
+ */
+async function normalForm(editorPage, file) {
+	await load(editorPage, file);
+	return editorPage.evaluate(() => {
+		const ui = window.testUi;
+		for (const each of ui.pages.slice()) {
+			ui.selectPage(each);
+		}
+		ui.selectPage(ui.pages[0]);
+		return ui.getFileData(true);
+	});
+}
+
+/** Each item of the list: its kind, the number or the step, and its title. */
+function listItems(editorPage) {
+	return editorPage.evaluate(() =>
+		Array.from(document.querySelectorAll(".slide-nav-list > *")).map((item) => {
+			if (item.classList.contains("slide-nav-section")) {
+				return ["section", item.textContent];
+			}
+			const kind = item.classList.contains("slide-nav-hidden")
+				? "hidden"
+				: item.classList.contains("slide-nav-step")
+					? "step"
+					: "slide";
+			return [
+				kind,
+				item.querySelector(".slide-nav-number").textContent,
+				(item.querySelector(".slide-nav-title") ?? item.querySelector(".slide-nav-body")).textContent,
+			];
+		})
+	);
+}
+
+function currentRow(editorPage) {
+	return editorPage.evaluate(() =>
+		Array.from(document.querySelectorAll(".slide-nav-current")).map((row) =>
+			row.getAttribute("data-page-id")
+		)
+	);
+}
+
+function currentPageName(editorPage) {
+	return editorPage.evaluate(() => window.testUi.currentPage.getName());
+}
+
+/** Waits until each row with a preview shows a PNG. */
+function previewsDrawn(editorPage) {
+	return editorPage.waitForFunction(
+		() => {
+			const previews = Array.from(document.querySelectorAll(".slide-nav-preview"));
+			return (
+				previews.length > 0 &&
+				previews.every((preview) =>
+					(preview.firstChild?.getAttribute("src") ?? "").startsWith("data:image/png")
+				)
+			);
+		},
+		null,
+		{ timeout: 30000 }
+	);
+}
+
+/** The labels of the items that a menu which offers Shapes gets. */
+function menuLabels(editorPage) {
+	return editorPage.evaluate(() => {
+		const labels = [];
+		const menu = {
+			showDisabled: true,
+			hideShortcuts: true,
+			addItem: (label) => {
+				labels.push(label);
+				return document.createElement("tr");
+			},
+			addCheckmark: () => undefined,
+			addSeparator: () => undefined,
+		};
+		window.testUi.menus.addMenuItems(menu, ["toggleShapes", "format"], null);
+		return labels;
+	});
+}
+
+test("in the theme kennedy, the tab Slides of the pane on the left lists the pages with their numbers, steps and hidden pages, and a click selects a page without a change of the file", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await sendOutline(editorPage, DECK);
+		const normal = await normalForm(editorPage, FILE);
+		await load(editorPage, normal);
+		const fileData = () => editorPage.evaluate(() => window.testUi.getFileData(true));
+		const before = await fileData();
+		const autosaves = await editorPage.evaluate(() => window.autosaves);
+		assert.equal(before, normal);
+
+		// The strip of two tabs sits at the top of the pane of the shapes, with Slides chosen.
+		assert.deepEqual(
+			await editorPage.evaluate(() => {
+				const pane = window.testUi.sidebarContainer;
+				const panel = pane.querySelector(".slide-nav");
+				return {
+					tabs: Array.from(pane.querySelectorAll("[data-slide-nav-tab]")).map((tab) => [
+						tab.textContent,
+						tab.classList.contains("geActiveFormatTitle"),
+					]),
+					shown: panel.offsetWidth > 0 && panel.offsetHeight > 0,
+				};
+			}),
+			{ tabs: [["Slides", true], ["Shapes", false]], shown: true }
+		);
+		assert.match(
+			await editorPage.locator(".slide-nav-header").textContent(),
+			/Unsaved changes in 1-opening\.drawio\.xml\. The numbers count the saved section files\./
+		);
+		assert.deepEqual(await listItems(editorPage), [
+			["section", "2 Results"],
+			["slide", "3", "Plot"],
+			["step", "step 2", "Plot"],
+			["hidden", "", "Aside (hidden)"],
+			["step", "step 3", "Plot"],
+			["slide", "4", "Table"],
+			["slide", "", "New"],
+		]);
+		assert.deepEqual(await currentRow(editorPage), ["plot-1"]);
+		assert.deepEqual(await menuLabels(editorPage), ["Shapes", "Slides", "Format"]);
+
+		// The triangle of a slide hides its steps and shows them again.
+		await editorPage.locator(".slide-nav-collapse").click();
+		assert.deepEqual(
+			(await listItems(editorPage)).map(([kind]) => kind),
+			["section", "slide", "slide", "slide"]
+		);
+		await editorPage.locator(".slide-nav-collapse").click();
+		assert.equal((await listItems(editorPage)).length, 7);
+
+		await editorPage.locator('.slide-nav-row[data-page-id="table-1"]').click();
+		assert.equal(await currentPageName(editorPage), "table-1");
+		assert.deepEqual(await currentRow(editorPage), ["table-1"]);
+		await editorPage.locator('.slide-nav-row[data-page-id="plot-2"]').click();
+		assert.equal(await currentPageName(editorPage), "plot-2");
+		await editorPage.locator(".slide-nav-list").press("ArrowDown");
+		assert.equal(await currentPageName(editorPage), "aside-1-hide");
+		await editorPage.locator(".slide-nav-list").press("ArrowUp");
+		assert.equal(await currentPageName(editorPage), "plot-2");
+
+		// A switch of pages through the tabs of draw.io moves the frame of the list as well.
+		await editorPage.evaluate(() => {
+			const ui = window.testUi;
+			ui.selectPage(ui.pages.find((each) => each.getName() === "new-1"));
+		});
+		assert.deepEqual(await currentRow(editorPage), ["new-1"]);
+
+		await previewsDrawn(editorPage);
+
+		// The tab Shapes shows the shapes, and the tab Slides the list again.
+		await editorPage.locator('[data-slide-nav-tab="shapes"]').click();
+		assert.equal(await editorPage.evaluate(() => document.querySelector(".slide-nav").offsetWidth), 0);
+		await editorPage.evaluate(() => window.testUi.actions.get("toggleSlides").funct());
+		assert.ok(await editorPage.evaluate(() => document.querySelector(".slide-nav").offsetWidth > 0));
+
+		assert.equal(await fileData(), before);
+		assert.equal(await editorPage.evaluate(() => window.autosaves), autosaves);
+	});
+});
+
+test("the previews draw detached copies of the pages, so a page never shown stays undecoded and the file keeps an empty page", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage, baseUrl) => {
+		const file = drawing(
+			page("first-1", cells("first-1")),
+			'<diagram id="empty-1" name="empty-1"></diagram>',
+			page(
+				"picture-1",
+				'<mxCell id="picture" value="" style="shape=image;image=assets/plot.png;" vertex="1" parent="1">' +
+					'<mxGeometry x="100" y="100" width="400" height="300" as="geometry" /></mxCell>'
+			)
+		);
+		await editorPage.evaluate(() => {
+			// The test records the SVG of each preview before its pictures are written as data.
+			window.previewSvgs = [];
+			const editor = window.testUi.editor;
+			const convertImages = editor.convertImages;
+			editor.convertImages = function (svg) {
+				window.previewSvgs.push(mxUtils.getXml(svg));
+				return convertImages.apply(this, arguments);
+			};
+		});
+		await load(editorPage, file);
+		const before = await editorPage.evaluate(() => window.testUi.getFileData(true));
+		const autosaves = await editorPage.evaluate(() => window.autosaves);
+
+		await previewsDrawn(editorPage);
+		assert.equal(await editorPage.evaluate(() => document.querySelectorAll(".slide-nav-preview").length), 3);
+		assert.deepEqual(
+			await editorPage.evaluate(() => window.testUi.pages.map((each) => each.root != null)),
+			[true, false, false]
+		);
+		assert.equal(await editorPage.evaluate(() => window.testUi.getFileData(true)), before);
+		// The empty page stays without a model, which a decode of the page would add.
+		assert.match(before, /<diagram id="empty-1" name="empty-1" \/>/);
+		assert.equal(await editorPage.evaluate(() => window.autosaves), autosaves);
+
+		// The hook of deck-pictures.plugin.js gives the picture of the preview its address in the deck.
+		const pictureSvg = (await editorPage.evaluate(() => window.previewSvgs)).find((svg) =>
+			svg.includes("plot.png")
+		);
+		assert.ok(pictureSvg.includes(`${baseUrl}/deck/assets/plot.png`));
+		assert.match(before, /image=assets\/plot\.png;/);
+
+		// A drawing that receives no outline shows its rows alone, with neither numbers nor a section.
+		assert.deepEqual(await listItems(editorPage), [
+			["slide", "", "First"],
+			["slide", "", "Empty"],
+			["slide", "", "Picture"],
+		]);
+	});
+});
+
+test("the preview of the current page is drawn again when the user leaves the page after an edit", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await load(editorPage, drawing(page("first-1", cells("first-1")), page("second-1", cells("second-1"))));
+		await previewsDrawn(editorPage);
+		const preview = () =>
+			editorPage.evaluate(() =>
+				document.querySelector('.slide-nav-row[data-page-id="first-1"] img').getAttribute("src")
+			);
+		const drawn = await preview();
+		await editorPage.evaluate(() => {
+			const graph = window.testUi.editor.graph;
+			graph.getModel().setStyle(graph.getModel().getCell("box-first-1"), "rounded=0;fillColor=#ff0000;");
+		});
+		assert.equal(await preview(), drawn);
+		await editorPage.evaluate(() => window.testUi.selectPage(window.testUi.pages[1]));
+		await editorPage.waitForFunction(
+			(old) =>
+				document.querySelector('.slide-nav-row[data-page-id="first-1"] img').getAttribute("src") !== old,
+			drawn,
+			{ timeout: 30000 }
+		);
+	});
+});
+
+test("in the theme min, the list is a window on the left, shown at the start, beside the window of the shapes, and the item Slides of the menus toggles it", async (t) => {
+	await withEditor(t, "min", async (editorPage) => {
+		await sendOutline(editorPage, DECK);
+		await load(editorPage, FILE);
+		const windows = () =>
+			editorPage.evaluate(() => {
+				const ui = window.testUi;
+				const panel = document.querySelector(".slide-nav");
+				const own = panel.closest(".mxWindow").getBoundingClientRect();
+				const shapes = ui.sidebarWindow.window.div.getBoundingClientRect();
+				return {
+					inPane: ui.sidebarContainer.contains(panel),
+					shown: panel.offsetWidth > 0 && panel.offsetHeight > 0,
+					onTheLeft: own.left < 100,
+					shapesToTheRight: shapes.left >= own.right,
+				};
+			});
+		assert.deepEqual(await windows(), {
+			inPane: false,
+			shown: true,
+			onTheLeft: true,
+			shapesToTheRight: true,
+		});
+		assert.equal((await listItems(editorPage)).length, 7);
+		assert.deepEqual(await menuLabels(editorPage), ["Shapes", "Slides", "Format"]);
+
+		await editorPage.evaluate(() => window.testUi.actions.get("toggleSlides").funct());
+		assert.equal((await windows()).shown, false);
+		await editorPage.evaluate(() => window.testUi.actions.get("toggleSlides").funct());
+		assert.equal((await windows()).shown, true);
+	});
+});

@@ -20,7 +20,7 @@ const browser = loadTsModule("deck/deckBrowser.ts");
  * because it exists once MathJax has loaded, and math-definitions.plugin.js checks it itself.
  */
 const FUNCTIONS = [
-	["ui.editor.getGraphXml", "view-position, page-attribute-order"],
+	["ui.editor.getGraphXml", "view-position, page-attribute-order, slide-navigator"],
 	["ui.editor.undoManager.clear", "deck-color-links, deck-styles-section"],
 	["ui.format.refresh", "deck-colors, deck-colors-section, deck-styles-section, list-styles"],
 	["ui.fireEvent", "deck-colors-section"],
@@ -28,9 +28,30 @@ const FUNCTIONS = [
 	["ui.pickColorModal", "deck-colors-section"],
 	["ui.showDialog", "deck-styles-section, slide-numbers, propertiesDialog"],
 	["ui.hideDialog", "slide-numbers, propertiesDialog"],
-	["ui.addListener", "slide-numbers"],
-	["ui.editor.addListener", "slide-numbers"],
-	["ui.currentPage.getId", "slide-numbers"],
+	["ui.addListener", "slide-numbers, slide-navigator"],
+	["ui.editor.addListener", "slide-numbers, slide-navigator"],
+	["ui.currentPage.getId", "slide-numbers, slide-navigator"],
+	["ui.currentPage.getName", "slide-navigator"],
+	["ui.currentPage.isNodeStale", "slide-navigator"],
+	["ui.createPageGraph", "slide-navigator"],
+	["ui.editor.convertImages", "slide-navigator"],
+	["ui.menus.addMenuItem", "slide-navigator"],
+	["ui.actions.put", "slide-navigator"],
+	["ui.toggleShapesPanel", "slide-navigator"],
+	["Action", "slide-navigator"],
+	["Action.prototype.setToggleAction", "slide-navigator"],
+	["Action.prototype.setSelectedCallback", "slide-navigator"],
+	["WrapperWindow", "slide-navigator"],
+	["mxWindow.prototype.setVisible", "slide-navigator"],
+	["mxWindow.prototype.isVisible", "slide-navigator"],
+	["mxWindow.prototype.setLocation", "slide-navigator"],
+	["mxWindow.prototype.fit", "slide-navigator"],
+	["mxWindow.prototype.addListener", "slide-navigator"],
+	["Editor.createSvgDataUri", "slide-navigator"],
+	["Editor.loadMath", "slide-navigator"],
+	["mxCodec", "slide-navigator"],
+	["mxGraphModel", "slide-navigator"],
+	["mxUtils.getXml", "slide-navigator"],
 	["ui.copyImage", "slide-numbers"],
 	["ui.copySvg", "slide-numbers"],
 	["ui.exportImage", "slide-numbers"],
@@ -47,9 +68,9 @@ const FUNCTIONS = [
 	["ui.importLocalFile", "menu-entries"],
 	["ui.getSelectedPageIndex", "insert-slide"],
 	["ui.insertPage", "insert-slide"],
-	["ui.selectPage", "insert-slide"],
+	["ui.selectPage", "insert-slide, slide-navigator"],
 	["ui.updatePageRoot", "insert-slide"],
-	["DiagramPage", "insert-slide"],
+	["DiagramPage", "insert-slide, slide-navigator"],
 	["DrawioFile.prototype.mergeFile", "deck-color-links"],
 	["Graph.setTextColor", "deck-color-links"],
 	["Graph.removeTextColors", "deck-color-links"],
@@ -62,13 +83,13 @@ const FUNCTIONS = [
 	["graph.postProcessCellStyle", "deck-pictures, deck-color-links"],
 	["graph.getLabel", "deck-color-links, linkSelectedNodeWithData"],
 	["graph.getPageLayout", "single-page"],
-	["graph.saveViewState", "page-attribute-order"],
+	["graph.saveViewState", "page-attribute-order, slide-navigator"],
 	["graph.dblClick", "media"],
-	["graph.refresh", "click-through, deck-color-links, deck-pictures, math-definitions, media, single-page, slide-numbers"],
+	["graph.refresh", "click-through, deck-color-links, deck-pictures, math-definitions, media, single-page, slide-numbers, slide-navigator"],
 	["graph.convertValueToString", "slide-numbers"],
 	["graph.getPreferredSizeForCell", "slide-numbers"],
 	["graph.updateAutosizeTextFontSize", "slide-numbers"],
-	["graph.getSvg", "slide-numbers"],
+	["graph.getSvg", "slide-numbers, slide-navigator"],
 	["graph.cellRenderer.getLabelValue", "slide-numbers"],
 	["graph.isHtmlLabel", "deck-color-links"],
 	["graph.isEditing", "deck-colors-section, media, slide-numbers"],
@@ -105,6 +126,7 @@ const FUNCTIONS = [
 	["graph.getModel().setValue", "deck-color-links, linkSelectedNodeWithData"],
 	["graph.getModel().getDescendants", "deck-color-links, slide-numbers"],
 	["graph.getModel().getRoot", "slide-numbers"],
+	["graph.getModel().addListener", "slide-navigator"],
 	["graph.getModel().beginUpdate", "deck-styles-section, linkSelectedNodeWithData"],
 	["graph.getModel().endUpdate", "deck-styles-section, linkSelectedNodeWithData"],
 	["graph.getModel().isVertex", "click-through, media, linkSelectedNodeWithData"],
@@ -115,8 +137,8 @@ const FUNCTIONS = [
 	["mxUtils.parseXml", "insert-slide"],
 	["mxUtils.setStyle", "deck-color-links"],
 	["mxUtils.trim", "deck-colors-section, deck-styles-section"],
-	["mxUtils.write", "deck-colors-section, deck-styles-section, list-styles, slide-numbers"],
-	["mxUtils.createXmlDocument", "linkSelectedNodeWithData"],
+	["mxUtils.write", "deck-colors-section, deck-styles-section, list-styles, slide-numbers, slide-navigator"],
+	["mxUtils.createXmlDocument", "linkSelectedNodeWithData, slide-navigator"],
 	["mxEvent.addGestureListeners", "deck-colors-section"],
 	["mxEvent.addListener", "deck-colors-section"],
 	["mxEvent.consume", "deck-colors-section, deck-styles-section, media"],
@@ -129,8 +151,14 @@ const VALUES = [
 	["StyleFormatPanel.prototype.defaultColorSchemes", "deck-colors"],
 	["Graph.backupStyleAttribute", "deck-color-links, deck-colors-section"],
 	["ui.emptyDiagramXml", "math-definitions"],
-	["ui.pages", "insert-slide, deck-styles-section"],
-	["ui.currentPage", "deck-styles-section, slide-numbers"],
+	["ui.pages", "insert-slide, deck-styles-section, slide-navigator"],
+	["ui.currentPage", "deck-styles-section, slide-numbers, slide-navigator"],
+	["ui.sidebarContainer", "slide-navigator"],
+	["ui.container", "slide-navigator"],
+	["ui.diagramContainer", "slide-navigator"],
+	["ui.hsplitPosition", "slide-navigator"],
+	["mxConstants.VERTEX_SELECTION_COLOR", "slide-navigator"],
+	["mxConstants.NS_SVG", "slide-navigator"],
 	["graph.defaultMathEnabled", "math-definitions"],
 	["graph.cellEditor.textarea", "deck-colors-section, edit-at-click, list-styles, language-check"],
 	["graph.container", "edit-at-click, media"],
@@ -140,14 +168,15 @@ const VALUES = [
 
 /**
  * Each event of draw.io that a plugin listens to, as the name of a key of `mxEvent`, with the
- * object that fires it and the plugins that use it. The editor fires each event of a graph or of
- * its selection here, through the steps that the test takes.
+ * object that fires it and the plugins that use it. The editor fires each event of a graph, of its
+ * selection, of its rubber band or of its model here, through the steps that the test takes.
  */
 const EVENTS = [
 	["CELLS_ADDED", "graph", "deck-color-links"],
 	["START_EDITING", "graph", "media"],
 	["DOUBLE_CLICK", "graph", "linkSelectedNodeWithData"],
 	["CHANGE", "selection", "media, linkSelectedNodeWithData, liveshare"],
+	["CHANGE", "model", "slide-navigator"],
 	["UPDATE", "rubberband", "liveshare"],
 	["RESET", "rubberband", "liveshare"],
 ];
@@ -200,7 +229,7 @@ test("each function, value and event of draw.io that the plugins use exists in t
 			};
 
 			// The steps that fire the events of the graph and of its selection, recorded by name.
-			const fired = { graph: [], selection: [], rubberband: [] };
+			const fired = { graph: [], selection: [], rubberband: [], model: [] };
 			const record = (source, kind) => {
 				const fire = source.fireEvent;
 				source.fireEvent = function (evt, sender) {
@@ -211,6 +240,7 @@ test("each function, value and event of draw.io that the plugins use exists in t
 			record(graph, "graph");
 			record(graph.getSelectionModel(), "selection");
 			record(graph.getRubberband(), "rubberband");
+			record(graph.getModel(), "model");
 			const cell = graph.insertVertex(graph.getDefaultParent(), null, "label", 10, 10, 100, 40);
 			graph.setSelectionCell(cell);
 			graph.dblClick(new MouseEvent("dblclick"), cell);

@@ -1,0 +1,853 @@
+// Shows the Slides list on the left of the draw.io editor: one row per page of the drawing, with
+// the slide number, the title and a preview, for the VS Code extension yujunhuang.drawslidescode.
+//
+// In the themes whose shapes sit in the pane on the left of the editor, kennedy, the default of the
+// setting "drawSlidesCode.theme", and simple, a strip of two tabs, Slides and Shapes, sits at the
+// top of that pane, and Slides is chosen at the start.  In the themes min and sketch, whose shapes
+// sit in a floating window, the list is a floating window of its own at the place of the window of
+// the shapes, shown at the start, and the window of the shapes moves to its right.  The item Slides
+// after the item Shapes of the menus, such as View, shows and hides the list.
+//
+// A row of a page that starts a slide holds the slide number, a preview and the title, which
+// titleOf of slide-name-rules.js reads from the page name, as the build names the slide.  The
+// later steps of the slide are indented under it and shown, and the triangle before the slide
+// collapses them.  A page whose name ends in -hide is a short gray row.  The section of the
+// drawing heads its slides, a backup section included.  The numbers come from deckNumbering() of
+// deck-numbering.js, the numbering of the deck as saved on disk, so a page that the saved section
+// file lacks shows no number.  A drawing that receives no outline, such as a template, shows its
+// rows alone, with neither numbers nor a section.  The header of the list warns while a section
+// file of the deck has unsaved changes, because the numbers then leave those changes out.
+//
+// A click on a row selects its page, as a click on its page tab does, and the list follows the
+// current page.  The keys up and down select the page of the row above or below while the list
+// has the focus.
+//
+// The previews are PNG images drawn when the editor is idle, for the rows in view and the rows
+// near them, two seconds after the last change of the drawing at the earliest.  Each preview draws
+// a detached copy of its page in a temporary graph with the hooks of graph-hooks.js, such as the
+// pictures of the deck, so the drawing of a preview never decodes or marks a page of the drawing
+// and writes nothing into the file.  The preview of the current page is checked again when the
+// user leaves the page, and every preview after a load or a merge of the file and after a change
+// of the settings of the deck.  A preview is drawn again only when its page has changed.
+//
+// The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
+// drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
+// without asking, after graph-hooks.js, slide-name-rules.js and deck-numbering.js.
+//
+// Yujun Huang grants an additional permission for this file under section 7 of the GNU General
+// Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.
+Draw.loadPlugin(function (ui) {
+  if (ui.sidebarContainer == null || ui.menus == null || typeof slideNameRules != 'function') {
+    return;
+  }
+
+  var TAB_HEIGHT = 30;
+  var WINDOW_WIDTH = 220;
+  var PREVIEW_WIDTH = Math.round(160 * Math.min(2, window.devicePixelRatio || 1));
+  // The time after the last change of the drawing before a preview is drawn.
+  var PAUSE = 2000;
+  var HIDDEN = '-hide';
+  var rules = slideNameRules();
+  var graph = ui.editor.graph;
+  // The themes min and sketch have moved the pane of the shapes into a window before the plugins
+  // run.
+  var isWindowed = ui.sidebarContainer.parentNode != ui.container;
+  var slidesWindow = null;
+  var showsSlides = true;
+  var collapsed = {};
+  var rowsById = {};
+  var entries = [];
+  var pageSignature = null;
+  var shownPage = ui.currentPage;
+  // The previews by page id, each with the digest of the page it shows and its PNG.
+  var previews = {};
+  // The pages whose previews are compared with their pages again before they show.
+  var unchecked = {};
+  var inView = {};
+  var imageCache = {};
+  var settingsVersion = 0;
+  var lastChange = 0;
+  var isDrawing = false;
+  var isScheduled = false;
+  var mathTried = false;
+
+  function numbering() {
+    return typeof deckNumbering == 'function' ? deckNumbering() : null;
+  }
+
+  function addStyles() {
+    var style = document.createElement('style');
+    var size = (window.drawSlidesCodeSettings || {}).slideSize || {};
+    var ratio = (size.width > 0 && size.height > 0) ? size.width + ' / ' + size.height : '16 / 9';
+
+    style.id = 'slide-navigator-styles';
+    style.textContent = [
+      '.slide-nav-host { padding-top: ' + TAB_HEIGHT + 'px; }',
+      // A shape of the sidebar shows itself when it is painted, which a hidden parent does not
+      // override, as the style of draw.io for the picture of a layout says.
+      '.slide-nav-host.slide-nav-shows-slides > :not(.slide-nav-tabs):not(.slide-nav),' +
+        ' .slide-nav-host.slide-nav-shows-slides > :not(.slide-nav-tabs):not(.slide-nav) * {' +
+        ' visibility: hidden !important; }',
+      '.slide-nav-host:not(.slide-nav-shows-slides) > .slide-nav { display: none; }',
+      '.slide-nav { position: absolute; left: 0; right: 0; bottom: 0; top: 0; display: flex;' +
+        ' flex-direction: column; background-color: light-dark(var(--ge-panel-color), var(--ge-dark-panel-color));' +
+        ' font-size: 12px; white-space: normal;' +
+        ' overflow: hidden; z-index: 1; box-sizing: border-box; padding: 0; }',
+      '.slide-nav-host > .slide-nav { top: ' + TAB_HEIGHT + 'px; }',
+      '.slide-nav-header { flex: none; padding: 6px 8px; line-height: 1.35; color: light-dark(#9a4a00, #f0a050);' +
+        ' border-bottom: 1px solid light-dark(var(--border-color), var(--dark-border-color)); }',
+      '.slide-nav-header:empty { display: none; }',
+      '.slide-nav-list { position: relative; flex: 1 1 auto; overflow-y: auto; padding: 4px 0 8px; outline: none; }',
+      '.slide-nav-section { font-weight: 600; padding: 6px 8px 4px; overflow: hidden; text-overflow: ellipsis;' +
+        ' white-space: nowrap; }',
+      '.slide-nav-row { display: flex; align-items: flex-start; margin: 1px 4px; padding: 3px 6px 3px 0;' +
+        ' border: 2px solid transparent; border-radius: 4px; cursor: pointer; user-select: none; }',
+      '.slide-nav-row:hover { background-color: light-dark(var(--highlight-color), var(--dark-highlight-color)); }',
+      '.slide-nav-row.slide-nav-current { border-color: var(--slide-nav-current); }',
+      '.slide-nav-step { margin-left: 20px; }',
+      '.slide-nav-toggle { flex: none; width: 14px; text-align: center; color: gray; }',
+      '.slide-nav-number { flex: none; width: 24px; padding-right: 4px; text-align: right; }',
+      '.slide-nav-step .slide-nav-number { width: 36px; color: gray; font-size: 11px; }',
+      '.slide-nav-body { flex: 1 1 auto; min-width: 0; }',
+      '.slide-nav-preview { display: block; width: 100%; aspect-ratio: ' + ratio + '; background-color: #ffffff;' +
+        ' border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); box-sizing: border-box; }',
+      '.slide-nav-preview > img { display: block; width: 100%; height: 100%; }',
+      '.slide-nav-title { padding-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.slide-nav-hidden { align-items: center; height: 20px; padding-top: 0; padding-bottom: 0; color: gray;' +
+        ' font-size: 11px; }',
+      '.slide-nav-hidden .slide-nav-body { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }'
+    ].join('\n');
+    document.head.appendChild(style);
+  }
+
+  var panel = document.createElement('div');
+  var header = document.createElement('div');
+  var list = document.createElement('div');
+
+  panel.className = 'slide-nav';
+  panel.style.padding = '0';
+  // An empty title keeps the tooltip of the pane of the shapes off the list.
+  panel.setAttribute('title', '');
+  panel.style.setProperty('--slide-nav-current', mxConstants.VERTEX_SELECTION_COLOR || '#00a8ff');
+  header.className = 'slide-nav-header';
+  list.className = 'slide-nav-list';
+  list.setAttribute('tabindex', '0');
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', 'Slides');
+  panel.appendChild(header);
+  panel.appendChild(list);
+
+  // The pages of the drawing in the order of their tabs, each with its slide, its level and its
+  // numbered page of the saved deck.  A hidden page between two steps of one slide sits among the
+  // steps, as the build counts it.
+  function pageEntries() {
+    var numbered = numbering();
+    var result = [];
+    var slide = null;
+
+    (ui.pages || []).forEach(function (page, index) {
+      var name = page.getName() || '';
+      var hidden = rules.isHidden(name);
+      var split = rules.splitStep(hidden ? name.slice(0, -HIDDEN.length) : name);
+      var entry = {
+        page: page,
+        id: page.getId(),
+        index: index,
+        name: name,
+        hidden: hidden,
+        slideName: split.name,
+        title: rules.titleOf(split.name),
+        saved: numbered != null ? numbered.pagesById[page.getId()] || null : null,
+        slide: null,
+        steps: [],
+        level: 0
+      };
+
+      if (!hidden) {
+        if (slide == null || slide.slideName != split.name) {
+          slide = entry;
+        } else {
+          entry.level = 1;
+          slide.steps.push(entry);
+        }
+
+        entry.slide = slide;
+      }
+
+      result.push(entry);
+    });
+
+    result.forEach(function (entry, index) {
+      if (entry.hidden) {
+        for (var next = index + 1; next < result.length; next++) {
+          if (!result[next].hidden) {
+            if (result[next].level == 1) {
+              entry.slide = result[next].slide;
+              entry.level = 1;
+            }
+
+            break;
+          }
+        }
+      }
+    });
+
+    return result;
+  }
+
+  function isCollapsed(entry) {
+    return entry.level == 1 && entry.slide != null && collapsed[entry.slide.id] == true;
+  }
+
+  function fileName(file) {
+    return String(file).split('/').pop();
+  }
+
+  function updateHeader() {
+    var numbered = numbering();
+
+    header.innerHTML = '';
+    header.removeAttribute('title');
+
+    if (numbered == null) {
+      return;
+    }
+
+    if (numbered.problem != null) {
+      mxUtils.write(header, '⚠ No slide numbers: ' + numbered.problem);
+    } else if (numbered.unsaved.length > 0) {
+      var names = numbered.unsaved.map(fileName);
+
+      mxUtils.write(header, '⚠ Unsaved changes in ' + names.join(', ') +
+        '. The numbers count the saved section files.');
+      header.setAttribute('title', numbered.unsaved.join('\n'));
+    }
+  }
+
+  function showPreview(entry) {
+    var row = rowsById[entry.id];
+    var known = previews[entry.id];
+
+    if (row == null || row.preview == null || known == null || known.url == null) {
+      return;
+    }
+
+    var image = row.preview.firstChild;
+
+    if (image == null) {
+      image = document.createElement('img');
+      image.setAttribute('alt', '');
+      image.setAttribute('draggable', 'false');
+      row.preview.appendChild(image);
+    }
+
+    if (image.getAttribute('src') != known.url) {
+      image.setAttribute('src', known.url);
+    }
+  }
+
+  function createRow(entry) {
+    var row = document.createElement('div');
+    var toggle = document.createElement('span');
+    var number = document.createElement('span');
+    var body = document.createElement('div');
+    var saved = entry.saved;
+
+    row.className = 'slide-nav-row';
+    row.setAttribute('role', 'option');
+    row.setAttribute('data-page-id', entry.id);
+    row.setAttribute('title', entry.name + (numbering() != null && saved == null ?
+      '\nNot in the saved section file' : ''));
+    toggle.className = 'slide-nav-toggle';
+    number.className = 'slide-nav-number';
+    body.className = 'slide-nav-body';
+    row.appendChild(toggle);
+    row.appendChild(number);
+    row.appendChild(body);
+
+    if (entry.level == 1) {
+      row.classList.add('slide-nav-step');
+    }
+
+    if (entry.hidden) {
+      row.classList.add('slide-nav-hidden');
+      mxUtils.write(body, entry.title + ' (hidden)');
+    } else {
+      if (entry.level == 1) {
+        mxUtils.write(number, 'step ' + (entry.slide.steps.indexOf(entry) + 2));
+      } else if (saved != null && saved.number != null) {
+        mxUtils.write(number, String(saved.number));
+      }
+
+      if (entry.level == 0 && entry.steps.length > 0) {
+        toggle.className += ' slide-nav-collapse';
+        toggle.setAttribute('role', 'button');
+        toggle.setAttribute('title', collapsed[entry.id] ? 'Show the steps' : 'Hide the steps');
+        mxUtils.write(toggle, collapsed[entry.id] ? '▸' : '▾');
+        toggle.addEventListener('click', function (evt) {
+          collapsed[entry.id] = !collapsed[entry.id];
+          renderRows();
+          evt.stopPropagation();
+        });
+      }
+
+      var preview = document.createElement('div');
+      var title = document.createElement('div');
+
+      preview.className = 'slide-nav-preview';
+      title.className = 'slide-nav-title';
+      mxUtils.write(title, entry.title);
+      body.appendChild(preview);
+      body.appendChild(title);
+      row.preview = preview;
+    }
+
+    row.addEventListener('click', function () {
+      selectEntry(entry);
+    });
+
+    return row;
+  }
+
+  var observer = (typeof IntersectionObserver == 'function') ? new IntersectionObserver(function (records) {
+    records.forEach(function (record) {
+      var id = record.target.getAttribute('data-page-id');
+
+      if (record.isIntersecting) {
+        inView[id] = true;
+      } else {
+        delete inView[id];
+      }
+    });
+    schedulePreviews(0);
+  }, {root: list, rootMargin: '200px 0px'}) : null;
+
+  // Builds the rows again from the pages and the numbering, and keeps the scroll position.
+  function renderRows() {
+    var numbered = numbering();
+    var scrollTop = list.scrollTop;
+
+    entries = pageEntries();
+    rowsById = {};
+    inView = {};
+
+    if (observer != null) {
+      observer.disconnect();
+    }
+
+    list.innerHTML = '';
+
+    if (numbered != null && numbered.currentSection != null) {
+      var section = document.createElement('div');
+
+      section.className = 'slide-nav-section';
+      mxUtils.write(section, numbered.currentSection.number + ' ' + numbered.currentSection.title);
+      list.appendChild(section);
+    }
+
+    entries.forEach(function (entry) {
+      if (isCollapsed(entry)) {
+        return;
+      }
+
+      var row = createRow(entry);
+
+      rowsById[entry.id] = row;
+      list.appendChild(row);
+      showPreview(entry);
+
+      if (observer != null && row.preview != null) {
+        observer.observe(row);
+      } else if (row.preview != null) {
+        inView[entry.id] = true;
+      }
+    });
+
+    list.scrollTop = scrollTop;
+    updateHeader();
+    markCurrent(false);
+    schedulePreviews(0);
+  }
+
+  function currentEntry() {
+    for (var index = 0; index < entries.length; index++) {
+      if (entries[index].page == ui.currentPage) {
+        return entries[index];
+      }
+    }
+
+    return null;
+  }
+
+  // Frames the row of the current page, or the row of its slide while its steps are collapsed,
+  // and scrolls the list to it.
+  function markCurrent(scroll) {
+    var entry = currentEntry();
+
+    Object.keys(rowsById).forEach(function (id) {
+      rowsById[id].classList.remove('slide-nav-current');
+      rowsById[id].setAttribute('aria-selected', 'false');
+    });
+
+    if (entry == null) {
+      return;
+    }
+
+    var row = rowsById[entry.id] || (entry.slide != null ? rowsById[entry.slide.id] : null);
+
+    if (row == null) {
+      return;
+    }
+
+    row.classList.add('slide-nav-current');
+    row.setAttribute('aria-selected', 'true');
+
+    if (scroll) {
+      var top = row.offsetTop;
+      var bottom = top + row.offsetHeight;
+
+      if (top < list.scrollTop) {
+        list.scrollTop = Math.max(0, top - 4);
+      } else if (bottom > list.scrollTop + list.clientHeight) {
+        list.scrollTop = bottom - list.clientHeight + 4;
+      }
+    }
+  }
+
+  function selectEntry(entry) {
+    if (entry.page != ui.currentPage && (ui.pages || []).indexOf(entry.page) >= 0) {
+      ui.selectPage(entry.page);
+    }
+  }
+
+  list.addEventListener('keydown', function (evt) {
+    if (evt.key != 'ArrowUp' && evt.key != 'ArrowDown') {
+      return;
+    }
+
+    var shown = entries.filter(function (entry) {
+      return rowsById[entry.id] != null;
+    });
+    var current = currentEntry();
+    var index = shown.indexOf(current);
+
+    if (index < 0 && current != null && current.slide != null) {
+      index = shown.indexOf(current.slide);
+    }
+
+    var next = shown[index + (evt.key == 'ArrowUp' ? -1 : 1)];
+
+    if (next != null) {
+      selectEntry(next);
+    }
+
+    evt.preventDefault();
+    evt.stopPropagation();
+  });
+
+  // The pages of the drawing, as their ids and names, to notice a page added, removed, renamed or
+  // moved.
+  function signature() {
+    return (ui.pages || []).map(function (page) {
+      return page.getId() + '\u0000' + page.getName();
+    }).join('\u0001');
+  }
+
+  // The previews draw detached copies of the pages when the editor is idle.
+
+  function isShown() {
+    return panel.offsetWidth > 0 && panel.offsetHeight > 0;
+  }
+
+  function hash(text) {
+    var value = 5381;
+
+    for (var index = 0; index < text.length; index++) {
+      value = ((value << 5) + value + text.charCodeAt(index)) | 0;
+    }
+
+    return (value >>> 0).toString(36) + ':' + text.length;
+  }
+
+  // A copy of the page that belongs to no drawing, with the model as the drawing holds it now.
+  function detachedPage(page) {
+    if (page != ui.currentPage && !(page.root != null && page.isNodeStale())) {
+      return new DiagramPage(page.node.cloneNode(true));
+    }
+
+    var doc = mxUtils.createXmlDocument();
+    var diagram = doc.createElement('diagram');
+    var model;
+
+    if (page == ui.currentPage) {
+      model = ui.editor.getGraphXml(true);
+    } else {
+      // As draw.io encodes a page that was edited as the current page.
+      model = new mxCodec(doc).encode(new mxGraphModel(page.root));
+
+      if (page.viewState != null) {
+        graph.saveViewState(page.viewState, model);
+      }
+    }
+
+    diagram.setAttribute('id', page.getId());
+    diagram.appendChild(model.ownerDocument == doc ? model : doc.importNode(model, true));
+
+    return new DiagramPage(diagram);
+  }
+
+  // The SVG of the page of the copy, at the size of its page, drawn in a temporary graph with the
+  // hooks of the slide plugins.
+  function pageSvg(graphOfPage) {
+    if (typeof applySlideGraphHooks == 'function') {
+      applySlideGraphHooks(graphOfPage);
+    }
+
+    graphOfPage.refresh();
+
+    var background = graphOfPage.background;
+
+    if (background == null || background == mxConstants.NONE) {
+      background = '#ffffff';
+    }
+
+    var svg = graphOfPage.getSvg(background, 1, 0, true, null, true, null, null, null, false, false,
+      'light', 'page');
+    var listStyles = (window.drawSlidesCodeSettings || {}).listStyles;
+
+    if (listStyles != null && typeof listMarkerCss == 'function') {
+      var defs = svg.getElementsByTagName('defs')[0];
+      var style = svg.ownerDocument.createElementNS(mxConstants.NS_SVG, 'style');
+
+      style.appendChild(svg.ownerDocument.createTextNode(listMarkerCss(listStyles)));
+
+      if (defs != null) {
+        defs.appendChild(style);
+      } else {
+        svg.insertBefore(style, svg.firstChild);
+      }
+    }
+
+    return svg;
+  }
+
+  function rasterize(svg, done) {
+    var width = parseFloat(svg.getAttribute('width')) || 1;
+    var height = parseFloat(svg.getAttribute('height')) || 1;
+    var image = new Image();
+
+    image.onload = function () {
+      try {
+        var canvas = document.createElement('canvas');
+
+        canvas.width = PREVIEW_WIDTH;
+        canvas.height = Math.max(1, Math.round(height * PREVIEW_WIDTH / width));
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+        done(canvas.toDataURL('image/png'));
+      } catch (error) {
+        done(null);
+      }
+    };
+    image.onerror = function () {
+      done(null);
+    };
+    image.src = Editor.createSvgDataUri(mxUtils.getXml(svg));
+  }
+
+  // Draws the preview of the entry when its page changed since its preview, and calls done.
+  function drawPreview(entry, done) {
+    var copy = detachedPage(entry.page);
+    var digest = hash(mxUtils.getXml(copy.node)) + ':' + settingsVersion;
+    var known = previews[entry.id];
+
+    delete unchecked[entry.id];
+
+    if (known != null && known.digest == digest) {
+      done();
+
+      return;
+    }
+
+    var graphOfPage = ui.createPageGraph(copy, entry.index);
+    var svg = null;
+
+    try {
+      if (graphOfPage.mathEnabled && !mathTried && typeof DrawioMathJax == 'undefined' &&
+        typeof Editor.loadMath == 'function') {
+        // MathJax loads once, and the preview is drawn after it.
+        mathTried = true;
+        unchecked[entry.id] = true;
+        Editor.loadMath(done);
+
+        return;
+      }
+
+      svg = pageSvg(graphOfPage);
+    } finally {
+      if (graphOfPage.container.parentNode != null) {
+        graphOfPage.container.parentNode.removeChild(graphOfPage.container);
+      }
+    }
+
+    ui.editor.convertImages(svg, function (converted) {
+      rasterize(converted, function (url) {
+        previews[entry.id] = {digest: digest, url: url};
+        showPreview(entry);
+        done();
+      });
+    }, imageCache);
+  }
+
+  // The next row in view whose preview is missing or may be stale.
+  function nextEntry() {
+    for (var index = 0; index < entries.length; index++) {
+      var entry = entries[index];
+
+      if (inView[entry.id] && rowsById[entry.id] != null && rowsById[entry.id].preview != null &&
+        (previews[entry.id] == null || unchecked[entry.id])) {
+        return entry;
+      }
+    }
+
+    return null;
+  }
+
+  function drawNextPreview() {
+    if (isDrawing || !isShown()) {
+      return;
+    }
+
+    var wait = lastChange + PAUSE - Date.now();
+
+    if (wait > 0 || graph.isMouseDown) {
+      schedulePreviews(Math.max(wait, 200));
+
+      return;
+    }
+
+    var entry = nextEntry();
+
+    if (entry == null) {
+      return;
+    }
+
+    isDrawing = true;
+
+    var finish = function () {
+      isDrawing = false;
+      schedulePreviews(0);
+    };
+
+    try {
+      drawPreview(entry, finish);
+    } catch (error) {
+      previews[entry.id] = {digest: null, url: null};
+      delete unchecked[entry.id];
+      console.error('slide-navigator.plugin.js: the preview of a page failed', error);
+      finish();
+    }
+  }
+
+  function schedulePreviews(delay) {
+    if (isScheduled) {
+      return;
+    }
+
+    isScheduled = true;
+    window.setTimeout(function () {
+      var run = function () {
+        isScheduled = false;
+        drawNextPreview();
+      };
+
+      if (typeof window.requestIdleCallback == 'function') {
+        window.requestIdleCallback(run, {timeout: 2000});
+      } else {
+        run();
+      }
+    }, delay);
+  }
+
+  function checkEveryPreview() {
+    Object.keys(previews).forEach(function (id) {
+      unchecked[id] = true;
+    });
+  }
+
+  // The list sits in the pane of the shapes or in a window of its own.
+
+  function updateTabs() {
+    if (tabs == null) {
+      return;
+    }
+
+    ui.sidebarContainer.classList.toggle('slide-nav-shows-slides', showsSlides);
+    tabs.slides.classList.toggle('geActiveFormatTitle', showsSlides);
+    tabs.shapes.classList.toggle('geActiveFormatTitle', !showsSlides);
+    tabs.slides.setAttribute('aria-selected', String(showsSlides));
+    tabs.shapes.setAttribute('aria-selected', String(!showsSlides));
+
+    if (showsSlides) {
+      markCurrent(true);
+      schedulePreviews(0);
+    }
+  }
+
+  function createTab(label, isSlides) {
+    var tab = document.createElement('div');
+    var text = document.createElement('div');
+
+    tab.className = 'geFormatTitle';
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('data-slide-nav-tab', isSlides ? 'slides' : 'shapes');
+    tab.style.height = '100%';
+    mxUtils.write(text, label);
+    tab.appendChild(text);
+    tab.addEventListener('click', function () {
+      showsSlides = isSlides;
+      updateTabs();
+    });
+
+    return tab;
+  }
+
+  var tabs = null;
+
+  if (isWindowed) {
+    var container = ui.diagramContainer.parentNode || document.body;
+    var height = Math.max(200, Math.min(650, container.clientHeight - 70));
+    var shapesDiv = (ui.sidebarWindow != null) ? ui.sidebarWindow.window.div : null;
+    var left = (shapesDiv != null) ? parseInt(shapesDiv.style.left, 10) || 10 : 10;
+    var top = (shapesDiv != null) ? parseInt(shapesDiv.style.top, 10) || 56 : 56;
+
+    slidesWindow = new WrapperWindow(ui, 'Slides', left, top, WINDOW_WIDTH, height, function (content) {
+      content.style.position = 'relative';
+      content.style.width = '100%';
+      content.style.height = '100%';
+      content.appendChild(panel);
+    });
+    slidesWindow.window.addListener(mxEvent.SHOW, function () {
+      slidesWindow.window.fit();
+      markCurrent(true);
+      schedulePreviews(0);
+    });
+    slidesWindow.window.minimumSize = new mxRectangle(0, 0, 120, 120);
+
+    // The window of the shapes moves to the right of the list, where it does not hide it.
+    if (shapesDiv != null) {
+      ui.sidebarWindow.window.setLocation(left + WINDOW_WIDTH + 10, top);
+    }
+  } else {
+    var strip = document.createElement('div');
+
+    tabs = {slides: createTab('Slides', true), shapes: createTab('Shapes', false)};
+    strip.className = 'geFormatTitleContainer slide-nav-tabs';
+    strip.setAttribute('role', 'tablist');
+    strip.setAttribute('title', '');
+    strip.style.cssText = 'position:absolute;left:0;right:0;top:0;height:' + TAB_HEIGHT +
+      'px;margin:0;padding:0;z-index:2;';
+    strip.appendChild(tabs.slides);
+    strip.appendChild(tabs.shapes);
+    ui.sidebarContainer.classList.add('slide-nav-host');
+    ui.sidebarContainer.appendChild(strip);
+    ui.sidebarContainer.appendChild(panel);
+    updateTabs();
+  }
+
+  function isListShown() {
+    if (slidesWindow != null) {
+      return slidesWindow.window.isVisible();
+    }
+
+    return showsSlides && ui.hsplitPosition > 0;
+  }
+
+  var toggleSlides = new Action('slides', function () {
+    if (slidesWindow != null) {
+      slidesWindow.window.setVisible(!slidesWindow.window.isVisible());
+    } else if (isListShown()) {
+      showsSlides = false;
+      updateTabs();
+    } else {
+      if (ui.hsplitPosition == 0 && typeof ui.toggleShapesPanel == 'function') {
+        ui.toggleShapesPanel(true);
+      }
+
+      showsSlides = true;
+      updateTabs();
+    }
+  });
+
+  toggleSlides.getTitle = function () {
+    return 'Slides';
+  };
+  toggleSlides.setToggleAction(true);
+  toggleSlides.setSelectedCallback(isListShown);
+  ui.actions.put('toggleSlides', toggleSlides);
+
+  // Every menu that offers the item Shapes offers Slides after it.
+  var addMenuItem = ui.menus.addMenuItem;
+
+  ui.menus.addMenuItem = function (menu, key, parent) {
+    var item = addMenuItem.apply(this, arguments);
+
+    if (key == 'toggleShapes') {
+      addMenuItem.call(this, menu, 'toggleSlides', parent);
+    }
+
+    return item;
+  };
+
+  // The list follows the pages, the numbering and the settings of the deck.
+
+  addStyles();
+
+  graph.getModel().addListener(mxEvent.CHANGE, function () {
+    lastChange = Date.now();
+
+    var current = signature();
+
+    if (current != pageSignature) {
+      pageSignature = current;
+      renderRows();
+    }
+  });
+
+  ui.editor.addListener('pageSelected', function () {
+    if (shownPage != null) {
+      unchecked[shownPage.getId()] = true;
+    }
+
+    shownPage = ui.currentPage;
+    markCurrent(true);
+    schedulePreviews(0);
+  });
+
+  function reload() {
+    pageSignature = signature();
+    shownPage = ui.currentPage;
+    checkEveryPreview();
+    renderRows();
+    markCurrent(true);
+  }
+
+  ui.addListener('embedLoaded', reload);
+  ui.editor.addListener('pagesPatched', reload);
+
+  if (typeof onDeckNumbering == 'function') {
+    onDeckNumbering(function () {
+      renderRows();
+      markCurrent(true);
+    });
+  }
+
+  if (typeof onSlideSettingsChange == 'function') {
+    onSlideSettingsChange(function () {
+      settingsVersion++;
+      checkEveryPreview();
+      schedulePreviews(0);
+    });
+  }
+
+  reload();
+});

@@ -319,3 +319,21 @@ test("a deck of one multi-page file is section 1, and the editor loads the rules
 				SLIDE_PLUGINS.indexOf("slide-numbers.plugin.js")
 	);
 });
+
+test("the editor loads the list of graph hooks before the plugins that add hooks, and the Slides list after the hooks, the numbering and the rules of the list markers", () => {
+	const at = (plugin) => {
+		assert.ok(SLIDE_PLUGINS.includes(plugin), plugin);
+		return SLIDE_PLUGINS.indexOf(plugin);
+	};
+	for (const plugin of [
+		"deck-color-links.plugin.js",
+		"single-page.plugin.js",
+		"deck-pictures.plugin.js",
+		"slide-navigator.plugin.js",
+	]) {
+		assert.ok(at("graph-hooks.js") < at(plugin), plugin);
+	}
+	for (const helper of ["slide-name-rules.js", "deck-numbering.js", "list-marker-rules.js", "slide-settings.js"]) {
+		assert.ok(at(helper) < at("slide-navigator.plugin.js"), helper);
+	}
+});

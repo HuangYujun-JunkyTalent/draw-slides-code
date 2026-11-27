@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const { after, test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
 const { page, drawing } = require("./deckHelpers");
-const { serveEditor } = require("./editorServer");
+const { serveEditor, openerBridge, editorAddress } = require("./editorServer");
 
 const browser = loadTsModule("deck/deckBrowser.ts");
 
@@ -70,35 +70,8 @@ const DECK = outline(1, "sections/2-results.drawio.xml", [
  */
 async function openEditor(launched, baseUrl) {
 	const editorPage = await launched.newPage({ viewport: { width: 1400, height: 900 } });
-	await editorPage.addInitScript(() => {
-		// A bridge stands in for the extension as the opener of the editor, as the webview of the
-		// extension gives one: the editor posts to it, and it sends messages whose source it is.
-		window.sent = [];
-		window.autosaves = 0;
-		const bridge = {
-			postMessage: (data) => {
-				if (typeof data !== "string") {
-					return;
-				}
-				if (data.includes('"event":"autosave"')) {
-					window.autosaves += 1;
-				} else if (data.startsWith('{"event":"drawSlidesCode')) {
-					window.sent.push(JSON.parse(data));
-				}
-			},
-		};
-		Object.defineProperty(window, "opener", { value: bridge });
-		window.toEditor = (data) => {
-			const event = new Event("message");
-			event.source = bridge;
-			event.data = JSON.stringify(data);
-			window.dispatchEvent(event);
-		};
-	});
-	// Without offline=1, draw.io installs Draw.loadPlugin, and stealth=1 keeps it off the network.
-	await editorPage.goto(
-		`${baseUrl}/index.html?embed=1&proto=json&spin=0&stealth=1&pwa=0&lang=en&dev=0&ui=kennedy`
-	);
+	await editorPage.addInitScript(openerBridge);
+	await editorPage.goto(editorAddress(baseUrl));
 	await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
 	await editorPage.evaluate(() => {
 		// The clipboard of the headless browser is out of reach, so Copy as Image records the image

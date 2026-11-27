@@ -9,10 +9,10 @@
 // it, and keeps the latest numbering.  An outline of a lower version than the one kept changes
 // nothing.  A drawing that receives no outline, such as a template, has no numbering.
 //
-// The extension loads this file after slide-name-rules.js and before slide-numbers.plugin.js, and
-// the script defines two global functions.  deckNumbering() returns the latest numbering, or null
-// before the first outline.  onDeckNumbering(listener) calls the listener with each new numbering,
-// in the order of registration.
+// The extension loads this file after slide-name-rules.js and before slide-numbers.plugin.js and
+// slide-navigator.plugin.js, and the script defines two global functions.  deckNumbering() returns
+// the latest numbering, or null before the first outline.  onDeckNumbering(listener) calls the
+// listener with each new numbering, in the order of registration.
 //
 // The numbering holds the outline, total and everything, the totals without and with the backup
 // slides, unsaved and problem as the outline gives them, the sections, the section of the drawing

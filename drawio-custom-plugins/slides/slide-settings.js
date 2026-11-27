@@ -11,8 +11,8 @@
 // the order of registration.
 //
 // The extension loads this file before math-definitions.plugin.js, deck-colors.plugin.js,
-// deck-colors-section.plugin.js and list-styles.plugin.js, and the script defines the one global
-// function onSlideSettingsChange.
+// deck-colors-section.plugin.js, list-styles.plugin.js and slide-navigator.plugin.js, and the
+// script defines the one global function onSlideSettingsChange.
 var onSlideSettingsChange = (function () {
   var listeners = [];
 

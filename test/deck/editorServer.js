@@ -41,5 +41,43 @@ function serveEditor() {
 	);
 }
 
+/**
+ * A script for the init of a page of the editor that stands in for the extension as the opener of
+ * the editor, as the webview of the extension gives one, so that draw.io installs its embed handler
+ * and a load fires `embedLoaded`. The editor posts to the bridge, which counts the autosaves in
+ * `window.autosaves` and keeps the events of the slide plugins in `window.sent`, and
+ * `window.toEditor` sends the editor a message whose source is the bridge.
+ */
+function openerBridge() {
+	window.sent = [];
+	window.autosaves = 0;
+	const bridge = {
+		postMessage: (data) => {
+			if (typeof data !== "string") {
+				return;
+			}
+			if (data.includes('"event":"autosave"')) {
+				window.autosaves += 1;
+			} else if (data.startsWith('{"event":"drawSlidesCode')) {
+				window.sent.push(JSON.parse(data));
+			}
+		},
+	};
+	Object.defineProperty(window, "opener", { value: bridge });
+	window.toEditor = (data) => {
+		const event = new Event("message");
+		event.source = bridge;
+		event.data = JSON.stringify(data);
+		window.dispatchEvent(event);
+	};
+}
 
-module.exports = { serveEditor };
+/**
+ * The address of the editor in the embed mode of the extension, in the theme. Without offline=1,
+ * draw.io installs Draw.loadPlugin, and stealth=1 keeps it off the network.
+ */
+function editorAddress(baseUrl, theme = "kennedy") {
+	return `${baseUrl}/index.html?embed=1&proto=json&spin=0&stealth=1&pwa=0&lang=en&dev=0&ui=${theme}`;
+}
+
+module.exports = { serveEditor, openerBridge, editorAddress };

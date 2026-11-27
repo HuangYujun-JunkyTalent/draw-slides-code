@@ -15,9 +15,9 @@
 // plugins of the editor number the slides of the deck with the same rules, so that the editor and
 // the built formats give a slide one number and one title.
 //
-// The extension loads this file before deck-numbering.js and insert-slide.plugin.js, and the script
-// defines the one global function slideNameRules, which returns the rules on plain strings and
-// arrays.
+// The extension loads this file before deck-numbering.js, slide-navigator.plugin.js and
+// insert-slide.plugin.js, and the script defines the one global function slideNameRules, which
+// returns the rules on plain strings and arrays.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.

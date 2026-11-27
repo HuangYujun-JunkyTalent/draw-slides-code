@@ -44,16 +44,20 @@ import {
 /**
  * The plugins of the slides in `drawio-custom-plugins/slides/`, in the order of loading:
  * `deck-files.js` before `deck-pictures.plugin.js`, `language-check.plugin.js` and
- * `media.plugin.js`, `slide-settings.js` before `math-definitions.plugin.js`,
- * `deck-colors.plugin.js`, `deck-color-links.plugin.js`, `deck-colors-section.plugin.js`,
- * `deck-styles-section.plugin.js` and `list-styles.plugin.js`, `slide-name-rules.js` before
- * `deck-numbering.js`, `slide-numbers.plugin.js` and `insert-slide.plugin.js`, `deck-numbering.js`
- * before `slide-numbers.plugin.js`, `deck-style-rules.js` before `deck-styles-section.plugin.js`,
- * `list-marker-rules.js` before `list-styles.plugin.js`, and `media-bar.js` before
+ * `media.plugin.js`, `graph-hooks.js` before `deck-color-links.plugin.js`,
+ * `single-page.plugin.js`, `deck-pictures.plugin.js` and `slide-navigator.plugin.js`,
+ * `slide-settings.js` before `math-definitions.plugin.js`, `deck-colors.plugin.js`,
+ * `deck-color-links.plugin.js`, `deck-colors-section.plugin.js`, `deck-styles-section.plugin.js`
+ * and `list-styles.plugin.js`, `slide-name-rules.js` before `deck-numbering.js`,
+ * `slide-numbers.plugin.js`, `slide-navigator.plugin.js` and `insert-slide.plugin.js`,
+ * `deck-numbering.js` before `slide-numbers.plugin.js` and `slide-navigator.plugin.js`,
+ * `deck-style-rules.js` before `deck-styles-section.plugin.js`, `list-marker-rules.js` before
+ * `list-styles.plugin.js` and `slide-navigator.plugin.js`, and `media-bar.js` before
  * `media.plugin.js`, which use them.
  */
 export const SLIDE_PLUGINS = [
 	"deck-files.js",
+	"graph-hooks.js",
 	"slide-settings.js",
 	"slide-name-rules.js",
 	"math-definitions.plugin.js",
@@ -73,6 +77,7 @@ export const SLIDE_PLUGINS = [
 	"deck-pictures.plugin.js",
 	"deck-numbering.js",
 	"slide-numbers.plugin.js",
+	"slide-navigator.plugin.js",
 	"insert-slide.plugin.js",
 	"media-bar.js",
 	"media.plugin.js",
