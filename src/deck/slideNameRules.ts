@@ -22,6 +22,13 @@ export interface SlideNameRules {
 		numbers: number[];
 		total: number;
 	};
+	repeatedNames(
+		slideNames: readonly string[]
+	): { name: string; numbers: number[] }[];
+	stepProblems(
+		slideNames: readonly string[],
+		steps: readonly number[]
+	): { number: number; name: string; steps: number[] }[];
 	mainTotal(
 		numbers: readonly number[],
 		backupFlags: readonly boolean[]

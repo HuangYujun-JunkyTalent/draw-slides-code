@@ -1,5 +1,6 @@
 // The rules of the page names of slide-name-rules.js, as the build reads them through deckFiles.ts
-// and as the editor runs the script, which give one table of page names the same numbers.
+// and as the editor runs the script, which give one table of page names the same numbers and the
+// same warnings.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -193,4 +194,51 @@ test("numberDeck gives each page of a deck the number and the labels of the buil
 	assert.deepEqual(numbered.sections.map((section) => section.backup), [false, false, true]);
 	assert.deepEqual(numbered.sections[2].pages[0].labels, { slide: "5", slides: "4-6" });
 	assert.deepEqual(editorRules.numberDeck([]), { total: 0, everything: 0, sections: [] });
+});
+
+/**
+ * The page names of one section file, in order, with the names that start two slides and the
+ * slides whose steps do not run 1, 2, 3, as the build warns about them.
+ */
+const NAME_CHECKS = [
+	[["plot-1", "plot-2-hide", "plot-3"], [], [{ number: 1, name: "plot", steps: [1, 3] }]],
+	[["results-2024", "summary"], [], [{ number: 1, name: "results", steps: [2024] }]],
+	[
+		["plot-1", "aside-1", "plot-2"],
+		[{ name: "plot", numbers: [1, 3] }],
+		[{ number: 3, name: "plot", steps: [2] }],
+	],
+	[["plot-1", "plot-2", "plot-1"], [], [{ number: 1, name: "plot", steps: [1, 2, 1] }]],
+	[["plot-1", "plot-3", "plot-2"], [], [{ number: 1, name: "plot", steps: [1, 3, 2] }]],
+	[["plot", "plot-2"], [], []],
+	[["x-1", "y-1", "x-2", "z-2", "z-1"], [{ name: "x", numbers: [1, 3] }], [
+		{ number: 3, name: "x", steps: [2] },
+		{ number: 4, name: "z", steps: [2, 1] },
+	]],
+];
+
+test("the build and the editor find the same names that start two slides and the same steps out of order, on the shown pages alone", () => {
+	for (const [names, repeated, problems] of NAME_CHECKS) {
+		const pages = files.shownPages(names.map((name) => deckPage("results", name)));
+		assert.deepEqual(
+			[...files.repeatedNames(pages)],
+			repeated.map(({ name, numbers }) => [name, numbers]),
+			names.join(", ")
+		);
+		assert.deepEqual(files.stepProblems(pages), problems, names.join(", "));
+
+		const shown = names.filter((name) => !editorRules.isHidden(name)).map(editorRules.splitStep);
+		const slideNames = shown.map((split) => split.name);
+		assert.deepEqual(editorRules.repeatedNames(slideNames), repeated, names.join(", "));
+		assert.deepEqual(
+			editorRules.stepProblems(slideNames, shown.map((split) => split.step)),
+			problems,
+			names.join(", ")
+		);
+	}
+	assert.deepEqual(editorRules.repeatedNames([]), []);
+	assert.deepEqual(editorRules.stepProblems([], []), []);
+	assert.deepEqual(editorRules.repeatedNames(["__proto__", "a", "__proto__"]), [
+		{ name: "__proto__", numbers: [1, 3] },
+	]);
 });

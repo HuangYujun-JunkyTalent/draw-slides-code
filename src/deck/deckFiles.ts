@@ -551,45 +551,29 @@ export function titleOf(name: string): string {
 	return nameRules.titleOf(name);
 }
 
-/** The names that start a slide more than once, each with the slide numbers it starts. */
+/**
+ * The names that start a slide more than once, each with the slide numbers it starts, given the
+ * shown pages of the deck.
+ */
 export function repeatedNames(
 	pages: readonly DeckPage[]
 ): Map<string, number[]> {
-	const { numbers } = numberSlides(pages);
-	const seen = new Map<string, number[]>();
-	slideStarts(pages).forEach((start, index) => {
-		if (start) {
-			const name = pages[index].name;
-			seen.set(name, [...(seen.get(name) ?? []), numbers[index]]);
-		}
-	});
-	return new Map([...seen].filter(([_name, found]) => found.length > 1));
+	return new Map(
+		nameRules
+			.repeatedNames(pages.map((page) => page.name))
+			.map(({ name, numbers }) => [name, numbers])
+	);
 }
 
-/** The slides whose steps do not run 1, 2, 3 in page order, each with the steps it has. */
+/**
+ * The slides whose steps do not run 1, 2, 3 in page order, each with the steps it has, given the
+ * shown pages of the deck.
+ */
 export function stepProblems(pages: readonly DeckPage[]): StepProblem[] {
-	const { numbers } = numberSlides(pages);
-	const steps = new Map<number, { name: string; steps: number[] }>();
-	pages.forEach((page, index) => {
-		const found = steps.get(numbers[index]) ?? {
-			name: page.name,
-			steps: [],
-		};
-		steps.set(numbers[index], {
-			name: found.name,
-			steps: [...found.steps, page.step],
-		});
-	});
-	return [...steps]
-		.sort(([first], [second]) => first - second)
-		.filter(([_number, found]) =>
-			found.steps.some((step, index) => step !== index + 1)
-		)
-		.map(([number, found]) => ({
-			number,
-			name: found.name,
-			steps: found.steps,
-		}));
+	return nameRules.stepProblems(
+		pages.map((page) => page.name),
+		pages.map((page) => page.step)
+	);
 }
 
 /** The name of the file of a section. */

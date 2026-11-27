@@ -11,9 +11,11 @@
 // backup slide.
 //
 // The build of the extension, src/deck/deckFiles.ts and src/deck/deckAssembly.ts, bundles this file
-// through require and numbers the slides of the HTML file and of the PDF with these rules.  The
-// plugins of the editor number the slides of the deck with the same rules, so that the editor and
-// the built formats give a slide one number and one title.
+// through require, numbers the slides of the HTML file and of the PDF with these rules, and warns
+// about a slide name that starts two slides and about steps out of order with them.  The plugins
+// of the editor number the slides of the deck with the same rules, so that the editor and the
+// built formats give a slide one number and one title, and check a move of a slide for the same
+// warnings.
 //
 // The extension loads this file before the plugins that use it, as SLIDE_PLUGIN_USERS of
 // src/DrawioClient/deckSession.ts lists them, and the script defines the one global function
@@ -73,6 +75,59 @@ function slideNameRules() {
     });
 
     return {numbers: numbers, total: number};
+  }
+
+  // The slide names that start more than one slide, each with the slide numbers that it starts, in
+  // the order of their first slides, given the slide names of the shown pages of the whole deck in
+  // order: x, y, x gives x with the slides 1 and 3.  The build warns about each of them.
+  function repeatedNames(slideNames) {
+    var numbers = numberSlides(slideNames).numbers;
+    var found = [];
+    var byName = Object.create(null);
+
+    slideStarts(slideNames).forEach(function (start, index) {
+      var name = slideNames[index];
+
+      if (start) {
+        if (!(name in byName)) {
+          byName[name] = {name: name, numbers: []};
+          found.push(byName[name]);
+        }
+
+        byName[name].numbers.push(numbers[index]);
+      }
+    });
+
+    return found.filter(function (entry) {
+      return entry.numbers.length > 1;
+    });
+  }
+
+  // The slides whose steps do not run 1, 2, 3 in page order, each with its number, its slide name
+  // and its steps, in the order of the slides, given the slide names and the steps of the shown
+  // pages of the whole deck in order.  A hidden page counts no step, so the pages plot-1,
+  // plot-2-hide and plot-3 give the slide plot the steps 1 and 3.  The build warns about each of
+  // them.
+  function stepProblems(slideNames, steps) {
+    var numbers = numberSlides(slideNames).numbers;
+    var slides = [];
+
+    slideNames.forEach(function (name, index) {
+      var slide = slides[slides.length - 1];
+
+      if (slide == null || slide.number != numbers[index]) {
+        slide = {number: numbers[index], name: name, steps: []};
+        slides.push(slide);
+      }
+
+      slide.steps.push(steps[index]);
+    });
+
+    return slides.filter(function (slide) {
+      return slide.steps.some(function (step, index) {
+        return step != index + 1;
+      });
+    });
   }
 
   // The number of slides outside the backup sections, given the slide number of each shown page and
@@ -184,6 +239,8 @@ function slideNameRules() {
     isBackupSection: isBackupSection,
     slideStarts: slideStarts,
     numberSlides: numberSlides,
+    repeatedNames: repeatedNames,
+    stepProblems: stepProblems,
     mainTotal: mainTotal,
     numberLabels: numberLabels,
     holdsNumberTokens: holdsNumberTokens,
