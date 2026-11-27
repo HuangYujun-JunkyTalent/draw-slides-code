@@ -114,7 +114,8 @@ Six scripts of `package.json` work on the presentation, and each has a command o
 
 A command of VS Code runs on the presentation of the folder clicked in the Explorer, or else of the file in the active tab, or else of the one workspace folder.
 The commands that work on a presentation run only in a trusted workspace.
-The build, the check and the installation of Chromium show their progress in a notification with the button Cancel, a watch shows an item in the status bar, and every command writes its lines and warnings into the output channel Drawio Integration Log.
+The build, the check, the normalization of the section files and the installation of Chromium show their progress in a notification with the button Cancel.
+A watch shows an item in the status bar, and every command writes its lines and warnings into the output channel Drawio Integration Log.
 *Stop Watching the Presentation*, or a click on the item of the watch in the status bar, stops a watch.
 
 The `package.json` of a presentation holds these scripts and no dependencies.
@@ -170,7 +171,8 @@ my-talk/
     ├── assembled.drawio.xml          every page in one file
     ├── outline.json                  the bookmarks of the PDF
     ├── export-cache/                 the SVG of each page, kept for the next build
-    └── page-snapshots/               a picture of each embedded page
+    ├── page-snapshots/               a picture of each embedded page
+    └── slide-file-forms.json         the form of each section file, kept for the next build
 ```
 
 Edit the section files, the pictures, the files of `templates/`, `.vscode/settings.json` and the key `config` of `package.json`.
@@ -726,10 +728,41 @@ Every slide is uncompressed XML: a `<diagram name="...">` per page, and inside i
   A key of the cell with another value stays the cell's own when the style is updated from the section Deck styles.
   To give every cell of a style a new key, change the style in the setting and the key in each cell linked to it.
 - After a change, run `npm run build` in the presentation folder and read its warnings.
+- After the changes, `node drawslidescode.cjs normalize` writes the changed files in the form of the editor, as the next section says, so that a look at a page in the editor changes nothing.
 
 An agent changes only the files in `sections/`, `assets/` and `templates/`, and `.vscode/settings.json` for a setting of the slides.
 The page `every-construct-1` of the template shows each kind of object with the style keys that make it.
 The skills in `skills/` of the extension give an agent the steps to start a deck, to build its HTML file and to build its PDF.
+
+## The command Normalize Section Files writes the section files in the form of the editor
+
+The editor writes a page again whenever it shows the page.
+A page whose text on disk differs from the text that the editor writes therefore changes at its first selection, and the next save writes every other page of the file in that form as well.
+git then shows a change of the section file that nobody made.
+Such pages come from edits as text, from scripts and from older versions of the extension, and the forms seen in presentations are these:
+
+- the attributes `dx` and `dy` of an `<mxGraphModel>`, the scroll position of the view, which the editor leaves out;
+- the attributes of an `<mxGraphModel>` in another order than the one that the template holds;
+- a `'` inside the `value` of a cell, which draw.io writes as `&#39;`;
+- a value that draw.io leaves out because it is the default, such as `x="0"` of an `<mxPoint>`;
+- an indent of other than four spaces, and the attributes of an `<mxGeometry>` in another order.
+
+The editor keeps the end of a file as it is, with or without a final line break.
+
+*Normalize Section Files*, in the command palette under the category DrawSlidesCode, reads each section file of the presentation in the draw.io editor of the extension, in the headless browser of the build.
+It shows every page of the file in turn, as a click on each page tab does, and takes the text that the editor writes.
+A dialog then names the files whose text differs, and Write writes each of them in that form.
+The command changes no cell, no geometry and no text.
+It compares the cells of each page before and after, as draw.io reads them.
+A file whose form would change a cell, or that draw.io does not open, stays as it is with a warning.
+A section file with unsaved changes in an editor also stays as it is.
+`node drawslidescode.cjs normalize` does the same without a dialog, and prints each file that it writes with the pages that change.
+With `--check`, `normalize` only reads, and ends with exit status 1 when a section file differs from the form of the editor.
+A presentation of a single file `slides.drawio.xml` is normalized in the same way.
+
+Every build warns of each section file that is not in the form of the editor, and names the pages that the editor would rewrite.
+The build keeps the result for the text of each file in `build/slide-file-forms.json`, so a build checks only the files that changed since the last one.
+Commit the normalized files alone, so that the commit holds no other change.
 
 ## The build warns about a slide it cannot show as intended
 
@@ -766,6 +799,10 @@ The skills in `skills/` of the extension give an agent the steps to start a deck
 | `the page p of the cell x gave no picture, so the builds draw the cell with the picture of an earlier build`, or `as it is` | the page did not load within `SNAPSHOT_LOAD_WAIT`, or a page of another server had no network connection | open the page in a browser, fix what stops it, and build again |
 | `the cell x of the page p is a rectangle shape, so the builds draw it as a rectangular picture of its page` | an embedded page in a shape other than `image` | give the shape the style `shape=image` |
 | `two pages have the id p` | two pages share an id, usually after copying a page as text | give one of them a new `id` |
+| `sections/2-a.drawio.xml is not in the form that the editor writes, so the editor rewrites the page p at the first page selection or save` | the text of the page differs from the text that the editor writes, such as after an edit as text | run *Normalize Section Files* or `node drawslidescode.cjs normalize`, and commit the result |
+| `sections/2-a.drawio.xml: the draw.io editor does not open the file: p: Duplicate page ID` | the editor refuses the file, here because two pages share an id | fix the file as the reason says, such as with a new `id` for one of the pages |
+| `sections/2-a.drawio.xml: the draw.io editor changes the cell c of the page p when it first shows the page` | the editor reads the cell `c` of the page `p` in another way than the file writes it, so the file has no form of the editor | look at the cell in the editor, and save the page there after a check of the cell |
+| `the check of the form of the slide files did not run` | the draw.io editor of the extension did not start in the browser, and the build goes on | read the reason, and run *Install Chromium for the Build* when no browser started |
 | `the key config of .../package.json holds "x", which is none of title, slides-dir, deck`, or `config.title of .../package.json holds [...], where a text was expected` | a key of `config` that the build does not know, or a value of the wrong kind, and the build stops | write the key as the section on the scripts above shows |
 | `config.palette of .../package.json has moved to the setting drawSlidesCode.colors of .vscode/settings.json, which the command Import Colors from TeX writes from a TeX file` | a presentation whose `package.json` names the TeX files of its colors, and the build stops | import the colors of the files into `drawSlidesCode.colors`, as the section on colors says, and remove the key |
 | `.../.vscode/settings.json holds the setting drawSlidesCode.colorDefinitions, whose colors the setting drawSlidesCode.colors has taken over` | a presentation whose settings name the TeX files of its colors, and the build stops | import the files, then remove `drawSlidesCode.colorDefinitions` |

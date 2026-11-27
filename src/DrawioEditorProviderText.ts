@@ -1,15 +1,19 @@
 import {
 	CancellationToken,
 	CustomTextEditorProvider,
-	Range,
+	EndOfLine,
 	TextDocument,
 	WebviewPanel,
 	window,
 	workspace,
-	WorkspaceEdit,
 } from "vscode";
-import formatter = require("xml-formatter");
 import { DrawioEditorService } from "./DrawioEditorService";
+import { DocumentTextWriter } from "./utils/DocumentTextWriter";
+import {
+	EXTENSION_HOST,
+	formatDrawioXml,
+	withExtensionHost,
+} from "./utils/formatDrawioXml";
 
 export class DrawioEditorProviderText implements CustomTextEditorProvider {
 	constructor(private readonly drawioEditorService: DrawioEditorService) {}
@@ -34,26 +38,13 @@ export class DrawioEditorProviderText implements CustomTextEditorProvider {
 				);
 			const drawioClient = editor.drawioClient;
 
-			interface NormalizedDocument {
-				equals(other: this): boolean;
-			}
-
-			function getNormalizedDocument(src: string): NormalizedDocument {
-				const result = {
-					src,
-					equals: (o: any) => o.src === src,
-				};
-				return result;
-			}
-
-			let lastDocument = getNormalizedDocument(document.getText());
-			let isThisEditorSaving = false;
+			const writer = new DocumentTextWriter(document);
 
 			workspace.onDidChangeTextDocument(async (evt) => {
 				if (evt.document !== document) {
 					return;
 				}
-				if (isThisEditorSaving) {
+				if (writer.isWriting) {
 					// We don't want to process our own changes.
 					return;
 				}
@@ -63,17 +54,17 @@ export class DrawioEditorProviderText implements CustomTextEditorProvider {
 				}
 
 				const newText = evt.document.getText();
-				const newDocument = getNormalizedDocument(newText);
-				if (newDocument.equals(lastDocument)) {
+				if (newText === writer.lastText) {
 					return;
 				}
-				lastDocument = newDocument;
+				writer.lastText = newText;
 
 				await drawioClient.mergeXmlLike(newText);
 			});
 
 			// Tracks the most recent onChange edit so a save can wait for it to be
-			// applied to the document before persisting (see onSave below).
+			// applied to the document before persisting (see onSave below). The
+			// writer applies the edits in order, so the last one comes after the others.
 			let pendingChange: Promise<void> = Promise.resolve();
 
 			drawioClient.onChange.sub(({ newXml }) => {
@@ -81,8 +72,16 @@ export class DrawioEditorProviderText implements CustomTextEditorProvider {
 				return pendingChange;
 			});
 
+			// We format the xml so that it can be easily edited in a second text editor.
+			function format(xml: string): string {
+				return formatDrawioXml(
+					xml,
+					document.eol === EndOfLine.CRLF ? "\r\n" : "\n",
+					document.getText()
+				);
+			}
+
 			async function applyChange(newXml: string): Promise<void> {
-				// We format the xml so that it can be easily edited in a second text editor.
 				async function getOutput(): Promise<string> {
 					if (document.uri.path.endsWith(".svg")) {
 						const svg =
@@ -92,62 +91,19 @@ export class DrawioEditorProviderText implements CustomTextEditorProvider {
 						// This adds a host to track which files are created by this extension and which by draw.io desktop.
 						newXml = newXml.replace(
 							/^<svg /,
-							() => `<svg host="65bd71144e" `
+							() => `<svg host="${EXTENSION_HOST}" `
 						);
 
-						return formatter(newXml);
+						return format(newXml);
 					} else {
-						if (newXml.startsWith('<mxfile host="')) {
-							newXml = newXml.replace(
-								/^<mxfile host="(.*?)"/,
-								() => `<mxfile host="65bd71144e"`
-							);
-						} else {
-							// in case there is no host attribute
-							newXml = newXml
-								.replace(
-									/^<mxfile /,
-									() => `<mxfile host="65bd71144e"`
-								)
-								.replace(
-									/^<mxfile>/,
-									() => `<mxfile host="65bd71144e">`
-								);
-						}
-
-						return formatter(
-							// This normalizes the host
-							newXml
-						);
+						// This normalizes the host
+						return format(withExtensionHost(newXml));
 					}
 				}
 
-				const output = await getOutput();
-				const newDocument = getNormalizedDocument(output);
-				if (newDocument.equals(lastDocument)) {
-					return;
-				}
-				lastDocument = newDocument;
-
-				const workspaceEdit = new WorkspaceEdit();
-
-				// TODO diff the new document with the old document and only edit the changes.
-				workspaceEdit.replace(
-					document.uri,
-					new Range(0, 0, document.lineCount, 0),
-					output
-				);
-
-				isThisEditorSaving = true;
-				try {
-					if (!(await workspace.applyEdit(workspaceEdit))) {
-						window.showErrorMessage(
-							"Could not apply Draw.io document changes to the underlying document. Try to save again!"
-						);
-					}
-				} finally {
-					isThisEditorSaving = false;
-				}
+				// The writer calls getOutput once the edits before it have been
+				// applied, so that the format reads the text that they left.
+				return writer.write(getOutput);
 			}
 
 			drawioClient.onSave.sub(async () => {

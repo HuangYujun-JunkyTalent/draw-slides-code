@@ -176,6 +176,25 @@ test("a page name is read with its references, and a page without a name is slid
 	);
 });
 
+test("an empty page that the editor writes as <diagram …/> is a page of its own, and the page after it keeps its name", () => {
+	const text = [
+		"<mxfile>",
+		'    <diagram id="m" name="results-section-hide"/>',
+		'    <diagram name="a/&gt;b-1" id="s"><mxGraphModel><root><mxCell id="0"/></root></mxGraphModel></diagram>',
+		'    <diagram id="q" name="spaced-1" />',
+		'    <diagram id="e" name="empty-1"></diagram>',
+		"</mxfile>",
+	].join("\n");
+	const pages = files.readPagesOfText(text, 2, "results", "x.drawio.xml");
+	assert.deepEqual(
+		pages.map((found) => found.pageName),
+		["results-section-hide", "a/>b-1", "spaced-1", "empty-1"]
+	);
+	assert.equal(pages[0].diagram, '<diagram id="m" name="results-section-hide"/>');
+	assert.match(pages[1].diagram, /^<diagram name="a\/&gt;b-1" id="s">.*<\/diagram>$/);
+	assert.equal(pages[2].diagram, '<diagram id="q" name="spaced-1" />');
+});
+
 test("the key config of package.json gives the facts of a deck, and an option given comes first", () => {
 	const folder = folderWith({
 		"package.json": JSON.stringify({

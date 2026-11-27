@@ -77,6 +77,8 @@ class TabInputText {
 	}
 }
 
+const EndOfLine = { LF: 1, CRLF: 2 };
+
 class Position {
 	constructor(line, character) {
 		Object.assign(this, { line, character });
@@ -106,7 +108,8 @@ class WorkspaceEdit {
 
 /**
  * A text document of the file, with the text on the disk unless given: `positionAt` gives a
- * position with its offset, and `save` writes the text to the disk.
+ * position with its offset, `eol` is `EndOfLine.CRLF` when the text holds `\r\n`, and `save`
+ * writes the text to the disk.
  */
 function textDocument(fsPath, text, isDirty = false) {
 	const document = {
@@ -114,6 +117,9 @@ function textDocument(fsPath, text, isDirty = false) {
 		isDirty,
 		text: text ?? fs.readFileSync(fsPath, "utf8"),
 		getText: () => document.text,
+		get eol() {
+			return document.text.includes("\r\n") ? EndOfLine.CRLF : EndOfLine.LF;
+		},
 		positionAt: (offset) => Object.assign(new Position(0, offset), { offset }),
 		save: () => {
 			fs.writeFileSync(fsPath, document.text);
@@ -137,9 +143,13 @@ function openTextDocument(uri) {
 	return Promise.resolve(document);
 }
 
-/** Applies the replacements to the documents, which become dirty, unless `state.answers.applyEdit` answers false. */
+/**
+ * Applies the replacements to the documents, which become dirty, unless `state.answers.applyEdit`
+ * answers false. A function in the answers receives the edit, and a promise that it returns holds
+ * the edit back until it resolves.
+ */
 async function applyEdit(edit) {
-	if (answer("applyEdit") === false) {
+	if ((await answer("applyEdit", edit)) === false) {
 		return false;
 	}
 	state.appliedEdits.push(edit.replacements);
@@ -248,6 +258,7 @@ const vscode = {
 	Position,
 	Range,
 	WorkspaceEdit,
+	EndOfLine,
 	Diagnostic,
 	DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
 	StatusBarAlignment: { Left: 1, Right: 2 },

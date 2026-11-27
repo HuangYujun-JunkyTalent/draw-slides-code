@@ -8,6 +8,7 @@ const { extensionRoot, folderWith, page, drawing } = require("./deckHelpers");
 const build = loadTsModule("deck/deckBuild.ts");
 const browser = loadTsModule("deck/deckBrowser.ts");
 const events = loadTsModule("deck/buildEvents.ts");
+const forms = loadTsModule("deck/slideFileForms.ts");
 
 /** Whether a headless browser starts on this machine, which the tests below need. */
 const browserStarts = browser.launchBrowser().then(
@@ -57,7 +58,14 @@ test("a deck builds into its SVGs, its HTML file and its PDF, and a second build
 		extensionRoot,
 		reporter,
 	});
-	assert.deepEqual(warnings, []);
+	// The section file is written by hand, so the build names the pages that the editor rewrites.
+	assert.deepEqual(warnings, [
+		`${path.normalize(
+			"sections/1-start.drawio.xml"
+		)} is not in the form that the editor writes, so the editor rewrites the pages title-1, list-1 and gone-hide at the first page selection or save. ${
+			forms.NORMALIZE_HINT
+		}.`,
+	]);
 	assert.equal(
 		result.htmlFile,
 		path.join(folder, "build", path.basename(folder) + ".html")

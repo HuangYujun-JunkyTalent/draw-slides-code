@@ -978,8 +978,19 @@ function getNonce(): string {
 	return text;
 }
 
+/**
+ * The length from which the log names a message by its event or its action and its length, so
+ * that a message that holds a whole drawing is not parsed a second time for the log alone.
+ */
+const LONG_MESSAGE = 64 * 1024;
+
 function prettify(msg: unknown): string {
 	try {
+		if (typeof msg === "string" && msg.length > LONG_MESSAGE) {
+			const kind = /"(event|action)"\s*:\s*"([^"]*)"/.exec(msg);
+			const name = kind ? `${kind[1]} "${kind[2]}"` : "a message";
+			return `${name} of ${msg.length} characters`;
+		}
 		if (typeof msg === "string") {
 			const obj = JSON.parse(msg as string);
 			return formatValue(obj, process.env.DEV === "1" ? 500 : 80);

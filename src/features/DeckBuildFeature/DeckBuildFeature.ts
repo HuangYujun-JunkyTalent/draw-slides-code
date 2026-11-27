@@ -37,6 +37,7 @@ import {
 	checkDeck,
 	DeckBuildOptions,
 	DeckBuildResult,
+	readDeckSlideFileForms,
 	reportDeckOutline,
 	watchDeck,
 } from "../../deck/deckBuild";
@@ -47,6 +48,12 @@ import {
 	settingsFile,
 } from "../../deck/colorSettings";
 import { COLORS } from "../../deck/deckSettings";
+import {
+	isNormal,
+	normalizationReport,
+	SlideFileForm,
+	writeNormalForms,
+} from "../../deck/slideFileForms";
 import { registerFailableCommand } from "../../utils/registerFailableCommand";
 import {
 	cellPlace,
@@ -65,6 +72,7 @@ const openPdfButton = "Open PDF";
 const showProblemsButton = "Show Problems";
 const importButton = "Import";
 const openFileButton = "Open File";
+const writeButton = "Write";
 
 /** A build mode of a command, with the title of the command. */
 interface BuildCommand {
@@ -104,7 +112,8 @@ interface DeckWatch {
 
 /**
  * The commands that build a presentation, watch it, check its language, show its outline,
- * convert its colors from and to TeX, and install the browser of the build. A command runs on
+ * convert its colors from and to TeX, write its slide files in the form of the editor, and install
+ * the browser of the build. A command runs on
  * the deck of the drawing of the active editor, or else of a workspace folder, the one that the
  * user picks when the workspace has several. The output goes to the output channel, the issues of
  * the check to the Problems view, and a build shows its progress in a notification whose button
@@ -127,11 +136,15 @@ export class DeckBuildFeature {
 		for (const build of buildCommands) {
 			this.register(build.command, (target) => this.build(build, target));
 		}
-		this.register("drawSlidesCode.watchDeck", (target) => this.watch(target));
+		this.register("drawSlidesCode.watchDeck", (target) =>
+			this.watch(target)
+		);
 		this.register("drawSlidesCode.stopWatchingDeck", (deck) =>
 			this.stopWatching(typeof deck === "string" ? deck : undefined)
 		);
-		this.register("drawSlidesCode.checkDeck", (target) => this.check(target));
+		this.register("drawSlidesCode.checkDeck", (target) =>
+			this.check(target)
+		);
 		this.register("drawSlidesCode.outlineDeck", (target) =>
 			this.showOutline(target)
 		);
@@ -143,6 +156,9 @@ export class DeckBuildFeature {
 		);
 		this.register("drawSlidesCode.installBrowser", () =>
 			this.installBrowser()
+		);
+		this.register("drawSlidesCode.normalizeSections", (target) =>
+			this.normalize(target)
 		);
 		this.dispose.track({
 			dispose: () => {
@@ -675,6 +691,103 @@ export class DeckBuildFeature {
 	}
 
 	/**
+	 * Writes the slide files of the deck that are not in the form of the editor in that form, as
+	 * `slideFileForms.ts` says, after a confirmation that names them. A file with unsaved changes
+	 * stays as it is, since the text on disk is not the one that the editor holds.
+	 */
+	private async normalize(target: unknown): Promise<void> {
+		const title = "Normalize Section Files";
+		const deck = await this.chooseDeck(target, title);
+		if (deck === undefined || !this.isFree(deck)) {
+			return;
+		}
+		const name = path.basename(deck);
+		this.log.appendLine(`${title}: ${deck}`);
+		let forms: SlideFileForm[];
+		try {
+			forms = await this.withProgress(
+				deck,
+				"a normalization",
+				`Reading the slide files of ${name} in the draw.io editor`,
+				(progress, signal) =>
+					readDeckSlideFileForms(
+						this.buildOptions(
+							deck,
+							this.logReporter(progress),
+							signal
+						)
+					)
+			);
+		} catch (error) {
+			return this.showStop(`${title} on ${name}`, error);
+		}
+		const unsaved = forms.filter((form) => isUnsaved(form.file));
+		const writable = forms.filter(
+			(form) =>
+				form.normal !== undefined &&
+				!isNormal(form) &&
+				!unsaved.includes(form)
+		);
+		const fileList = (listed: readonly SlideFileForm[]) =>
+			listed.map((form) => path.relative(deck, form.file)).join(", ");
+		let written: SlideFileForm[] = [];
+		if (writable.length > 0) {
+			const answer = await window.showWarningMessage(
+				`Write ${writable.length} slide file${
+					writable.length > 1 ? "s" : ""
+				} of ${name} in the form that the editor writes?`,
+				{
+					modal: true,
+					detail: `${fileList(
+						writable
+					)}. The editor would write this form at the first selection of a page or the first save. The cells, their geometry and their text stay as they are.`,
+				},
+				writeButton
+			);
+			if (answer !== writeButton) {
+				return;
+			}
+			written = writeNormalForms(writable);
+		}
+		const report = normalizationReport(
+			forms.filter((form) => !unsaved.includes(form)),
+			written,
+			deck
+		);
+		report.lines.forEach((line) => this.log.appendLine(line));
+		const warnings = [
+			...report.warnings,
+			...unsaved.map(
+				(form) =>
+					`${path.relative(
+						deck,
+						form.file
+					)} has unsaved changes, so it stays as it is. Save or revert it, then run the command again.`
+			),
+		];
+		warnings.forEach((warning) =>
+			this.log.appendLine(`warning: ${warning}`)
+		);
+		const summary =
+			written.length > 0
+				? `${written.length} slide file${
+						written.length > 1 ? "s" : ""
+				  } of ${name} written in the form of the editor`
+				: writable.length === 0 && warnings.length === 0
+				? `Every slide file of ${name} is in the form of the editor`
+				: `No slide file of ${name} written`;
+		if (warnings.length > 0) {
+			this.showErrorWithOutput(
+				`${summary}, with ${warnings.length} warning${
+					warnings.length > 1 ? "s" : ""
+				} in the output.`
+			);
+		} else {
+			window.showInformationMessage(`${summary}.`);
+		}
+	}
+
+	/**
 	 * Installs the Chromium of the version of `playwright-core` of the extension into the cache of
 	 * Playwright, where the build looks first, with the command line of Playwright, run by the
 	 * Node.js of VS Code. The output goes to the output channel.
@@ -738,6 +851,16 @@ function activeDrawing(): Uri | undefined {
 		return input.uri;
 	}
 	return window.activeTextEditor?.document.uri;
+}
+
+/** Whether an open document of the file has unsaved changes. */
+function isUnsaved(file: string): boolean {
+	return workspace.textDocuments.some(
+		(document) =>
+			document.isDirty &&
+			document.uri.scheme === "file" &&
+			path.resolve(document.uri.fsPath) === path.resolve(file)
+	);
 }
 
 function isFolder(folder: string): boolean {

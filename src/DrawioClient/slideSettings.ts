@@ -12,6 +12,7 @@ import * as path from "path";
 import { DiagramConfig } from "../Config";
 import { ColorScheme } from "./DrawioTypes";
 import { BufferImpl } from "../utils/buffer";
+import { changedPart } from "../utils/changedPart";
 import {
 	COLOR_NAME,
 	COLOR_VALUE,
@@ -23,6 +24,7 @@ import {
 	withColorEditInSettings,
 } from "./deckColorEdits";
 import { colorDefinition, mathCommandLines } from "../deck/texDefinitions";
+import { DIAGRAM } from "../deck/deckFiles";
 import { DeckStyleRules, namedStyles, readDeckStyles } from "../deck/deckStyles";
 import {
 	RefusedStyleEdit,
@@ -48,7 +50,6 @@ export interface LiveSlideSettingsReading {
 /** A template file of a deck, with its pages, the layouts of the slides. */
 export type SlideTemplate = SlideTemplatesAction["templates"][number];
 
-const DIAGRAM = /<diagram\b[^>]*>[\s\S]*?<\/diagram>/g;
 const DIAGRAM_NAME = /^<diagram\b[^>]*\sname="([^"]*)"/;
 
 interface DeckColor {
@@ -386,37 +387,6 @@ function isColorsSettingDefined(uri: Uri): boolean {
 			inspected.workspaceFolderValue,
 		].some((value) => value !== undefined)
 	);
-}
-
-/**
- * The one span of a text that an edit changes: the offsets of its start and of its end in the text
- * before, and the text that replaces it.
- */
-export function changedPart(
-	before: string,
-	after: string
-): { start: number; end: number; text: string } {
-	const longestCommon = (isSame: (index: number) => boolean): number => {
-		const limit = Math.min(before.length, after.length);
-		let count = 0;
-		while (count < limit && isSame(count)) {
-			count++;
-		}
-		return count;
-	};
-	const start = longestCommon((index) => before[index] === after[index]);
-	const end = longestCommon(
-		(index) =>
-			index < before.length - start &&
-			index < after.length - start &&
-			before[before.length - 1 - index] ===
-				after[after.length - 1 - index]
-	);
-	return {
-		start,
-		end: before.length - end,
-		text: after.slice(start, after.length - end),
-	};
 }
 
 /**

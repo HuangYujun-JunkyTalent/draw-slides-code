@@ -52,7 +52,13 @@ import { readTextFile, unescapeHtml } from "./textFormats";
 export const SUFFIX = ".drawio.xml";
 const FILE_NAME = /^(\d+)-(.+)$/;
 const STEP = /^(.+)-(\d+)$/;
-export const DIAGRAM = /<diagram [\s\S]*?<\/diagram>/g;
+/**
+ * A page of a draw.io file: an element `<diagram>` with its content, or a self-closing
+ * `<diagram …/>`, which draw.io writes for a page without content. The start tag is read up to
+ * its end outside the quoted values, so that an empty page never takes the page after it.
+ */
+export const DIAGRAM =
+	/<diagram\s(?:[^>"'/]|"[^"]*"|'[^']*'|\/(?!>))*(?:\/>|>[\s\S]*?<\/diagram>)/g;
 export const PAGE_NAME = /name="([^"]*)"/;
 
 /** The slides folder of a deck when neither the command line nor its configuration names another. */
@@ -291,6 +297,35 @@ export function findSlidesLocation(
 	}
 	const file = path.join(folder, single);
 	return isFile(file) ? { location: file, isFolder: false } : undefined;
+}
+
+/**
+ * The files that hold the pages of the deck, the section files before a single file, as the
+ * build reads them. Raises `DeckError` for a deck that holds neither.
+ */
+export function slideFiles(
+	deck: string,
+	slidesDir: string,
+	single: string
+): string[] {
+	const found = findSlidesLocation(deck, slidesDir, single);
+	if (found === undefined) {
+		throw new DeckError(
+			`${deck} holds no file ${slidesDir}/*${SUFFIX} and no ${single}`
+		);
+	}
+	if (!found.isFolder) {
+		return [found.location];
+	}
+	const files = fs
+		.readdirSync(found.location)
+		.filter((name) => name.endsWith(SUFFIX) && !name.startsWith("."))
+		.sort()
+		.map((name) => path.join(found.location, name));
+	if (files.length === 0) {
+		throw new DeckError(`${found.location}/ holds no file *${SUFFIX}`);
+	}
+	return files;
 }
 
 /**

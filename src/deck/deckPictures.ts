@@ -18,8 +18,7 @@
  */
 import * as fs from "fs";
 import * as path from "path";
-import { DeckError } from "./deckError";
-import { findSlidesLocation, isFile, SUFFIX } from "./deckFiles";
+import { isFile, slideFiles } from "./deckFiles";
 import { escapeHtml, readTextFile, unescapeHtml } from "./textFormats";
 
 const MEDIA: Readonly<Record<string, string>> = {
@@ -103,31 +102,6 @@ export function embedPictures(text: string, deck: string): EmbeddedText {
 export interface SlideFilePictures {
 	readonly lines: readonly string[];
 	readonly warnings: readonly string[];
-}
-
-/**
- * The files that hold the pages of the deck, the section files before a single file, as the
- * build reads them. Raises `DeckError` for a deck that holds neither.
- */
-function slideFiles(deck: string, slidesDir: string, single: string): string[] {
-	const found = findSlidesLocation(deck, slidesDir, single);
-	if (found === undefined) {
-		throw new DeckError(
-			`${deck} holds no file ${slidesDir}/*${SUFFIX} and no ${single}`
-		);
-	}
-	if (!found.isFolder) {
-		return [found.location];
-	}
-	const files = fs
-		.readdirSync(found.location)
-		.filter((name) => name.endsWith(SUFFIX) && !name.startsWith("."))
-		.sort()
-		.map((name) => path.join(found.location, name));
-	if (files.length === 0) {
-		throw new DeckError(`${found.location}/ holds no file *${SUFFIX}`);
-	}
-	return files;
 }
 
 /**
