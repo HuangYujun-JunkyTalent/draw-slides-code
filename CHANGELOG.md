@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## yujunhuang.drawslidescode [0.4.0]
+
+### Added
+
+- A row of the Slides list drags to another place among the rows of the section file in the editor, and its pages move there.
+  A slide carries its steps and the hidden pages between them, and a step or a hidden page carries its own page.
+  The left half of the list drops the row as a slide and the right half as a step of the slide above the place, and a line between the rows marks the place with a label such as `step 3 of Plot`.
+  The drop renames the pages, so that their names give the slides and the steps of the new order, and a step dropped as a slide asks the name of its new slide.
+  A drop that makes a slide name disappear or gives another warning of the build asks first, and Cancel leaves the file as it was.
+  The gray rows and the rest of the editor take no drop, and each drop is one edit of the undo history.
+- A right click on a row of the Slides list opens a menu of the operations on its slide, its step or its page, and the key ContextMenu and Shift+F10 open the menu of the current row.
+  A slide offers *Insert slide after*, *Duplicate slide*, *Rename slide…*, *Hide slide*, *Move up*, *Move down*, *Make steps of the slide before*, *Delete slide* and *Hide steps* or *Show steps*.
+  A step offers *Duplicate step*, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step* and *Delete step*, and a hidden page offers *Show page*, *Duplicate page* and *Delete page*.
+  These rows keep the page items of draw.io in a submenu *Page*, and a gray row of another section file offers *Open at this slide*.
+  Each item renames the pages as a drop does, asks first when it gives a warning or removes or hides a page that a link leads to, and is one edit of the undo history.
+- The setting `drawSlidesCode.undoHistorySize`, 200 by default and at least 10, gives the number of edits that the undo history of the editor keeps, and the editor follows a change of it without a reload.
+
+### Changed
+
+- A switch of pages, such as a click on a row of the Slides list or on a page tab, is no step of the undo history.
+  An edit made before looking at other slides therefore takes one press of Undo, and a switch of pages after an undo keeps the redo.
+  Undo and Redo first show the page on which the edit was made.
+- The undo of a move, an insert or a removal of pages puts each page back beside the pages that were beside it, so a change of the text merged in the meantime leaves the undo right.
+- Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y in a text field of the Format panel or of a dialog undo the typing in the field, where they reached the undo of the text document in VS Code.
+- The build and the plugins of the editor read the checks of a slide name that starts two slides and of steps out of order from `drawio-custom-plugins/slides/slide-name-rules.js`, so a move in the Slides list warns as the build does.
+
 ## yujunhuang.drawslidescode [0.3.0]
 
 ### Added
