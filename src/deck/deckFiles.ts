@@ -57,16 +57,39 @@ import { readTextFile, unescapeHtml } from "./textFormats";
 export const SUFFIX = ".drawio.xml";
 const FILE_NAME = /^(\d+)-(.+)$/;
 /**
- * A page of a draw.io file: an element `<diagram>` with its content, or a self-closing
- * `<diagram …/>`, which draw.io writes for a page without content. The start tag is read up to
- * its end outside the quoted values, so that an empty page never takes the page after it.
+ * The start tag of a page of a draw.io file without its end, read up to its end outside the
+ * quoted values, so that an empty page never takes the page after it.
  */
-export const DIAGRAM =
-	/<diagram\s(?:[^>"'/]|"[^"]*"|'[^']*'|\/(?!>))*(?:\/>|>[\s\S]*?<\/diagram>)/g;
+const START_TAG_SOURCE = String.raw`<diagram\s(?:[^>"'/]|"[^"]*"|'[^']*'|\/(?!>))*`;
+/**
+ * A page of a draw.io file: an element `<diagram>` with its content, or a self-closing
+ * `<diagram …/>`, which draw.io writes for a page without content.
+ */
+export const DIAGRAM = new RegExp(
+	String.raw`${START_TAG_SOURCE}(?:\/>|>[\s\S]*?<\/diagram>)`,
+	"g"
+);
 export const PAGE_NAME = /name="([^"]*)"/;
-/** The start tag of a page, read as `DIAGRAM` reads it. */
-const START_TAG = /^<diagram\s(?:[^>"'/]|"[^"]*"|'[^']*'|\/(?!>))*/;
+const START_TAG = new RegExp(`^${START_TAG_SOURCE}`);
+const PAGE_NAME_ATTRIBUTE = /\sname="([^"]*)"/;
 const PAGE_ID = /\sid="([^"]*)"/;
+
+/**
+ * The name and the id of a page that `DIAGRAM` found, from the start tag of its `<diagram>`, with
+ * the entities of their values read, each undefined when the tag lacks it.
+ */
+export function pageAttributes(diagram: string): {
+	name: string | undefined;
+	id: string | undefined;
+} {
+	const start = START_TAG.exec(diagram)?.[0] ?? "";
+	const name = PAGE_NAME_ATTRIBUTE.exec(start);
+	const id = PAGE_ID.exec(start);
+	return {
+		name: name ? unescapeHtml(name[1]) : undefined,
+		id: id ? unescapeHtml(id[1]) : undefined,
+	};
+}
 
 /** The slides folder of a deck when neither the command line nor its configuration names another. */
 export const SLIDES_DIR = "sections";
@@ -156,15 +179,13 @@ export function readPagesOfText(
 	source: string
 ): DeckPage[] {
 	return (text.match(DIAGRAM) ?? []).map((diagram, position) => {
-		const start = START_TAG.exec(diagram)![0];
-		const name = PAGE_NAME.exec(start);
-		const id = PAGE_ID.exec(start);
-		const pageName = name ? unescapeHtml(name[1]) : "slide-1";
+		const { name, id } = pageAttributes(diagram);
+		const pageName = name ?? "slide-1";
 		return {
 			section,
 			sectionName,
 			position,
-			id: id ? unescapeHtml(id[1]) : undefined,
+			id,
 			pageName,
 			...splitStep(pageName),
 			diagram,
@@ -336,6 +357,27 @@ export function findSlidesLocation(
 }
 
 /**
+ * The slides location of the deck folder as `config` of its `package.json` names it, or as the
+ * defaults give it, or undefined when the folder holds neither.
+ */
+export function deckSlidesLocation(folder: string): SlidesLocation | undefined {
+	const config = readDeckConfigOrDefaults(folder);
+	return findSlidesLocation(
+		folder,
+		configSetting("slides-dir", undefined, config)!,
+		configSetting("deck", undefined, config)!
+	);
+}
+
+/**
+ * Whether a file of a slides folder is a section file by its name: a draw.io file of the deck
+ * that is no hidden file.
+ */
+export function isSectionFileName(name: string): boolean {
+	return name.endsWith(SUFFIX) && !name.startsWith(".");
+}
+
+/**
  * The files that hold the pages of the deck, the section files before a single file, as the
  * build reads them. Raises `DeckError` for a deck that holds neither.
  */
@@ -354,9 +396,7 @@ export function slideFiles(
 		return [found.location];
 	}
 	const files = inSectionOrder(
-		fs
-			.readdirSync(found.location)
-			.filter((name) => name.endsWith(SUFFIX) && !name.startsWith("."))
+		fs.readdirSync(found.location).filter(isSectionFileName)
 	).map((name) => path.join(found.location, name));
 	if (files.length === 0) {
 		throw new DeckError(`${found.location}/ holds no file *${SUFFIX}`);
@@ -380,7 +420,7 @@ export function readSectionFiles(folder: string): SectionFile[] {
 	const owners = new Map<number, string>();
 	const files = new Array<SectionFile>();
 	for (const name of inSectionOrder(fs.readdirSync(folder))) {
-		if (!name.endsWith(SUFFIX)) {
+		if (!isSectionFileName(name)) {
 			continue;
 		}
 		const file = path.join(folder, name);

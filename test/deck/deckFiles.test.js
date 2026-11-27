@@ -304,11 +304,20 @@ test("each page carries the id and the name of the start tag of its <diagram>, a
 			["fourth", "fourth-1"],
 		]
 	);
+	assert.deepEqual(
+		pages.map((found) => files.pageAttributes(found.diagram)),
+		pages.map((found) => ({ name: found.pageName, id: found.id }))
+	);
+	assert.deepEqual(files.pageAttributes('<diagram name="a &amp; b"><mxGraphModel /></diagram>'), {
+		name: "a & b",
+		id: undefined,
+	});
 });
 
-test("the section files read in the order of their numbers, an empty one with its section, and every list of them keeps that order", () => {
+test("the section files read in the order of their numbers, an empty one with its section, and every list of them keeps that order and leaves out a hidden file", () => {
 	const folder = folderWith({
 		"package.json": "{}",
+		"sections/.2-copy.drawio.xml": drawing(page("copy-1")),
 		"sections/10-end.drawio.xml": drawing(page("thanks-1")),
 		"sections/2-results.drawio.xml": drawing(page("plot-1")),
 		"sections/1-opening.drawio.xml": drawing(page("title-1")),
@@ -333,6 +342,7 @@ test("the section files read in the order of their numbers, an empty one with it
 		]
 	);
 	assert.deepEqual(files.slideFiles(folder, "sections", "slides.drawio.xml"), names);
+	assert.deepEqual(files.deckSlidesLocation(folder), { location: sections, isFolder: true });
 	assert.deepEqual(
 		loadTsModule("deck/deckColorFiles.ts").deckSectionFiles(folder),
 		names

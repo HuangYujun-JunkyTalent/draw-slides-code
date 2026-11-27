@@ -1,13 +1,14 @@
 // The Slides list on the left of the editor of a section file, through slide-navigator.plugin.js
 // and the plugins that it uses in the draw.io editor of the submodule, driven headless through the
-// browser of the build: its place in the themes kennedy and min, its rows, the gray rows of the
-// other section files, the click on a row, the selection of a page that the extension asks for, and
-// the previews, which leave the file as it was.
+// browser of the build: its place in the four themes and in a narrow editor, the item Shapes of the
+// menus, its rows, the gray rows of the other section files, a slide that runs on from the file
+// before, the click on a row, the selection of a page that the extension asks for, and the
+// previews with the numbers and the linked colors, which leave the file as it was.
 const assert = require("node:assert/strict");
 const { after, test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
 const { page, drawing } = require("./deckHelpers");
-const { serveEditor, openerBridge, editorAddress } = require("./editorServer");
+const { serveEditor, openerBridge, editorAddress, slidePlugins } = require("./editorServer");
 
 const browser = loadTsModule("deck/deckBrowser.ts");
 
@@ -20,18 +21,39 @@ after(async () => {
 	await (await browserStarts)?.close();
 });
 
-/** The plugins of the list and the plugins that write the pages as the editor of the extension does. */
-const PLUGINS = [
+/**
+ * The plugins of the list, the plugins whose hooks its previews apply, and the plugins that write
+ * the pages as the editor of the extension does.
+ */
+const PLUGINS = slidePlugins([
 	"deck-files.js",
 	"graph-hooks.js",
+	"slide-settings.js",
 	"slide-name-rules.js",
+	"deck-color-links.plugin.js",
 	"single-page.plugin.js",
 	"view-position.plugin.js",
 	"page-attribute-order.plugin.js",
 	"deck-pictures.plugin.js",
 	"deck-numbering.js",
+	"slide-numbers.plugin.js",
 	"slide-navigator.plugin.js",
-];
+]);
+
+/** The settings of the deck: the size of a slide, and the color accent that a fill can link to. */
+const SETTINGS = {
+	slideSize: { width: 1920, height: 1080 },
+	colors: [{ name: "accent", value: "#ff0000" }],
+	colorLinks: {
+		keys: Object.fromEntries(
+			Object.entries(loadTsModule("deck/deckColors.ts").COLOR_LINK_KEYS).map(([key, { link }]) => [
+				key,
+				link,
+			])
+		),
+		textAttribute: "data-deck-color",
+	},
+};
 
 /** The cells of a page: a title that holds the tokens and a box. */
 function cells(name) {
@@ -68,16 +90,16 @@ const DECK = {
 	})),
 };
 
-/** Opens the editor in the theme with the plugins of the list, and returns the page. */
-async function openEditor(launched, baseUrl, theme) {
-	const editorPage = await launched.newPage({ viewport: { width: 1400, height: 900 } });
+/** Opens the editor in the theme with the plugins of the list, at the width, and returns the page. */
+async function openEditor(launched, baseUrl, theme, width = 1400) {
+	const editorPage = await launched.newPage({ viewport: { width, height: 900 } });
 	await editorPage.addInitScript(openerBridge);
 	await editorPage.goto(editorAddress(baseUrl, theme));
 	await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
-	await editorPage.evaluate(() => {
-		window.drawSlidesCodeSettings = { slideSize: { width: 1920, height: 1080 } };
+	await editorPage.evaluate((settings) => {
+		window.drawSlidesCodeSettings = settings;
 		window.mediaPluginDeckFolders = ["/deck"];
-	});
+	}, SETTINGS);
 	for (const plugin of PLUGINS) {
 		await editorPage.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
 	}
@@ -90,7 +112,7 @@ async function openEditor(launched, baseUrl, theme) {
 	return editorPage;
 }
 
-async function withEditor(t, theme, run) {
+async function withEditor(t, theme, run, width) {
 	const launched = await browserStarts;
 	if (launched === undefined) {
 		t.skip("no headless browser starts on this machine");
@@ -99,7 +121,7 @@ async function withEditor(t, theme, run) {
 	const server = await serveEditor();
 	t.after(() => server.close());
 	const baseUrl = `http://127.0.0.1:${server.address().port}`;
-	const editorPage = await openEditor(launched, baseUrl, theme);
+	const editorPage = await openEditor(launched, baseUrl, theme, width);
 	t.after(() => editorPage.close());
 	await run(editorPage, baseUrl);
 }
@@ -528,7 +550,234 @@ test("the rows of the other section files are gray and without previews, a click
 		);
 		assert.equal(await currentPageName(editorPage), "new-1");
 
+		// A new outline keeps the place of a list that the user has scrolled.
+		await editorPage.evaluate(() => {
+			document.querySelector(".slide-nav-list").scrollTop = 0;
+		});
+		assert.equal(await rowInView(editorPage, "new-1"), false);
+		await sendOutline(editorPage, {
+			...WIDE_DECK,
+			version: 2,
+			unsaved: ["sections/1-opening.drawio.xml"],
+			outOfForm: ["sections/2-results.drawio.xml"],
+		});
+		const headerText = await editorPage.locator(".slide-nav-header").textContent();
+		assert.match(headerText, /Unsaved changes in 1-opening/);
+		assert.match(
+			headerText,
+			/2-results\.drawio\.xml is not in the form that the editor writes, so a click on a page changes the file\. DrawSlidesCode: Normalize Section Files writes the form\./
+		);
+		assert.equal(await editorPage.evaluate(() => document.querySelector(".slide-nav-list").scrollTop), 0);
+
 		assert.equal(await fileData(), before);
 		assert.equal(await editorPage.evaluate(() => window.autosaves), autosaves);
+	});
+});
+
+/** An outline of version 1 whose sections are each a file, a number, a name and the names of its pages. */
+function outlineOf(currentFile, sections) {
+	return {
+		version: 1,
+		currentFile,
+		unsaved: [],
+		sections: sections.map(([file, number, name, pages]) => ({
+			file,
+			number,
+			name,
+			pages: pages.map((pageName) => ({ id: pageName, name: pageName })),
+		})),
+	};
+}
+
+/** The cells of a page whose box links its fill to the color accent of the deck. */
+function linkedCells(name) {
+	return cells(name).replace("fillColor=#dae8fc;", "fillColor=#dae8fc;deckFillColor=accent;");
+}
+
+test("a slide whose steps run on from the section file before shows them under its gray row, the previews draw the numbers and the linked colors, and a merge of the pages builds the rows again", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await editorPage.evaluate(() => {
+			window.previewSvgs = [];
+			const editor = window.testUi.editor;
+			const convertImages = editor.convertImages;
+			editor.convertImages = function (svg) {
+				window.previewSvgs.push(mxUtils.getXml(svg));
+				return convertImages.apply(this, arguments);
+			};
+		});
+		await sendOutline(
+			editorPage,
+			outlineOf("sections/2-results.drawio.xml", [
+				["sections/1-opening.drawio.xml", 1, "opening", ["title-1", "plot-1"]],
+				["sections/2-results.drawio.xml", 2, "results", ["plot-2", "plot-3", "table-1"]],
+			])
+		);
+		const file = drawing(
+			page("plot-2", cells("plot-2")),
+			page("plot-3", cells("plot-3")),
+			page("table-1", linkedCells("table-1"))
+		);
+		await load(editorPage, file);
+		const before = await editorPage.evaluate(() => window.testUi.getFileData(true));
+
+		assert.deepEqual(await listItems(editorPage), [
+			["other section", "1 Opening"],
+			["other slide", "1", "Title"],
+			["other slide", "2", "Plot"],
+			["section", "2 Results"],
+			["step", "step 2", "Plot"],
+			["step", "step 3", "Plot"],
+			["slide", "3", "Table"],
+		]);
+		// The triangle of the gray row of the slide collapses its steps in the file of the editor.
+		await editorPage.locator(".slide-nav-other .slide-nav-collapse").click();
+		assert.deepEqual((await listItems(editorPage)).map(([kind]) => kind), [
+			"other section",
+			"other slide",
+			"other slide",
+			"section",
+			"slide",
+		]);
+		await editorPage.locator(".slide-nav-other .slide-nav-collapse").click();
+
+		await previewsDrawn(editorPage);
+		const svgs = await editorPage.evaluate(() => window.previewSvgs);
+		assert.ok(svgs.some((svg) => svg.includes("plot-2 2/3")));
+		assert.ok(svgs.some((svg) => svg.includes("table-1 3/3")));
+		assert.ok(svgs.every((svg) => !svg.includes("%slide%")));
+		assert.ok(svgs.some((svg) => svg.includes('fill="#ff0000"')));
+		assert.equal(await editorPage.evaluate(() => window.testUi.getFileData(true)), before);
+		assert.match(before, /table-1 %slide%\/%slides%/);
+
+		// A merge of the file that renames a page builds the rows again.
+		await editorPage.evaluate(() => {
+			const ui = window.testUi;
+			ui.pages[2].node.setAttribute("name", "summary-1");
+			ui.editor.fireEvent(new mxEventObject("pagesPatched"));
+		});
+		assert.deepEqual((await listItems(editorPage)).at(-1), ["slide", "3", "Summary"]);
+	});
+});
+
+/** The state of the pane on the left: its width, the chosen tab, and whether the list and the item Shapes show. */
+function paneState(editorPage) {
+	return editorPage.evaluate(() => {
+		const ui = window.testUi;
+		const active = ui.sidebarContainer.querySelector("[data-slide-nav-tab].geActiveFormatTitle");
+		return {
+			open: ui.hsplitPosition > 0,
+			tab: active?.getAttribute("data-slide-nav-tab"),
+			list: document.querySelector(".slide-nav").offsetWidth > 0,
+			shapesChecked: ui.actions.get("toggleShapes").isSelected(),
+		};
+	});
+}
+
+/** Runs the action, which the item of the menus and the shortcut run, and waits for the pane to settle. */
+async function runAction(editorPage, name) {
+	await editorPage.evaluate((key) => window.testUi.actions.get(key).funct(), name);
+	await editorPage.waitForTimeout(400);
+}
+
+test("in the pane, the item Shapes chooses the tab Shapes while the list shows, hides the pane while the shapes show, and shows the pane with the shapes while it is hidden", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await load(editorPage, FILE);
+		assert.deepEqual(await paneState(editorPage), {
+			open: true,
+			tab: "slides",
+			list: true,
+			shapesChecked: false,
+		});
+		await runAction(editorPage, "toggleShapes");
+		assert.deepEqual(await paneState(editorPage), {
+			open: true,
+			tab: "shapes",
+			list: false,
+			shapesChecked: true,
+		});
+		await runAction(editorPage, "toggleShapes");
+		assert.equal((await paneState(editorPage)).open, false);
+		await runAction(editorPage, "toggleShapes");
+		assert.deepEqual(await paneState(editorPage), {
+			open: true,
+			tab: "shapes",
+			list: false,
+			shapesChecked: true,
+		});
+		await runAction(editorPage, "toggleSlides");
+		assert.deepEqual(await paneState(editorPage), {
+			open: true,
+			tab: "slides",
+			list: true,
+			shapesChecked: false,
+		});
+	});
+});
+
+for (const theme of ["kennedy", "simple"]) {
+	test(`in the theme ${theme}, the list shows in an editor narrower than the width at which draw.io opens its pane hidden`, async (t) => {
+		await withEditor(
+			t,
+			theme,
+			async (editorPage) => {
+				await load(editorPage, FILE);
+				assert.deepEqual(await paneState(editorPage), {
+					open: true,
+					tab: "slides",
+					list: true,
+					shapesChecked: false,
+				});
+			},
+			760
+		);
+	});
+}
+
+test("in the theme kennedy, the list stays shown when the editor narrows below the width at which draw.io hides its pane", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await load(editorPage, FILE);
+		await editorPage.setViewportSize({ width: 820, height: 900 });
+		await editorPage.waitForFunction(() => window.testUi.lastWindowWidth === 820);
+		await editorPage.waitForTimeout(400);
+		assert.deepEqual(await paneState(editorPage), {
+			open: true,
+			tab: "slides",
+			list: true,
+			shapesChecked: false,
+		});
+	});
+});
+
+test("in the theme simple the list is the tab Slides of the pane on the left, and in the theme sketch a window on the left beside the window of the shapes", async (t) => {
+	await withEditor(t, "simple", async (editorPage) => {
+		await sendOutline(editorPage, DECK);
+		await load(editorPage, FILE);
+		assert.deepEqual(await paneState(editorPage), {
+			open: true,
+			tab: "slides",
+			list: true,
+			shapesChecked: false,
+		});
+		assert.equal((await listItems(editorPage)).length, 12);
+	});
+	await withEditor(t, "sketch", async (editorPage) => {
+		await sendOutline(editorPage, DECK);
+		await load(editorPage, FILE);
+		assert.deepEqual(
+			await editorPage.evaluate(() => {
+				const ui = window.testUi;
+				const panel = document.querySelector(".slide-nav");
+				const own = panel.closest(".mxWindow").getBoundingClientRect();
+				const shapes = ui.sidebarWindow.window.div;
+				return {
+					inPane: ui.sidebarContainer.contains(panel),
+					shown: panel.offsetWidth > 0 && panel.offsetHeight > 0,
+					onTheLeft: own.left < 100,
+					shapesToTheRight: parseInt(shapes.style.left, 10) >= own.right,
+				};
+			}),
+			{ inPane: false, shown: true, onTheLeft: true, shapesToTheRight: true }
+		);
+		assert.equal((await listItems(editorPage)).length, 12);
 	});
 });

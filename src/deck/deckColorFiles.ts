@@ -21,12 +21,10 @@ import {
 	withLinkedUseEdit,
 } from "./deckColorLinks";
 import {
-	configSetting,
+	deckSlidesLocation,
 	DIAGRAM,
-	findSlidesLocation,
 	inSectionOrder,
-	readDeckConfigOrDefaults,
-	SUFFIX,
+	isSectionFileName,
 } from "./deckFiles";
 
 /** The text of a drawing file after the edit of the uses of a color, page by page. */
@@ -89,12 +87,7 @@ export function deckDrawingFiles(
  * names them, in the order of their section numbers, or none for a folder that holds neither.
  */
 export function deckSectionFiles(folder: string): string[] {
-	const config = readDeckConfigOrDefaults(folder);
-	const location = findSlidesLocation(
-		folder,
-		configSetting("slides-dir", undefined, config)!,
-		configSetting("deck", undefined, config)!
-	);
+	const location = deckSlidesLocation(folder);
 	if (location === undefined) {
 		return [];
 	}
@@ -102,9 +95,7 @@ export function deckSectionFiles(folder: string): string[] {
 		return [location.location];
 	}
 	return inSectionOrder(
-		fs
-			.readdirSync(location.location)
-			.filter((name) => name.endsWith(SUFFIX))
+		fs.readdirSync(location.location).filter(isSectionFileName)
 	).map((name) => path.join(location.location, name));
 }
 

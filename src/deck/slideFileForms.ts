@@ -1,22 +1,15 @@
 /**
- * The form in which the editor of the extension writes a slide file, and the check of each slide
- * file of a deck against it.
+ * The form in which the editor of the extension writes a section file, and the check of each
+ * section file of a deck against it.
  *
  * The draw.io editor writes a page again whenever the page is shown, so a page whose text on disk
  * is not the one that the editor writes changes at its first selection, and the next autosave of
  * any cause writes every other page of the file in that form as well. A text that an agent, a
  * script or an older version of the extension wrote then shows in git as a change that nobody
- * made. The forms seen in the decks are these:
- *
- * - the attributes `dx` and `dy` of an `<mxGraphModel>`, which `view-position.plugin.js` leaves
- *   out;
- * - the attributes of an `<mxGraphModel>` in an order other than that of
- *   `page-attribute-order.plugin.js`;
- * - a `'` inside the value of a cell, which draw.io writes as `&#39;`;
- * - a value that the codec of draw.io leaves out as the default, such as `x="0"` of a point.
- *
- * The editor keeps the end of a file, with or without a final line break, as
- * `formatDrawioXml` says.
+ * made. The section "The command Normalize Section Files writes the section files in the form of
+ * the editor" of `docs/presentations.md` lists the forms seen in the decks. The plugins
+ * `view-position.plugin.js` and `page-attribute-order.plugin.js` give two of them, and the editor
+ * keeps the end of a file, as `formatDrawioXml` says.
  *
  * The normal form of a file is therefore the text that the editor writes after every page of
  * the file has been shown once. `readSlideFileForms` loads each file into the draw.io editor of
@@ -28,7 +21,9 @@
  *
  * The normal form must hold the cells of the file: the same pages under the same names and ids,
  * and in each page the same cells in the same order, with the same attributes, the same geometry
- * and the same text, as the codec of draw.io decodes them. Two labels are the same when their
+ * and the same text, as the codec of draw.io decodes them. Each attribute of a `<diagram>` and of
+ * an `<mxGraphModel>` keeps its value, except `dx` and `dy`, which vanish, and the normal form
+ * adds no size of a page that the file lacks. Two labels are the same when their
  * HTML reads the same in a browser, and the attributes of an element may change their order. A
  * page that holds no cells takes the two cells of a new model of draw.io, `0` and the layer `1`,
  * which the editor adds at its first selection. A file whose normal form changes a cell
@@ -44,7 +39,7 @@ import * as path from "path";
 import type { Browser, Page, Route } from "playwright-core";
 import { throwIfCancelled } from "./buildEvents";
 import { DeckError } from "./deckError";
-import { DIAGRAM, PAGE_NAME } from "./deckFiles";
+import { DIAGRAM, pageAttributes } from "./deckFiles";
 import { formatDrawioXml, withExtensionHost } from "../utils/formatDrawioXml";
 
 /** The plugins of the slides that change how the editor writes a page. */
@@ -57,18 +52,25 @@ export const FORM_PLUGINS: readonly string[] = [
  * The code of the check that its result depends on, which the key of the cache holds, so that a
  * change of the check checks every file again.
  */
-const FORM_FORMAT = "slideFileForms 1";
+const FORM_FORMAT = "slideFileForms 2";
 
 /** The origin under which the routes serve the editor, which no request leaves the browser for. */
 const EDITOR_ORIGIN = "http://drawio.localhost";
-/** The editor page, as the tests of the plugins open it: embedded, without a splash or the network. */
-const EDITOR_PAGE = `${EDITOR_ORIGIN}/index.html?embed=1&proto=json&spin=0&stealth=1&pwa=0&lang=en&dev=0&ui=kennedy`;
+/**
+ * The query of the editor page, which the tests of the plugins open as well: embedded, without a
+ * splash or the network. Without offline=1, draw.io installs Draw.loadPlugin, which takes the
+ * plugins.
+ */
+export const EDITOR_QUERY =
+	"embed=1&proto=json&spin=0&stealth=1&pwa=0&lang=en&dev=0";
+const EDITOR_PAGE = `${EDITOR_ORIGIN}/index.html?${EDITOR_QUERY}&ui=kennedy`;
 const PLUGIN_PREFIX = "/slides/";
 const WEBAPP = path.join("drawio", "src", "main", "webapp");
 const PLUGIN_FOLDER = path.join("drawio-custom-plugins", "slides");
 const EDITOR_WAIT_MS = 120000;
 
-const CONTENT_TYPES: Readonly<Record<string, string>> = {
+/** The content types of the files of the editor by their extensions, which the tests serve as well. */
+export const CONTENT_TYPES: Readonly<Record<string, string>> = {
 	".html": "text/html",
 	".js": "text/javascript",
 	".css": "text/css",
@@ -114,10 +116,8 @@ const FORM_SCRIPT = String.raw`(() => {
       return { id: node.getAttribute('id'), form: nodeForm(node) };
     });
   }
-  // The cells of a page as the codec of draw.io decodes and encodes them, so that a value that
-  // the codec leaves out as its default, such as x="0" of a point, reads as the value itself.
-  // A page without a model or a root takes the root of a new model: the cell 0 and the layer 1.
-  function pageCells(diagram) {
+  // The <mxGraphModel> of a page, from its compressed text when it has one, or null.
+  function modelNode(diagram) {
     var node = diagram.getElementsByTagName('mxGraphModel')[0];
     if (node == null) {
       var text = mxUtils.getTextContent(diagram).trim();
@@ -125,6 +125,13 @@ const FORM_SCRIPT = String.raw`(() => {
         node = mxUtils.parseXml(Graph.decompress(text)).documentElement;
       }
     }
+    return node == null ? null : node;
+  }
+  // The cells of a page as the codec of draw.io decodes and encodes them, so that a value that
+  // the codec leaves out as its default, such as x="0" of a point, reads as the value itself.
+  // A page without a model or a root takes the root of a new model: the cell 0 and the layer 1.
+  function pageCells(diagram) {
+    var node = modelNode(diagram);
     // Each model decodes from a document of its own, since the codec looks a cell up by its id
     // in the whole document, and two pages may hold the same ids.
     var model = new mxGraphModel();
@@ -142,6 +149,37 @@ const FORM_SCRIPT = String.raw`(() => {
     }
     return Array.prototype.slice.call(parsed.documentElement.getElementsByTagName('diagram'));
   }
+  function attributesOf(node) {
+    var result = {};
+    Array.prototype.forEach.call(node.attributes, function (attribute) {
+      result[attribute.name] = attribute.value;
+    });
+    return result;
+  }
+  // The attributes of the model whose change the normal form may make: dx and dy, which
+  // view-position.plugin.js leaves out.
+  var VANISHING = { dx: true, dy: true };
+  // The attributes of the model that the normal form may not add: the size of the page, which
+  // draw.io would write from its default format of paper.
+  var PAGE_FORMAT = { pageWidth: true, pageHeight: true };
+  // The names of the attributes of the element that the normal form changes: a value changed or
+  // removed, other than dx and dy, and a size of the page added.
+  function changedAttributes(before, after) {
+    var old = attributesOf(before);
+    var now = attributesOf(after);
+    var names = [];
+    Object.keys(old).forEach(function (name) {
+      if (now[name] !== old[name] && !(VANISHING[name] && !(name in now))) {
+        names.push(name);
+      }
+    });
+    Object.keys(now).forEach(function (name) {
+      if (!(name in old) && PAGE_FORMAT[name]) {
+        names.push(name);
+      }
+    });
+    return names;
+  }
   function changedCells(text, xml) {
     var before = diagramsOf(text, 'the file');
     var after = diagramsOf(xml, 'the file data of the editor');
@@ -154,6 +192,17 @@ const FORM_SCRIPT = String.raw`(() => {
       var other = after[index];
       if (other.getAttribute('name') !== name || other.getAttribute('id') !== diagram.getAttribute('id')) {
         throw new Error('the editor read the page ' + name + ' as ' + other.getAttribute('name'));
+      }
+      changedAttributes(diagram, other).forEach(function (attribute) {
+        changed.push('the attribute ' + attribute + ' of the page ' + name);
+      });
+      // A page without a model takes the model of a new page, as the editor gives it.
+      var model = modelNode(diagram);
+      var otherModel = modelNode(other);
+      if (model != null && otherModel != null) {
+        changedAttributes(model, otherModel).forEach(function (attribute) {
+          changed.push('the attribute ' + attribute + ' of the model of the page ' + name);
+        });
       }
       var cells = pageCells(diagram);
       var others = pageCells(other);
@@ -207,7 +256,7 @@ const FORM_SCRIPT = String.raw`(() => {
   };
 })()`;
 
-/** A slide file with its text, and its text in the normal form when it has one. */
+/** A section file with its text, and its text in the normal form when it has one. */
 export interface SlideFileForm {
 	readonly file: string;
 	/** The text of the file. */
@@ -220,7 +269,7 @@ export interface SlideFileForm {
 	readonly problem?: string;
 }
 
-/** What the check of the slide files takes. */
+/** What the check of the section files takes. */
 export interface FormInputs {
 	/** The folder of the extension, whose draw.io and plugins write the files. */
 	readonly extensionRoot: string;
@@ -246,10 +295,10 @@ function lineSeparatorOf(text: string): string {
 
 /** The pages of a text, each with its name and its text. */
 function pagesOf(text: string): { name: string; text: string }[] {
-	return [...text.matchAll(DIAGRAM)].map(([diagram]) => {
-		const start = diagram.slice(0, diagram.indexOf(">") + 1);
-		return { name: PAGE_NAME.exec(start)?.[1] ?? "", text: diagram };
-	});
+	return [...text.matchAll(DIAGRAM)].map(([diagram]) => ({
+		name: pageAttributes(diagram).name ?? "",
+		text: diagram,
+	}));
 }
 
 /** The names of the pages whose text differs between the two texts of one file. */
@@ -498,7 +547,7 @@ export function normalizationReport(
 		counts.push(`${unwritten.length} changed while they were read`);
 	}
 	lines.push(
-		`${forms.length} slide file${
+		`${forms.length} section file${
 			forms.length === 1 ? "" : "s"
 		}: ${counts.join(", ")}`
 	);
@@ -517,6 +566,47 @@ export function normalizationReport(
 			),
 		],
 	};
+}
+
+/** The cache of the forms of the section files, below the deck folder. */
+export const FORM_CACHE = path.join("build", "slide-file-forms.json");
+
+/**
+ * The files whose texts the last build found out of the form of the editor, as the cache of the
+ * deck folder records them. A file whose text no build has checked, and a file without a normal
+ * form, are left out.
+ */
+export function filesOutOfForm(
+	deckFolder: string,
+	files: readonly string[]
+): string[] {
+	let cache: Partial<FormCache>;
+	try {
+		cache = JSON.parse(
+			fs.readFileSync(path.join(deckFolder, FORM_CACHE), "utf8")
+		);
+	} catch {
+		return [];
+	}
+	const records = cache?.files;
+	if (typeof records !== "object" || records === null) {
+		return [];
+	}
+	return files.filter((file) => {
+		let text: string;
+		try {
+			text = readFileText(file);
+		} catch {
+			return false;
+		}
+		const record = records[hashOf(text)];
+		return (
+			record !== undefined &&
+			record.problem === undefined &&
+			Array.isArray(record.pages) &&
+			record.pages.length > 0
+		);
+	});
 }
 
 /** The record of the files that the build has checked, by a hash of their text. */
@@ -562,7 +652,7 @@ function readCache(file: string, key: string): FormCache {
 
 /** The way to write the normal form, which the warnings of the build name. */
 export const NORMALIZE_HINT =
-	"The command Normalize Section Files, or the mode normalize of the command line, writes every slide file in that form once, with no change to a cell";
+	"The command Normalize Section Files, or the mode normalize of the command line, writes every section file in that form once, with no change to a cell";
 
 /**
  * The warnings of the build on the files that are not in the normal form, each naming the pages

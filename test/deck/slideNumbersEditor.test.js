@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const { after, test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
 const { page, drawing } = require("./deckHelpers");
-const { serveEditor, openerBridge, editorAddress } = require("./editorServer");
+const { serveEditor, openerBridge, editorAddress, slidePlugins } = require("./editorServer");
 
 const browser = loadTsModule("deck/deckBrowser.ts");
 
@@ -65,8 +65,9 @@ const DECK = outline(1, "sections/2-results.drawio.xml", [
 
 /**
  * Opens the editor with the plugins of the numbers, and returns the page, with the events that the
- * plugins send in `window.sent`, the autosaves of draw.io counted in `window.autosaves`, and the
- * images that Copy as Image would write in `window.copied`.
+ * plugins send in `window.sent`, the autosaves of draw.io counted in `window.autosaves`, the
+ * images that Copy as Image would write in `window.copied`, and the arguments of the exports of
+ * draw.io to PNG and SVG in `window.exported`.
  */
 async function openEditor(launched, baseUrl) {
 	const editorPage = await launched.newPage({ viewport: { width: 1400, height: 900 } });
@@ -77,6 +78,14 @@ async function openEditor(launched, baseUrl) {
 		// The clipboard of the headless browser is out of reach, so Copy as Image records the image
 		// that it would copy.
 		window.copied = [];
+		// The exports of draw.io to PNG and SVG record their arguments in place of a download.
+		window.exported = [];
+		EditorUi.prototype.exportImage = function () {
+			window.exported.push(["image", ...arguments]);
+		};
+		EditorUi.prototype.exportSvg = function () {
+			window.exported.push(["svg", ...arguments]);
+		};
 		EditorUi.prototype.copyImage = function (cells) {
 			window.copied.push(
 				mxUtils.getXml(
@@ -86,7 +95,7 @@ async function openEditor(launched, baseUrl) {
 			);
 		};
 	});
-	for (const plugin of ["slide-name-rules.js", "deck-numbering.js", "slide-numbers.plugin.js"]) {
+	for (const plugin of slidePlugins(["slide-name-rules.js", "deck-numbering.js", "slide-numbers.plugin.js"])) {
 		await editorPage.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
 	}
 	await editorPage.addScriptTag({
@@ -391,5 +400,92 @@ test("Copy as Image of a page that draws a number asks first, and a selection wi
 		await copyAsImage();
 		assert.equal(await editorPage.locator("[data-slide-number-dialog]").count(), 0);
 		assert.equal(await editorPage.evaluate(() => window.copied.length), 2);
+	});
+});
+
+test("the command Convert arms the placeholders without a dialog, and the editor draws the numbers again after the end", async (t) => {
+	await withEditor(t, async (editorPage) => {
+		await load(editorPage, FILE);
+		await sendOutline(editorPage, DECK);
+		await editorPage.evaluate(() =>
+			window.toEditor({ action: "drawSlidesCodeExportNumbers", phase: "arm", choice: "placeholders" })
+		);
+		assert.equal(await editorPage.locator("[data-slide-number-dialog]").count(), 0);
+		assert.match(await pageSvg(editorPage), /%slide%\/%slides%/);
+		assert.equal((await numberLabel(editorPage)).drawn, "3/3");
+		await askExport(editorPage, "end", "convert-end");
+		assert.match(await pageSvg(editorPage), /3\/3/);
+		// A choice that the plugin does not know arms nothing.
+		await editorPage.evaluate(() =>
+			window.toEditor({ action: "drawSlidesCodeExportNumbers", phase: "arm", choice: "roman" })
+		);
+		assert.match(await pageSvg(editorPage), /3\/3/);
+	});
+});
+
+test("an export of draw.io asks only when the cells that it draws hold a number, and an export of all the pages to SVG asks nothing", async (t) => {
+	await withEditor(t, async (editorPage) => {
+		await load(editorPage, FILE);
+		await sendOutline(editorPage, DECK);
+		const exportWith = (name, args) =>
+			editorPage.evaluate(([key, given]) => window.testUi[key](...given), [name, args]);
+		const select = (id) =>
+			editorPage.evaluate((cellId) => {
+				const graph = window.testUi.editor.graph;
+				graph.setSelectionCell(graph.getModel().getCell(cellId));
+			}, id);
+		const dialogs = () => editorPage.locator("[data-slide-number-dialog]").count();
+		const exported = () => editorPage.evaluate(() => window.exported.length);
+
+		// The selection of a cell without a number, which the export draws alone.
+		await select("plain-plot-1");
+		await exportWith("exportImage", [1, false, false]);
+		assert.equal(await dialogs(), 0);
+		await exportWith("exportSvg", [1, false, null]);
+		assert.equal(await dialogs(), 0);
+		assert.equal(await exported(), 2);
+
+		// The same selection in an export of the whole page, which draws the number.
+		await exportWith("exportImage", [1, false, true]);
+		assert.equal(await dialogs(), 1);
+		await editorPage.locator('[data-slide-number-dialog] button[data-choice="numbers"]').click();
+		assert.equal(await exported(), 3);
+
+		// The selection of the number cell.
+		await select("number-plot-1");
+		await exportWith("exportSvg", [1, false, false]);
+		assert.equal(await dialogs(), 1);
+		await editorPage.locator('[data-slide-number-dialog] button[data-choice="cancel"]').click();
+		assert.equal(await exported(), 3);
+
+		// An export of all the pages to SVG, whose 18th argument is allPages.
+		const allPages = Array(18).fill(null);
+		allPages[0] = 1;
+		allPages[2] = true;
+		allPages[17] = true;
+		await exportWith("exportSvg", allPages);
+		assert.equal(await dialogs(), 0);
+		assert.equal(await exported(), 4);
+	});
+});
+
+test("a merge of the pages draws the labels of the current page again", async (t) => {
+	await withEditor(t, async (editorPage) => {
+		await load(editorPage, FILE);
+		await sendOutline(editorPage, DECK);
+		const drawnPlain = () =>
+			editorPage.evaluate(() => {
+				const graph = window.testUi.editor.graph;
+				return graph.view.getState(graph.getModel().getCell("plain-plot-1")).text.value;
+			});
+		// The value changes outside the model, as a merge of the pages leaves the cells.
+		await editorPage.evaluate(() => {
+			window.testUi.editor.graph.getModel().getCell("plain-plot-1").value = "Now %slide%";
+		});
+		assert.equal(await drawnPlain(), "Plain words");
+		await editorPage.evaluate(() =>
+			window.testUi.editor.fireEvent(new mxEventObject("pagesPatched"))
+		);
+		assert.equal(await drawnPlain(), "Now 3");
 	});
 });

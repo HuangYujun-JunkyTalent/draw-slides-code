@@ -7,14 +7,17 @@
  * The outline holds the section files as they are on disk, each page with its id and its name,
  * because the build reads the disk, and the numbers in the editor are the numbers that the build
  * gives. The outline also names the section files whose documents in VS Code have unsaved
- * changes, so that the editor can warn that the numbers leave those changes out.
+ * changes, so that the editor can warn that the numbers leave those changes out, and the section
+ * files that the last build found out of the form of the editor, so that the editor can warn that
+ * a click on one of their pages changes the file.
  *
  * The slide plugins number the pages from the outline, and the editor sends back the place of its
  * current page, which the status bar shows while the editor is active, as `slideNumbers.ts` says.
  *
  * One watch per deck folder reads the outline again after a save, after a section file is added,
- * renamed, deleted or changed outside VS Code, after a document of a section file is closed, and
- * after a document of a section file gains or loses unsaved changes. The watch sends the outline
+ * renamed, deleted or changed outside VS Code, after a build writes the cache of the forms, after
+ * a document of a section file is closed, and after a document of a section file gains or loses
+ * unsaved changes. The watch sends the outline
  * to each editor of a section file of the deck when the outline differs from the one sent before,
  * and at the event init of the editor, which a reload of the webview sends again.
  *
@@ -32,33 +35,26 @@ import {
 	workspace,
 } from "vscode";
 import { DeckError } from "../deck/deckError";
+import { filesOutOfForm, FORM_CACHE } from "../deck/slideFileForms";
 import {
 	configSetting,
-	findSlidesLocation,
+	deckSlidesLocation,
+	isSectionFileName,
 	readDeckConfigOrDefaults,
 	readLocationFiles,
 	SlidesLocation,
 	SUFFIX,
 } from "../deck/deckFiles";
 import {
+	noteDeckOutline,
 	SlideNumberPanel,
 	SlideNumberStatus,
 	SlidePositionSource,
 } from "./slideNumbers";
 
 /**
- * The plugins of the slides in `drawio-custom-plugins/slides/`, in the order of loading:
- * `deck-files.js` before `deck-pictures.plugin.js`, `language-check.plugin.js` and
- * `media.plugin.js`, `graph-hooks.js` before `deck-color-links.plugin.js`,
- * `single-page.plugin.js`, `deck-pictures.plugin.js` and `slide-navigator.plugin.js`,
- * `slide-settings.js` before `math-definitions.plugin.js`, `deck-colors.plugin.js`,
- * `deck-color-links.plugin.js`, `deck-colors-section.plugin.js`, `deck-styles-section.plugin.js`
- * and `list-styles.plugin.js`, `slide-name-rules.js` before `deck-numbering.js`,
- * `slide-numbers.plugin.js`, `slide-navigator.plugin.js` and `insert-slide.plugin.js`,
- * `deck-numbering.js` before `slide-numbers.plugin.js` and `slide-navigator.plugin.js`,
- * `deck-style-rules.js` before `deck-styles-section.plugin.js`, `list-marker-rules.js` before
- * `list-styles.plugin.js` and `slide-navigator.plugin.js`, and `media-bar.js` before
- * `media.plugin.js`, which use them.
+ * The plugins of the slides in `drawio-custom-plugins/slides/`, in the order of loading, which
+ * keeps each order of `SLIDE_PLUGIN_USERS`.
  */
 export const SLIDE_PLUGINS = [
 	"deck-files.js",
@@ -87,6 +83,50 @@ export const SLIDE_PLUGINS = [
 	"media-bar.js",
 	"media.plugin.js",
 ];
+
+/**
+ * The plugins that load after each plain script of `SLIDE_PLUGINS`, because they use the globals
+ * that it defines. The test of the session checks each of these orders in `SLIDE_PLUGINS`.
+ */
+export const SLIDE_PLUGIN_USERS: Readonly<Record<string, readonly string[]>> = {
+	"deck-files.js": [
+		"deck-pictures.plugin.js",
+		"language-check.plugin.js",
+		"media.plugin.js",
+	],
+	"graph-hooks.js": [
+		"deck-color-links.plugin.js",
+		"single-page.plugin.js",
+		"deck-pictures.plugin.js",
+		"slide-numbers.plugin.js",
+		"slide-navigator.plugin.js",
+	],
+	"slide-settings.js": [
+		"math-definitions.plugin.js",
+		"deck-colors.plugin.js",
+		"deck-color-links.plugin.js",
+		"deck-colors-section.plugin.js",
+		"deck-styles-section.plugin.js",
+		"list-styles.plugin.js",
+		"slide-navigator.plugin.js",
+	],
+	"slide-name-rules.js": [
+		"deck-numbering.js",
+		"slide-numbers.plugin.js",
+		"slide-navigator.plugin.js",
+		"insert-slide.plugin.js",
+	],
+	"deck-numbering.js": [
+		"slide-numbers.plugin.js",
+		"slide-navigator.plugin.js",
+	],
+	"deck-style-rules.js": ["deck-styles-section.plugin.js"],
+	"list-marker-rules.js": [
+		"list-styles.plugin.js",
+		"slide-navigator.plugin.js",
+	],
+	"media-bar.js": ["media.plugin.js"],
+};
 
 /** The wait after a change of the files of a deck, so that the deletion and the creation of a rename give one outline. */
 const OUTLINE_DELAY = 100;
@@ -120,11 +160,13 @@ export interface DeckSessionPanel extends SlideNumberPanel {
 	reveal?(): void;
 }
 
-/** The editor of a section file in the session of its deck. */
+/** The editor of a drawing in the session of its deck, which the watch of the deck shares. */
 interface DeckEditor {
+	/** The path of the drawing. */
+	readonly file: string;
 	readonly client: DeckSessionClient;
 	readonly panel: DeckSessionPanel;
-	/** Whether the page of the editor has sent the event init, after which it reads a selection. */
+	/** Whether the page of the editor has sent the event init, after which it reads the outline and a selection. */
 	isListening: boolean;
 }
 
@@ -133,6 +175,8 @@ export interface SavedDeck {
 	/** The slides folder or the multi-page file of the deck, or undefined when it holds neither. */
 	readonly location: SlidesLocation | undefined;
 	readonly sections: DeckOutlineSection[];
+	/** The section files that the last build found out of the form of the editor, relative to the deck folder. */
+	readonly outOfForm: string[];
 	readonly problem?: string;
 }
 
@@ -146,19 +190,19 @@ function relativeToDeck(deckFolder: string, file: string): string {
  * each page with its id and its name, or the problem that stops the deck from reading.
  */
 export function readSavedDeck(deckFolder: string): SavedDeck {
-	const config = readDeckConfigOrDefaults(deckFolder);
-	const location = findSlidesLocation(
-		deckFolder,
-		configSetting("slides-dir", undefined, config)!,
-		configSetting("deck", undefined, config)!
-	);
+	const location = deckSlidesLocation(deckFolder);
 	if (location === undefined) {
-		return { location, sections: [] };
+		return { location, sections: [], outOfForm: [] };
 	}
 	try {
+		const files = readLocationFiles(location);
 		return {
 			location,
-			sections: readLocationFiles(location).map((found) => ({
+			outOfForm: filesOutOfForm(
+				deckFolder,
+				files.map((found) => found.file)
+			).map((file) => relativeToDeck(deckFolder, file)),
+			sections: files.map((found) => ({
 				file: relativeToDeck(deckFolder, found.file),
 				number: found.section,
 				name: found.sectionName,
@@ -170,7 +214,12 @@ export function readSavedDeck(deckFolder: string): SavedDeck {
 		};
 	} catch (error) {
 		if (error instanceof DeckError) {
-			return { location, sections: [], problem: error.message };
+			return {
+				location,
+				sections: [],
+				outOfForm: [],
+				problem: error.message,
+			};
 		}
 		throw error;
 	}
@@ -185,7 +234,8 @@ export function isSectionFileOf(
 		return false;
 	}
 	return location.isFolder
-		? path.dirname(file) === location.location && file.endsWith(SUFFIX)
+		? path.dirname(file) === location.location &&
+				isSectionFileName(path.basename(file))
 		: file === location.location;
 }
 
@@ -193,8 +243,8 @@ export function isSectionFileOf(
 export class DeckSessions {
 	private readonly watches = new Map<string, DeckOutlineWatch>();
 	private readonly status = new SlideNumberStatus();
-	/** The editor of each drawing of a deck, by the path of the drawing. */
-	private readonly editors = new Map<string, DeckEditor>();
+	/** The editors of the drawings of the decks, two of them for a drawing open twice. */
+	private readonly editors = new Set<DeckEditor>();
 	/** The page that the editor of a drawing selects at its next event init, by the path of the drawing. */
 	private readonly selections = new Map<
 		string,
@@ -231,25 +281,22 @@ export class DeckSessions {
 			this.watches.get(key) ??
 			new DeckOutlineWatch(key, this.log, this.delay);
 		this.watches.set(key, watch);
-		const leave = watch.join(drawing.fsPath, client);
+		const editor: DeckEditor = {
+			file: drawing.fsPath,
+			client,
+			panel,
+			isListening: false,
+		};
+		this.editors.add(editor);
+		// The watch sends the outline at the event init, and then the editor takes its selection.
+		const leave = watch.join(editor, () => this.selectPending(editor));
 		const untrack = this.status.track(client, panel);
-		const editor: DeckEditor = { client, panel, isListening: false };
-		this.editors.set(drawing.fsPath, editor);
-		// The outline of the watch reaches the editor before the selection of a page.
-		const subscriptions = [
-			client.onInit.sub(() => {
-				editor.isListening = true;
-				this.selectPending(drawing.fsPath, editor);
-			}),
-			client.onOpenSlide?.sub(({ file, page }) =>
-				this.openSlide(watch, file, page)
-			),
-		];
+		const subscription = client.onOpenSlide?.sub(({ file, page }) =>
+			this.openSlide(watch, file, page)
+		);
 		panel.onDidDispose(() => {
-			subscriptions.forEach((subscription) => subscription?.dispose());
-			if (this.editors.get(drawing.fsPath) === editor) {
-				this.editors.delete(drawing.fsPath);
-			}
+			subscription?.dispose();
+			this.editors.delete(editor);
 			untrack();
 			leave();
 			if (watch.isEmpty) {
@@ -282,7 +329,11 @@ export class DeckSessions {
 			...(typeof page.pageId === "string" ? { pageId: page.pageId } : {}),
 			pageName: page.pageName,
 		};
-		const editor = this.editors.get(target);
+		const editors = [...this.editors].filter(
+			(candidate) => candidate.file === target
+		);
+		const editor =
+			editors.find((candidate) => candidate.isListening) ?? editors[0];
 		if (editor?.isListening) {
 			editor.panel.reveal?.();
 			editor.client.selectDeckPage(selection);
@@ -325,26 +376,19 @@ export class DeckSessions {
 		}
 	}
 
-	/** Gives the editor of the drawing the page kept for it, once. */
-	private selectPending(drawing: string, editor: DeckEditor): void {
-		const kept = this.selections.get(drawing);
+	/** Gives the editor the page kept for its drawing, once. */
+	private selectPending(editor: DeckEditor): void {
+		const kept = this.selections.get(editor.file);
 		if (kept !== undefined) {
-			this.dropSelection(drawing);
+			this.dropSelection(editor.file);
 			editor.client.selectDeckPage(kept.page);
 		}
 	}
 }
 
-/** An editor of a drawing of the deck. */
-interface Member {
-	readonly file: string;
-	/** Whether the page of the editor has sent the event init, after which it reads the outline. */
-	isListening: boolean;
-}
-
 /** The watch of the outline of one deck folder, shared by the open drawings of the deck. */
 class DeckOutlineWatch {
-	private readonly members = new Map<DeckSessionClient, Member>();
+	private readonly members = new Set<DeckEditor>();
 	private readonly disposables: Disposable[];
 	/** The deck as last read from disk, or undefined before the first read. */
 	private saved: SavedDeck | undefined;
@@ -368,6 +412,7 @@ class DeckOutlineWatch {
 		const patterns = [
 			`${configSetting("slides-dir", undefined, config)}/*${SUFFIX}`,
 			configSetting("deck", undefined, config)!,
+			FORM_CACHE.split(path.sep).join("/"),
 		];
 		const watchers = patterns.map((pattern) => {
 			const watcher = workspace.createFileSystemWatcher(
@@ -417,22 +462,25 @@ class DeckOutlineWatch {
 		return path.join(this.deckFolder, ...file.split("/"));
 	}
 
-	/** Adds the editor of the drawing, and returns the function that takes it out. */
-	public join(file: string, client: DeckSessionClient): () => void {
-		const member: Member = { file, isListening: false };
-		this.members.set(client, member);
-		const subscription = client.onInit.sub(() => {
-			member.isListening = true;
+	/**
+	 * Adds the editor, which at each event init receives the outline and then calls `listening`,
+	 * and returns the function that takes it out.
+	 */
+	public join(editor: DeckEditor, listening: () => void): () => void {
+		this.members.add(editor);
+		const subscription = editor.client.onInit.sub(() => {
+			editor.isListening = true;
 			const { outline, isNew } = this.outline();
 			if (outline !== undefined && isNew) {
 				this.sendAll(outline);
 			} else if (outline !== undefined) {
-				this.send(client, member, outline);
+				this.send(editor, outline);
 			}
+			listening();
 		});
 		return () => {
 			subscription.dispose();
-			this.members.delete(client);
+			this.members.delete(editor);
 		};
 	}
 
@@ -490,7 +538,7 @@ class DeckOutlineWatch {
 			);
 			return { outline: undefined, isNew: false };
 		}
-		const { location, sections, problem } = this.saved;
+		const { location, sections, outOfForm, problem } = this.saved;
 		if (problem !== undefined && problem !== this.loggedProblem) {
 			this.log(`The outline of the deck ${this.deckFolder}: ${problem}`);
 		}
@@ -513,6 +561,7 @@ class DeckOutlineWatch {
 		const body = {
 			sections,
 			unsaved,
+			...(outOfForm.length === 0 ? {} : { outOfForm }),
 			...(problem === undefined ? {} : { problem }),
 		};
 		const content = JSON.stringify(body);
@@ -533,25 +582,23 @@ class DeckOutlineWatch {
 
 	/** Sends the outline to each editor that listens and whose drawing is a section file of the deck. */
 	private sendAll(outline: Omit<DeckOutline, "currentFile">): void {
-		this.members.forEach((member, client) =>
-			this.send(client, member, outline)
-		);
+		this.members.forEach((editor) => this.send(editor, outline));
 	}
 
 	/** Sends the outline to the editor when it listens and its drawing is a section file of the deck. */
 	private send(
-		client: DeckSessionClient,
-		member: Member,
+		editor: DeckEditor,
 		outline: Omit<DeckOutline, "currentFile">
 	): void {
 		if (
-			member.isListening &&
-			isSectionFileOf(this.saved?.location, member.file)
+			editor.isListening &&
+			isSectionFileOf(this.saved?.location, editor.file)
 		) {
-			client.updateDeckOutline({
+			editor.client.updateDeckOutline({
 				...outline,
-				currentFile: relativeToDeck(this.deckFolder, member.file),
+				currentFile: relativeToDeck(this.deckFolder, editor.file),
 			});
+			noteDeckOutline(editor.client);
 		}
 	}
 }

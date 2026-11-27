@@ -19,7 +19,10 @@ import {
 	DrawioClientOptions,
 } from "./DrawioClient";
 import { DrawioBinaryDocument } from "./DrawioEditorProviderBinary";
-import { withExportNumbers } from "./DrawioClient/slideNumbers";
+import {
+	withExportNumbers,
+	withPlaceholderNumbers,
+} from "./DrawioClient/slideNumbers";
 import { BufferImpl } from "./utils/buffer";
 import { registerFailableCommand } from "./utils/registerFailableCommand";
 
@@ -416,7 +419,12 @@ export class DrawioEditor {
 			return;
 		}
 
-		const buffer = await this.drawioClient.export(targetExtension);
+		// The picture of the converted file draws the tokens of the slide number, as its XML holds them
+		const buffer = await withPlaceholderNumbers(
+			this.drawioClient,
+			targetExtension,
+			() => this.drawioClient.export(targetExtension)
+		);
 
 		const sourceUri = this.document.document.uri;
 		const oldContent = await workspace.fs.readFile(sourceUri);

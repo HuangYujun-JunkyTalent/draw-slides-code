@@ -2,9 +2,10 @@
  * The modes of the build of a deck, one function each, which the commands of the extension and
  * the command line run: `buildDeck` writes the HTML file and the PDF, `buildDeckHtml` the HTML
  * file alone, `buildDeckPdf` the PDF alone, `watchDeck` the HTML file again after every save,
- * `reportDeckOutline` reports the sections, the slides and their pages, `checkDeck` checks the spelling and the grammar of the labels, `embedDeckPictures` writes
- * the pictures of `assets/` into the slide files, and `normalizeDeckSlideFiles` writes the slide
- * files in the form of the editor, as `slideFileForms.ts` says.
+ * `reportDeckOutline` reports the sections, the slides and their pages, `checkDeck` checks the
+ * spelling and the grammar of the labels, `embedDeckPictures` writes the pictures of `assets/`
+ * into the slide files, and `normalizeDeckSlideFiles` writes the section files in the form of the
+ * editor, as `slideFileForms.ts` says.
  *
  * A build joins the section files into `build/assembled.drawio.xml`, as `deckAssembly.ts` says,
  * after taking the pictures of the embedded pages, and exports each page to an SVG in
@@ -22,9 +23,9 @@
  *         ├── outline.json                the bookmarks of the PDF
  *         ├── export-cache/               the SVG of each page, kept for the next build
  *         ├── page-snapshots/             a picture of each embedded page
- *         └── slide-file-forms.json       the form of each slide file, kept for the next build
+ *         └── slide-file-forms.json       the form of each section file, kept for the next build
  *
- * A build also warns of each slide file that is not in the form that the editor writes, which
+ * A build also warns of each section file that is not in the form that the editor writes, which
  * the editor would rewrite at the first page selection, as `slideFileForms.ts` says.
  *
  * The HTML file and the PDF take the name of the deck folder, unless the caller names them. The
@@ -93,13 +94,12 @@ import {
 	SlideFileForm,
 	slideFileFormWarnings,
 	writeNormalForms,
+	FORM_CACHE,
 } from "./slideFileForms";
 import { readMissingCommands } from "./texDefinitions";
 
 /** The folder of the SVGs, below the deck folder. */
 const SLIDES = path.join("build", "slides");
-/** The cache of the forms of the slide files, below the deck folder. */
-const FORM_CACHE = path.join("build", "slide-file-forms.json");
 const MATHJAX_COMMANDS = "mathjax-commands.tex";
 const LIST_MARKER_RULES = "list-marker-rules.js";
 const DECK_STYLE_RULES = "deck-style-rules.js";
@@ -217,7 +217,7 @@ function readSlides(
 }
 
 /**
- * Warns of each slide file that is not in the form of the editor. A check that cannot run, such
+ * Warns of each section file that is not in the form of the editor. A check that cannot run, such
  * as without the editor of draw.io in the folder of the extension, is a warning as well, and the
  * build goes on.
  */
@@ -246,7 +246,7 @@ async function reportSlideFileForms(
 			throw error;
 		}
 		reportWarnings(options.reporter, [
-			`the check of the form of the slide files did not run: ${failureText(
+			`the check of the form of the section files did not run: ${failureText(
 				error
 			)}`,
 		]);
@@ -611,7 +611,7 @@ export function embedDeckPictures(options: DeckBuildOptions): void {
 }
 
 /**
- * Reads the form of each slide file of the deck in the draw.io editor of the headless browser, as
+ * Reads the form of each section file of the deck in the draw.io editor of the headless browser, as
  * `slideFileForms.ts` says.
  */
 export function readDeckSlideFileForms(
@@ -629,7 +629,7 @@ export function readDeckSlideFileForms(
 }
 
 /**
- * Writes each slide file of the deck that is not in the form of the editor in that form, or only
+ * Writes each section file of the deck that is not in the form of the editor in that form, or only
  * reports those files when `isWritten` is false, and returns the forms. The report names each
  * file written or out of the form, and warns of each file without that form.
  */

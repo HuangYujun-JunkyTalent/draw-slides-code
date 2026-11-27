@@ -8,7 +8,9 @@ const standIn = require("../vscodeStandIn");
 const { folderWith, page, drawing } = require("../deck/deckHelpers");
 
 useStandIn("vscode", standIn.vscode);
-const { slideStatus, withExportNumbers } = loadTsModule("DrawioClient/slideNumbers.ts");
+const { slideStatus, withExportNumbers, withPlaceholderNumbers, noteDeckOutline } = loadTsModule(
+	"DrawioClient/slideNumbers.ts"
+);
 const { DeckSessions } = loadTsModule("DrawioClient/deckSession.ts");
 const { Uri } = standIn.vscode;
 
@@ -81,17 +83,25 @@ test("the status bar warns when a section file has unsaved changes", () => {
 	);
 });
 
-/** A client whose answers to the choice of the slide number are given, and that records the calls. */
-function exportClient(choice) {
+/**
+ * A client whose answers to the choice of the slide number are given, and that records the calls.
+ * It has received an outline of its deck unless `outlined` is false.
+ */
+function exportClient(choice, outlined = true) {
 	const calls = [];
-	return {
+	const client = {
 		calls,
 		chooseExportNumbers: () => {
 			calls.push("choose");
 			return Promise.resolve(choice);
 		},
+		armExportNumbers: (armed) => calls.push(`arm ${armed}`),
 		endExportNumbers: () => calls.push("end"),
 	};
+	if (outlined) {
+		noteDeckOutline(client);
+	}
+	return client;
 }
 
 test("an export to PNG or SVG asks for the slide number first, ends the choice after the export, and stops when the dialog closes", async () => {
@@ -124,6 +134,36 @@ test("an export to PNG or SVG asks for the slide number first, ends the choice a
 
 	const drawio = exportClient("numbers");
 	await withExportNumbers(drawio, ".drawio", async () => drawio.calls.push("export"));
+	assert.deepEqual(drawio.calls, ["export"]);
+
+	const outside = exportClient("numbers", false);
+	await withExportNumbers(outside, ".png", async () => outside.calls.push("export"));
+	assert.deepEqual(outside.calls, ["export"]);
+});
+
+test("the export of the command Convert draws the placeholders without a dialog, and a drawing outside a deck exports as it is", async () => {
+	const converted = exportClient("numbers");
+	assert.equal(
+		await withPlaceholderNumbers(converted, ".drawio.svg", async () => {
+			converted.calls.push("export");
+			return "picture";
+		}),
+		"picture"
+	);
+	assert.deepEqual(converted.calls, ["arm placeholders", "export", "end"]);
+
+	const failing = exportClient("numbers");
+	await assert.rejects(
+		withPlaceholderNumbers(failing, ".drawio.png", () => Promise.reject(new Error("no image")))
+	);
+	assert.deepEqual(failing.calls, ["arm placeholders", "end"]);
+
+	const outside = exportClient("numbers", false);
+	await withPlaceholderNumbers(outside, ".drawio.svg", async () => outside.calls.push("export"));
+	assert.deepEqual(outside.calls, ["export"]);
+
+	const drawio = exportClient("numbers");
+	await withPlaceholderNumbers(drawio, ".drawio", async () => drawio.calls.push("export"));
 	assert.deepEqual(drawio.calls, ["export"]);
 });
 

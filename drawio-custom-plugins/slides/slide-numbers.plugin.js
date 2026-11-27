@@ -16,21 +16,26 @@
 // An image of the current page, which Copy as Image, Copy as SVG, the export of draw.io to PNG or
 // SVG and the command Export of the extension draw from the labels on screen, first asks in a dialog
 // whether the image shows the numbers, the tokens or no label in place of a label that holds a
-// token.  The dialog opens only when the current page draws a number, and it offers the last choice
-// first.  The command Export of the extension asks through the action drawSlidesCodeExportNumbers,
-// with the phase choose before its export and the phase end after it.
+// token.  The dialog opens only when the cells that the image draws hold a number, and it offers
+// the last choice first.  An export of draw.io to SVG of all the pages asks nothing and draws the
+// numbers on the current page alone.  The command Export of the extension asks through the action drawSlidesCodeExportNumbers,
+// with the phase choose before its export and the phase end after it.  The command Convert sets
+// the choice placeholders with the phase arm, without a dialog, so that the picture of the
+// converted file holds the tokens that its XML holds.
 //
 // After a new numbering and after a switch of pages, the plugin sends the extension the event
 // drawSlidesCodeSlidePosition with the place of the current page in the deck, for the status bar.
 //
+// A page that a plugin draws in a temporary graph through applySlideGraphHooks of graph-hooks.js
+// with the id of the page, such as a preview of the Slides list, draws the numbers of that page.
+//
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
 // drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
-// without asking, after slide-name-rules.js and deck-numbering.js.
+// without asking, after graph-hooks.js, slide-name-rules.js and deck-numbering.js.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.
 Draw.loadPlugin(function (ui) {
-  var EXPORT_PREFIX = '{"action":"drawSlidesCodeExportNumbers"';
   var CHOICES = ['numbers', 'placeholders', 'nothing'];
   var rules = slideNameRules();
   var graph = ui.editor.graph;
@@ -42,10 +47,6 @@ Draw.loadPlugin(function (ui) {
   var measuring = 0;
   var drawnLabels = null;
   var sentPosition = null;
-
-  function holdsToken(text) {
-    return typeof text == 'string' && (text.indexOf('%slide%') >= 0 || text.indexOf('%slides%') >= 0);
-  }
 
   // The numbered page of the saved deck with the id of the current page, or null.
   function currentEntry() {
@@ -70,7 +71,7 @@ Draw.loadPlugin(function (ui) {
   renderer.getLabelValue = function () {
     var value = getLabelValue.apply(this, arguments);
 
-    if (measuring > 0 || drawn == 'placeholders' || !holdsToken(value)) {
+    if (measuring > 0 || drawn == 'placeholders' || !rules.holdsNumberTokens(value)) {
       return value;
     }
 
@@ -82,6 +83,28 @@ Draw.loadPlugin(function (ui) {
 
     return drawn == 'nothing' ? '' : rules.fillNumbers(value, labels);
   };
+
+  // A page drawn in a temporary graph, such as a preview of the Slides list, draws the numbers of
+  // the page of its id in the saved deck, as the page draws them in the editor.
+  if (typeof addSlideGraphHook == 'function') {
+    addSlideGraphHook(function (other, pageId) {
+      var numbering = deckNumbering();
+      var entry = numbering != null && pageId != null ? numbering.pagesById[pageId] : null;
+
+      if (other == graph || entry == null || entry.labels == null) {
+        return;
+      }
+
+      var otherRenderer = other.cellRenderer;
+      var otherGetLabelValue = otherRenderer.getLabelValue;
+
+      otherRenderer.getLabelValue = function () {
+        var value = otherGetLabelValue.apply(this, arguments);
+
+        return rules.holdsNumberTokens(value) ? rules.fillNumbers(value, entry.labels) : value;
+      };
+    });
+  }
 
   ['getPreferredSizeForCell', 'updateAutosizeTextFontSize'].forEach(function (name) {
     var measure = graph[name];
@@ -106,7 +129,7 @@ Draw.loadPlugin(function (ui) {
 
     roots.forEach(function (root) {
       model.getDescendants(root).forEach(function (cell) {
-        if (found.indexOf(cell) < 0 && holdsToken(graph.convertValueToString(cell))) {
+        if (found.indexOf(cell) < 0 && rules.holdsNumberTokens(graph.convertValueToString(cell))) {
           found.push(cell);
         }
       });
@@ -316,17 +339,34 @@ Draw.loadPlugin(function (ui) {
     }
   }
 
-  // Copy as Image and Copy as SVG draw the selected cells, or the whole page when none is selected,
-  // and the exports of draw.io to PNG and SVG ask for the whole page.
+  // The cells that an image of the function draws: the cells that Copy as Image and Copy as SVG
+  // are given, or the selection that an export of draw.io draws when its argument ignoreSelection
+  // is false, or null with a selection, or else the whole page.
+  function drawnCells(name, args) {
+    if (name == 'copyImage' || name == 'copySvg') {
+      return args[0];
+    }
+
+    var ignoreSelection = args[2];
+
+    return ignoreSelection === false || (ignoreSelection == null && !graph.isSelectionEmpty()) ?
+      graph.getSelectionCells() : null;
+  }
+
+  // An export of draw.io to SVG of all the pages draws the pages other than the current one in
+  // graphs of their own, with the tokens, so the dialog of the current page would mislead.
+  function isExportOfAllPages(name, args) {
+    return name == 'exportSvg' && args[17] == true;
+  }
+
   ['copyImage', 'copySvg', 'exportImage', 'exportSvg'].forEach(function (name) {
     var original = ui[name];
-    var givesCells = name == 'copyImage' || name == 'copySvg';
 
     ui[name] = function () {
       var self = this;
       var args = arguments;
 
-      if (armed != null || !drawsNumber(givesCells ? args[0] : null)) {
+      if (armed != null || isExportOfAllPages(name, args) || !drawsNumber(drawnCells(name, args))) {
         return original.apply(self, args);
       }
 
@@ -340,22 +380,15 @@ Draw.loadPlugin(function (ui) {
     };
   });
 
-  window.addEventListener('message', function (evt) {
-    if (evt.source !== window.opener || typeof evt.data != 'string' ||
-      evt.data.slice(0, EXPORT_PREFIX.length) != EXPORT_PREFIX) {
-      return;
-    }
-
-    var data;
-
-    try {
-      data = JSON.parse(evt.data);
-    } catch (error) {
-      return;
-    }
-
+  onDrawSlidesCodeAction('drawSlidesCodeExportNumbers', function (data) {
     if (data.phase == 'end') {
       armed = null;
+
+      return;
+    }
+
+    if (data.phase == 'arm') {
+      armed = CHOICES.indexOf(data.choice) >= 0 ? data.choice : null;
 
       return;
     }

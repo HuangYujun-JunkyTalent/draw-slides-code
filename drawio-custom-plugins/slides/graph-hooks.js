@@ -9,10 +9,12 @@
 // preview shows the pictures of the deck, the linked colors and the page of a slide as the editor
 // does.
 //
-// The extension loads this file before deck-color-links.plugin.js, single-page.plugin.js,
-// deck-pictures.plugin.js and slide-navigator.plugin.js, and the script defines two global
-// functions.  addSlideGraphHook(hook) adds a hook to the list, and applySlideGraphHooks(graph)
-// calls each hook of the list with the graph, in the order of registration.
+// The extension loads this file before the plugins that use it, as SLIDE_PLUGIN_USERS of
+// src/DrawioClient/deckSession.ts lists them, and the script defines two global functions.
+// addSlideGraphHook(hook) adds a hook to the list, and applySlideGraphHooks(graph, pageId) calls
+// each hook of the list with the graph and the id of the page that the graph draws, in the order
+// of registration.  A hook that depends on the page, such as the slide number of
+// slide-numbers.plugin.js, reads the id.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.
@@ -26,10 +28,10 @@ var applySlideGraphHooks;
     hooks.push(hook);
   };
 
-  applySlideGraphHooks = function (graph) {
+  applySlideGraphHooks = function (graph, pageId) {
     hooks.forEach(function (hook) {
       try {
-        hook(graph);
+        hook(graph, pageId);
       } catch (error) {
         console.error('graph-hooks.js: a hook failed on a graph', error);
       }

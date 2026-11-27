@@ -9,23 +9,27 @@
 // it, and keeps the latest numbering.  An outline of a lower version than the one kept changes
 // nothing.  A drawing that receives no outline, such as a template, has no numbering.
 //
-// The extension loads this file after slide-name-rules.js and before slide-numbers.plugin.js and
-// slide-navigator.plugin.js, and the script defines two global functions.  deckNumbering() returns
-// the latest numbering, or null before the first outline.  onDeckNumbering(listener) calls the
-// listener with each new numbering, in the order of registration.
+// The extension loads this file after slide-name-rules.js and before the plugins that use it, as
+// SLIDE_PLUGIN_USERS of src/DrawioClient/deckSession.ts lists them, and the script defines three
+// global functions.  deckNumbering()
+// returns the latest numbering, or null before the first outline.  onDeckNumbering(listener) calls
+// the listener with each new numbering, in the order of registration.
+// onDrawSlidesCodeAction(action, listener) calls the listener with each action of that name that
+// the extension sends, parsed, which the slide plugins read their actions through.
 //
 // The numbering holds the outline, total and everything, the totals without and with the backup
-// slides, unsaved and problem as the outline gives them, the sections, the section of the drawing
-// as currentSection, and the pages of that section by their ids as pagesById.  Each section holds
-// file, number, name, title, backup, current and its numbered pages, as numberDeck gives them.
+// slides, unsaved, outOfForm and problem as the outline gives them, the sections, the section of
+// the drawing as currentSection, and the pages of that section by their ids as pagesById.  Each
+// section holds file, number, name, title, backup, current and its numbered pages, as numberDeck
+// gives them.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.
 var deckNumbering;
 var onDeckNumbering;
+var onDrawSlidesCodeAction;
 
 (function () {
-  var PREFIX = '{"action":"drawSlidesCodeDeckOutline"';
   var rules = slideNameRules();
   var listeners = [];
   var latest = null;
@@ -39,6 +43,7 @@ var onDeckNumbering;
       total: numbered.total,
       everything: numbered.everything,
       unsaved: outline.unsaved || [],
+      outOfForm: outline.outOfForm || [],
       problem: outline.problem,
       sections: sections.map(function (section, index) {
         return {
@@ -69,22 +74,33 @@ var onDeckNumbering;
     return result;
   }
 
-  // The prefix keeps the load and the merge of a whole drawing, which reach every listener of the
-  // page, from a parse of their text.
-  window.addEventListener('message', function (evt) {
-    if (evt.source !== window.opener || typeof evt.data != 'string' ||
-      evt.data.slice(0, PREFIX.length) != PREFIX) {
-      return;
-    }
+  // The extension writes the name of the action first, so a test of the start of the text keeps
+  // the load and the merge of a whole drawing, which reach every listener of the page, from a
+  // parse of their text.
+  onDrawSlidesCodeAction = function (action, listener) {
+    var prefix = '{"action":' + JSON.stringify(action);
 
-    var data;
+    window.addEventListener('message', function (evt) {
+      if (evt.source !== window.opener || typeof evt.data != 'string' ||
+        evt.data.slice(0, prefix.length) != prefix) {
+        return;
+      }
 
-    try {
-      data = JSON.parse(evt.data);
-    } catch (error) {
-      return;
-    }
+      var data;
 
+      try {
+        data = JSON.parse(evt.data);
+      } catch (error) {
+        return;
+      }
+
+      if (data != null && data.action == action) {
+        listener(data);
+      }
+    });
+  };
+
+  onDrawSlidesCodeAction('drawSlidesCodeDeckOutline', function (data) {
     var outline = data.outline;
 
     if (outline == null || (latest != null && outline.version < latest.version)) {

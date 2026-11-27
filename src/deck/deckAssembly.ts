@@ -28,8 +28,7 @@ import {
 	numberSlides,
 	PAGE_NAME,
 	readDeckConfig,
-	readSectionFolder,
-	readSingleFile,
+	readLocationFiles,
 	repeatedNames,
 	Section,
 	sectionPages,
@@ -164,9 +163,7 @@ export function readDeckSlides(
 	}
 	let pages: DeckPage[];
 	try {
-		pages = found.isFolder
-			? readSectionFolder(found.location)
-			: readSingleFile(found.location);
+		pages = readLocationFiles(found).flatMap((file) => file.pages);
 	} catch (error) {
 		if (error instanceof DeckError) {
 			throw new DeckError(`${found.location}: ${error.message}`);

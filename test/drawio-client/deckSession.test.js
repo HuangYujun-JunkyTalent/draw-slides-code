@@ -9,7 +9,7 @@ const standIn = require("../vscodeStandIn");
 const { folderWith, page, drawing } = require("../deck/deckHelpers");
 
 useStandIn("vscode", standIn.vscode);
-const { DeckSessions, SLIDE_PLUGINS } = loadTsModule("DrawioClient/deckSession.ts");
+const { DeckSessions, SLIDE_PLUGINS, SLIDE_PLUGIN_USERS } = loadTsModule("DrawioClient/deckSession.ts");
 const { Uri } = standIn.vscode;
 
 /** An event of a client, whose `fire` calls its listeners and whose `listeners` a test reads. */
@@ -280,7 +280,8 @@ test("a reload of the webview receives the outline again, and the last editor of
 		first.client.received.map((outline) => outline.version),
 		[1, 1]
 	);
-	assert.equal(standIn.state().watchers.length, 2);
+	// The watchers of the section files, of the multi-page file and of the cache of the forms.
+	assert.equal(standIn.state().watchers.length, 3);
 
 	first.panel.dispose();
 	assert.equal(standIn.state().watchers.some((watcher) => watcher.disposed), false);
@@ -326,7 +327,7 @@ test("the editor of an export, a drawing outside a deck and a file of another sc
 	);
 });
 
-test("a deck of one multi-page file is section 1, and the editor loads the rules of the names before the plugin that inserts a slide", () => {
+test("a deck of one multi-page file is section 1", () => {
 	standIn.resetState();
 	const deck = folderWith({
 		"package.json": "{}",
@@ -347,32 +348,22 @@ test("a deck of one multi-page file is section 1, and the editor loads the rules
 		},
 	]);
 	assert.equal(client.received[0].currentFile, "slides.drawio.xml");
-	assert.ok(
-		SLIDE_PLUGINS.indexOf("slide-name-rules.js") <
-			SLIDE_PLUGINS.indexOf("insert-slide.plugin.js")
-	);
-	assert.ok(
-		SLIDE_PLUGINS.indexOf("slide-name-rules.js") < SLIDE_PLUGINS.indexOf("deck-numbering.js") &&
-			SLIDE_PLUGINS.indexOf("deck-numbering.js") <
-				SLIDE_PLUGINS.indexOf("slide-numbers.plugin.js")
-	);
 });
 
-test("the editor loads the list of graph hooks before the plugins that add hooks, and the Slides list after the hooks, the numbering and the rules of the list markers", () => {
+test("the editor loads each plain script of the slides before the plugins that use its globals, and each plugin of the folder once", () => {
 	const at = (plugin) => {
 		assert.ok(SLIDE_PLUGINS.includes(plugin), plugin);
 		return SLIDE_PLUGINS.indexOf(plugin);
 	};
-	for (const plugin of [
-		"deck-color-links.plugin.js",
-		"single-page.plugin.js",
-		"deck-pictures.plugin.js",
-		"slide-navigator.plugin.js",
-	]) {
-		assert.ok(at("graph-hooks.js") < at(plugin), plugin);
+	for (const [script, users] of Object.entries(SLIDE_PLUGIN_USERS)) {
+		for (const user of users) {
+			assert.ok(at(script) < at(user), `${script} before ${user}`);
+		}
 	}
-	for (const helper of ["slide-name-rules.js", "deck-numbering.js", "list-marker-rules.js", "slide-settings.js"]) {
-		assert.ok(at(helper) < at("slide-navigator.plugin.js"), helper);
+	assert.equal(new Set(SLIDE_PLUGINS).size, SLIDE_PLUGINS.length);
+	const folder = path.resolve(__dirname, "../../drawio-custom-plugins/slides");
+	for (const plugin of SLIDE_PLUGINS) {
+		assert.ok(fs.existsSync(path.join(folder, plugin)), plugin);
 	}
 });
 
@@ -479,4 +470,66 @@ test("a click opens no file that the saved deck does not name, and an editor tha
 	late.client.init();
 	assert.deepEqual(late.client.selected, []);
 	assert.equal(late.client.received.length, 1);
+});
+
+test("a click on a row of a file open in two editors selects the page in the editor that is left after the other closes", () => {
+	standIn.resetState();
+	const deck = deckWith({
+		"1-opening.drawio.xml": ["title-1"],
+		"2-results.drawio.xml": ["plot-1", "plot-2"],
+	});
+	const sessions = new DeckSessions(() => {}, 0);
+	const opening = openEditor(sessions, deck, "sections/1-opening.drawio.xml");
+	const first = openEditor(sessions, deck, "sections/2-results.drawio.xml");
+	const second = openEditor(sessions, deck, "sections/2-results.drawio.xml");
+	opening.client.init();
+	first.client.init();
+	second.client.init();
+	second.panel.dispose();
+
+	opening.client.openSlide("sections/2-results.drawio.xml", { pageId: "plot-2", pageName: "plot-2" });
+	assert.equal(first.panel.revealed, 1);
+	assert.deepEqual(first.client.selected, [{ pageId: "plot-2", pageName: "plot-2" }]);
+	assert.deepEqual(openedWith(), []);
+});
+
+test("the outline names the section files that the last build found out of the form of the editor, by the texts that the cache of the forms records", async () => {
+	standIn.resetState();
+	const deck = deckWith({
+		"1-opening.drawio.xml": ["title-1"],
+		"2-results.drawio.xml": ["plot-1"],
+	});
+	const hash = (file) =>
+		require("node:crypto")
+			.createHash("sha256")
+			.update(fs.readFileSync(path.join(deck, file), "utf8"))
+			.digest("hex");
+	const writeCache = (files) => {
+		fs.mkdirSync(path.join(deck, "build"), { recursive: true });
+		fs.writeFileSync(
+			path.join(deck, "build", "slide-file-forms.json"),
+			JSON.stringify({ key: "any", files })
+		);
+	};
+	writeCache({
+		[hash("sections/1-opening.drawio.xml")]: { pages: ["title-1"] },
+		[hash("sections/2-results.drawio.xml")]: { pages: [] },
+	});
+	const sessions = new DeckSessions(() => {}, 0);
+	const results = openEditor(sessions, deck, "sections/2-results.drawio.xml");
+	results.client.init();
+	assert.deepEqual(results.client.received[0].outOfForm, ["sections/1-opening.drawio.xml"]);
+
+	// A build that finds every file in the form writes the cache, and the outline names none.
+	writeCache({
+		[hash("sections/1-opening.drawio.xml")]: { pages: [] },
+		[hash("sections/2-results.drawio.xml")]: { pages: [] },
+	});
+	standIn
+		.state()
+		.watchers.find((watcher) => watcher.pattern.pattern === "build/slide-file-forms.json")
+		.fire("change", Uri.file(path.join(deck, "build", "slide-file-forms.json")));
+	await settled();
+	assert.equal(results.client.received.length, 2);
+	assert.equal(results.client.received[1].outOfForm, undefined);
 });

@@ -1,4 +1,4 @@
-// The form in which the editor of the extension writes a slide file, read in the draw.io editor of
+// The form in which the editor of the extension writes a section file, read in the draw.io editor of
 // the submodule through the browser of the build, the mode normalize of the command line that
 // writes it, and the warning of the build on a file out of it.
 const assert = require("node:assert/strict");
@@ -252,7 +252,7 @@ test("a file that the editor does not open has no normal form, and the writing l
 		`${path.normalize(
 			"sections/2-view.drawio.xml"
 		)} written in the form of the editor, which changes the page view-1`,
-		"2 slide files: 1 written in the form of the editor, 0 already in it, 1 without that form",
+		"2 section files: 1 written in the form of the editor, 0 already in it, 1 without that form",
 	]);
 	assert.deepEqual(report.warnings, [
 		`${path.normalize("sections/1-twice.drawio.xml")}: ${
@@ -281,7 +281,7 @@ test("a file that changes on disk after it was read stays as it is", async (t) =
 	);
 });
 
-test("the mode normalize writes the slide files of a deck in the form of the editor, and --check names the files out of it", async (t) => {
+test("the mode normalize writes the section files of a deck in the form of the editor, and --check names the files out of it", async (t) => {
 	const started = await launched(t);
 	if (started === undefined) {
 		return;
@@ -301,7 +301,7 @@ test("the mode normalize writes the slide files of a deck in the form of the edi
 		`${path.normalize(
 			"sections/1-view.drawio.xml"
 		)} is not in the form of the editor, which changes the page view-1`,
-		"2 slide files: 1 not in the form of the editor, 1 already in it",
+		"2 section files: 1 not in the form of the editor, 1 already in it",
 	]);
 	assert.equal(fs.readFileSync(first, "utf8"), outOfForm);
 
@@ -309,7 +309,7 @@ test("the mode normalize writes the slide files of a deck in the form of the edi
 	assert.equal(written.status, commandLine.ExitStatus.DONE);
 	assert.equal(
 		written.out.at(-1),
-		"2 slide files: 1 written in the form of the editor, 1 already in it"
+		"2 section files: 1 written in the form of the editor, 1 already in it"
 	);
 	assert.equal(
 		fs.readFileSync(first, "utf8"),
@@ -325,7 +325,7 @@ test("the mode normalize writes the slide files of a deck in the form of the edi
 	assert.equal((await run(["normalize", folder, "--check"])).status, 0);
 });
 
-test("the build warns of a slide file out of the form with the command that writes it, from the cache for a text checked before", async (t) => {
+test("the build warns of a section file out of the form with the command that writes it, from the cache for a text checked before", async (t) => {
 	const started = await launched(t);
 	if (started === undefined) {
 		return;
@@ -380,7 +380,7 @@ test("the build warns of a slide file out of the form with the command that writ
 	);
 });
 
-test("the comparison of the cells names a cell whose geometry, text or style changes, a cell added, and a new order, and reads an empty page as the root of a new model", async (t) => {
+test("the comparison of the cells names a cell whose geometry, text or style changes, a cell added, a new order, and a changed attribute of a model, and reads an empty page as the root of a new model", async (t) => {
 	const started = await launched(t);
 	if (started === undefined) {
 		return;
@@ -461,6 +461,29 @@ test("the comparison of the cells names a cell whose geometry, text or style cha
 			)
 		),
 		["the order of the cells of the page one-1"]
+	);
+	// The model of a page keeps its attributes, except dx and dy, and gains no size of a page.
+	const withModel = (model) => sectionFile([sectionPage("one-1", model, cells("a"))]);
+	assert.deepEqual(plain(await changedCells(withModel(`dx="12" dy="-30" ${MODEL}`), withModel(MODEL))), []);
+	assert.deepEqual(
+		plain(await changedCells(withModel(MODEL.replace(' math="1"', "")), withModel(MODEL))),
+		[]
+	);
+	assert.deepEqual(
+		plain(
+			await changedCells(
+				withModel(MODEL.replace(' pageWidth="1920" pageHeight="1080"', "")),
+				withModel(MODEL.replace('pageWidth="1920" pageHeight="1080"', 'pageWidth="827" pageHeight="1169"'))
+			)
+		),
+		[
+			"the attribute pageWidth of the model of the page one-1",
+			"the attribute pageHeight of the model of the page one-1",
+		]
+	);
+	assert.deepEqual(
+		plain(await changedCells(withModel(MODEL), withModel(MODEL.replace('math="1"', 'math="0"')))),
+		["the attribute math of the model of the page one-1"]
 	);
 	// A label whose HTML reads the same, and a point that leaves out x="0", are the same cell.
 	const quoted = sectionFile([

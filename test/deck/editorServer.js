@@ -4,19 +4,12 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const { extensionRoot } = require("./deckHelpers");
+const { loadTsModule, useStandIn } = require("../loadTsModule");
 
 const WEBAPP = path.join(extensionRoot, "drawio", "src", "main", "webapp");
 const PLUGINS = path.join(extensionRoot, "drawio-custom-plugins", "slides");
-const TYPES = {
-	".html": "text/html",
-	".js": "text/javascript",
-	".css": "text/css",
-	".svg": "image/svg+xml",
-	".png": "image/png",
-	".json": "application/json",
-	".xml": "application/xml",
-	".txt": "text/plain",
-};
+// The check of the form of the section files opens the editor with the same query and types.
+const { EDITOR_QUERY, CONTENT_TYPES: TYPES } = loadTsModule("deck/slideFileForms.ts");
 
 /** A server of the files of draw.io and of the plugins of the slides, on a free port. */
 function serveEditor() {
@@ -72,12 +65,20 @@ function openerBridge() {
 	};
 }
 
-/**
- * The address of the editor in the embed mode of the extension, in the theme. Without offline=1,
- * draw.io installs Draw.loadPlugin, and stealth=1 keeps it off the network.
- */
+/** The address of the editor in the embed mode of the extension, in the theme. */
 function editorAddress(baseUrl, theme = "kennedy") {
-	return `${baseUrl}/index.html?embed=1&proto=json&spin=0&stealth=1&pwa=0&lang=en&dev=0&ui=${theme}`;
+	return `${baseUrl}/index.html?${EDITOR_QUERY}&ui=${theme}`;
 }
 
-module.exports = { serveEditor, openerBridge, editorAddress };
+/** The plugins of the names in the order in which the extension loads them, from `SLIDE_PLUGINS`. */
+function slidePlugins(names) {
+	useStandIn("vscode", require("../vscodeStandIn").vscode);
+	const { SLIDE_PLUGINS } = loadTsModule("DrawioClient/deckSession.ts");
+	const unknown = names.filter((name) => !SLIDE_PLUGINS.includes(name));
+	if (unknown.length > 0) {
+		throw new Error(`no slide plugin of the names ${unknown.join(", ")}`);
+	}
+	return SLIDE_PLUGINS.filter((name) => names.includes(name));
+}
+
+module.exports = { serveEditor, openerBridge, editorAddress, slidePlugins };

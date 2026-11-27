@@ -120,3 +120,19 @@ test("the template of a deck, which ends in a line separator, is its own formatt
 	assert.equal(formatDrawioXml(text, "\n", text), text);
 	assert.equal(formatDrawioXml(text, "\n", text.trimEnd()), text.trimEnd());
 });
+
+test("the host of the extension takes the place of the host of draw.io, and is added as an attribute of its own to an <mxfile> without one", () => {
+	const { withExtensionHost, EXTENSION_HOST } = loadTsModule("utils/formatDrawioXml.ts");
+	assert.equal(
+		withExtensionHost('<mxfile host="app.diagrams.net" agent="a"><diagram id="1" name="a-1" /></mxfile>'),
+		`<mxfile host="${EXTENSION_HOST}" agent="a"><diagram id="1" name="a-1" /></mxfile>`
+	);
+	assert.equal(
+		withExtensionHost('<mxfile agent="a"><diagram id="1" name="a-1" /></mxfile>'),
+		`<mxfile host="${EXTENSION_HOST}" agent="a"><diagram id="1" name="a-1" /></mxfile>`
+	);
+	assert.equal(
+		withExtensionHost('<mxfile><diagram id="1" name="a-1" /></mxfile>'),
+		`<mxfile host="${EXTENSION_HOST}"><diagram id="1" name="a-1" /></mxfile>`
+	);
+});

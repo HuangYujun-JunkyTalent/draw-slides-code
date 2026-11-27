@@ -22,7 +22,8 @@ export class DocumentTextWriter {
 
 	/**
 	 * Writes the text that `produce` gives, once the writes before it have been applied, and
-	 * resolves when the text is in the document. Two autosaves of the drawing that arrive together
+	 * resolves when the text is in the document. Rejects with `DocumentNotWritten` after VS Code
+	 * refuses the edit, so that a save does not write a document behind the drawing. Two autosaves of the drawing that arrive together
 	 * therefore reach the document in their order, and the span of each is computed from the text
 	 * that the one before it left.
 	 */
@@ -55,7 +56,7 @@ export class DocumentTextWriter {
 				window.showErrorMessage(
 					"Could not apply Draw.io document changes to the underlying document. Try to save again!"
 				);
-				return;
+				throw new DocumentNotWritten();
 			}
 		}
 		this.lastText = output;
@@ -81,5 +82,12 @@ export class DocumentTextWriter {
 		} finally {
 			this.isWriting = false;
 		}
+	}
+}
+
+/** The error of a write whose edit VS Code refused, after the message that asks the user to save again. */
+export class DocumentNotWritten extends Error {
+	constructor() {
+		super("The text of the drawing did not reach its document.");
 	}
 }

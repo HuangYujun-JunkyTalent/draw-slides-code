@@ -427,7 +427,7 @@ test("the command Normalize Section Files writes the section files out of the fo
 	const question = messagesOf("warning").find((shown) => shown.modal);
 	assert.equal(
 		question.text,
-		`Write 2 slide files of ${path.basename(
+		`Write 2 section files of ${path.basename(
 			folder
 		)} in the form that the editor writes?`
 	);
@@ -455,14 +455,14 @@ test("the command Normalize Section Files writes the section files out of the fo
 	);
 	assert.match(
 		lastMessageOf("error").text,
-		/^1 slide file of .* written in the form of the editor, with 1 warning in the output\.$/
+		/^1 section file of .* written in the form of the editor, with 1 warning in the output\.$/
 	);
 
 	resetState({ workspaceFolders: [folder], answers: { warning: ["Write"] } });
 	await runCommand("drawSlidesCode.normalizeSections");
 	assert.equal(
 		lastMessageOf("information").text,
-		`1 slide file of ${path.basename(folder)} written in the form of the editor.`
+		`1 section file of ${path.basename(folder)} written in the form of the editor.`
 	);
 	assert.notEqual(fs.readFileSync(second, "utf8"), secondText);
 
@@ -471,7 +471,7 @@ test("the command Normalize Section Files writes the section files out of the fo
 	assert.equal(messagesOf("warning").length, 0);
 	assert.equal(
 		lastMessageOf("information").text,
-		`Every slide file of ${path.basename(folder)} is in the form of the editor.`
+		`Every section file of ${path.basename(folder)} is in the form of the editor.`
 	);
 });
 

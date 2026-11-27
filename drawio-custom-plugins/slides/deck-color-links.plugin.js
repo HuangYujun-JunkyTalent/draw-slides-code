@@ -13,8 +13,9 @@
 // before it draws the cell, as deck-pictures.plugin.js does, and gives the drawn style the value
 // of each linked color.  It wraps getLabel of the graph in the same way for the linked texts of a
 // label.  The two wraps are a hook of graph-hooks.js, so the previews of the Slides list draw the
-// linked colors as well.  The model keeps the hex values, so a change of a color reaches every open drawing
-// without an edit of the drawing, and the editor draws again after each change of the colors.
+// linked colors as well.  The model keeps the hex values, so a change of a color reaches every
+// open drawing without an edit of the drawing, and the editor draws again after each change of the
+// colors.
 // The extension writes the new values, names and removals into the files of the deck itself.
 //
 // A change of a style through the model takes the link out when the change gives the linked key

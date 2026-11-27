@@ -137,6 +137,11 @@ declare interface DeckOutline {
      * in the order of their section numbers, which `sections` holds as they are on disk.
      */
     unsaved: string[];
+    /**
+     * The section files that the last build found out of the form of the editor, relative to the
+     * deck folder, left out when there is none.
+     */
+    outOfForm?: string[];
     /** The reason why the deck does not read, such as two section files of one number, while `sections` is empty. */
     problem?: string;
 }
@@ -181,12 +186,13 @@ declare interface SlidePosition {
 /**
  * The choice of the slide number in an export of the current page that the extension asks for,
  * `choose`, before it sends the action `export`, and the end of that export, `end`, after which
- * the editor draws the numbers again.
+ * the editor draws the numbers again. The phase `arm` sets the choice without a dialog, as the
+ * command Convert does with `placeholders`, so that the picture of the converted file holds the
+ * tokens that its XML holds.
  */
-declare interface ExportNumbersAction {
-    action: "drawSlidesCodeExportNumbers";
-    phase: "choose" | "end";
-}
+declare type ExportNumbersAction =
+    | { action: "drawSlidesCodeExportNumbers"; phase: "choose" | "end" }
+    | { action: "drawSlidesCodeExportNumbers"; phase: "arm"; choice: ExportNumbersChoice };
 
 /**
  * The answer of `slide-numbers.plugin.js` to the phase `choose`: what the export draws in place of

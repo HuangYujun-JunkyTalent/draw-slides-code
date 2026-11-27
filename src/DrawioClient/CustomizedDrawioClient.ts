@@ -76,9 +76,6 @@ export class CustomizedDrawioClient extends DrawioClient<
 	 */
 	public readonly onOpenSlide = this.onOpenSlideEmitter.asEvent();
 
-	/** Whether the slide plugins have received an outline of the deck, so that they number the slides. */
-	private hasDeckOutline = false;
-
 	public linkSelectedNodeWithData(linkedData: unknown) {
 		this.sendCustomAction({
 			action: "linkSelectedNodeWithData",
@@ -142,7 +139,6 @@ export class CustomizedDrawioClient extends DrawioClient<
 
 	/** Gives the slide plugins the outline of the deck as saved on disk. */
 	public updateDeckOutline(outline: DeckOutlineAction["outline"]): void {
-		this.hasDeckOutline = true;
 		this.sendCustomAction({ action: "drawSlidesCodeDeckOutline", outline });
 	}
 
@@ -163,9 +159,6 @@ export class CustomizedDrawioClient extends DrawioClient<
 	 * slide number, which a dialog of the editor asks when the page draws a number.
 	 */
 	public async chooseExportNumbers(): Promise<ExportNumbersEvent["choice"]> {
-		if (!this.hasDeckOutline) {
-			return "none";
-		}
 		const response = await this.sendCustomActionExpectResponse({
 			action: "drawSlidesCodeExportNumbers",
 			phase: "choose",
@@ -174,6 +167,15 @@ export class CustomizedDrawioClient extends DrawioClient<
 			throw new Error("Invalid Response");
 		}
 		return response.choice;
+	}
+
+	/** Has `slide-numbers.plugin.js` draw the slide number as the choice says in the next export, without a dialog. */
+	public armExportNumbers(choice: ExportNumbersChoice): void {
+		this.sendCustomAction({
+			action: "drawSlidesCodeExportNumbers",
+			phase: "arm",
+			choice,
+		});
 	}
 
 	/** Tells `slide-numbers.plugin.js` that the export of the chosen slide number has ended. */

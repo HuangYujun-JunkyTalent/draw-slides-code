@@ -15,9 +15,9 @@
 // plugins of the editor number the slides of the deck with the same rules, so that the editor and
 // the built formats give a slide one number and one title.
 //
-// The extension loads this file before deck-numbering.js, slide-navigator.plugin.js and
-// insert-slide.plugin.js, and the script defines the one global function slideNameRules, which
-// returns the rules on plain strings and arrays.
+// The extension loads this file before the plugins that use it, as SLIDE_PLUGIN_USERS of
+// src/DrawioClient/deckSession.ts lists them, and the script defines the one global function
+// slideNameRules, which returns the rules on plain strings and arrays.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.
@@ -40,6 +40,12 @@ function slideNameRules() {
   // Whether the page stays out of the deck, its name ending in -hide.
   function isHidden(pageName) {
     return pageName.slice(-HIDDEN.length) == HIDDEN;
+  }
+
+  // The name of the page without the -hide of a hidden page, whose slide name and title come from
+  // the rest: plot-2-hide shows step 2 of the slide plot, out of the deck.
+  function shownName(pageName) {
+    return isHidden(pageName) ? pageName.slice(0, -HIDDEN.length) : pageName;
   }
 
   // Whether the section file holds backup slides, its name containing backup-slides.
@@ -91,6 +97,11 @@ function slideNameRules() {
     return {slide: String(number), slides: isBackup ? total + '-' + everything : String(total)};
   }
 
+  // Whether the text holds %slide% or %slides%, which the slide number replaces.
+  function holdsNumberTokens(text) {
+    return typeof text == 'string' && (text.indexOf(SLIDE_TOKEN) >= 0 || text.indexOf(SLIDES_TOKEN) >= 0);
+  }
+
   // The text with %slide% and %slides% replaced by the labels of numberLabels.
   function fillNumbers(text, labels) {
     return text.split(SLIDE_TOKEN).join(labels.slide).split(SLIDES_TOKEN).join(labels.slides);
@@ -108,7 +119,7 @@ function slideNameRules() {
   // the order of their tabs, and each page with its name and, when it has one, its id.  The result
   // holds total and everything, the totals without and with the backup slides, and the sections in
   // the same order, each with backup and its pages.  Each page holds its id, its name, its slide
-  // name, the step of its name and hidden.  A shown page also holds its number, its labels, whether
+  // name and the step of its name, read from its shownName, and hidden.  A shown page also holds its number, its labels, whether
   // it starts its slide, and its place among the shown pages of its slide, stepIndex of stepCount.
   // A hidden page holds null in place of the number and the labels.
   function numberDeck(sections) {
@@ -119,7 +130,7 @@ function slideNameRules() {
       return {
         backup: backup,
         pages: section.pages.map(function (page) {
-          var split = splitStep(page.name);
+          var split = splitStep(shownName(page.name));
           var entry = {
             id: page.id,
             name: page.name,
@@ -169,11 +180,13 @@ function slideNameRules() {
   return {
     splitStep: splitStep,
     isHidden: isHidden,
+    shownName: shownName,
     isBackupSection: isBackupSection,
     slideStarts: slideStarts,
     numberSlides: numberSlides,
     mainTotal: mainTotal,
     numberLabels: numberLabels,
+    holdsNumberTokens: holdsNumberTokens,
     fillNumbers: fillNumbers,
     titleOf: titleOf,
     numberDeck: numberDeck

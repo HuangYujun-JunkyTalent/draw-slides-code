@@ -69,6 +69,8 @@ export class DrawioEditorProviderText implements CustomTextEditorProvider {
 
 			drawioClient.onChange.sub(({ newXml }) => {
 				pendingChange = applyChange(newXml);
+				// The writer has shown the message of a refused edit, and the save below reads it.
+				pendingChange.catch(() => undefined);
 				return pendingChange;
 			});
 
@@ -114,8 +116,10 @@ export class DrawioEditorProviderText implements CustomTextEditorProvider {
 				try {
 					await pendingChange;
 				} catch {
-					// The pending edit failed to apply (the onChange handler
-					// surfaces its own error); still attempt to save.
+					// The pending edit failed to apply, and the writer has asked the
+					// user to save again. A save now would write a document without
+					// the last change of the drawing.
+					return;
 				}
 				await document.save();
 			});

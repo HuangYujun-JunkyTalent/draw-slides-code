@@ -24,7 +24,7 @@ import {
 	withColorEditInSettings,
 } from "./deckColorEdits";
 import { colorDefinition, mathCommandLines } from "../deck/texDefinitions";
-import { DIAGRAM } from "../deck/deckFiles";
+import { DIAGRAM, pageAttributes } from "../deck/deckFiles";
 import { DeckStyleRules, namedStyles, readDeckStyles } from "../deck/deckStyles";
 import {
 	RefusedStyleEdit,
@@ -49,8 +49,6 @@ export interface LiveSlideSettingsReading {
 
 /** A template file of a deck, with its pages, the layouts of the slides. */
 export type SlideTemplate = SlideTemplatesAction["templates"][number];
-
-const DIAGRAM_NAME = /^<diagram\b[^>]*\sname="([^"]*)"/;
 
 interface DeckColor {
 	readonly name: string;
@@ -583,21 +581,12 @@ export async function readTemplates(
 			continue;
 		}
 		const pages = (text.match(DIAGRAM) ?? []).map((xml) => ({
-			name: unescapeXml(DIAGRAM_NAME.exec(xml)?.[1] ?? "page"),
+			name: pageAttributes(xml).name ?? "page",
 			xml,
 		}));
 		templates.push({ name: path.basename(file.path), pages });
 	}
 	return templates;
-}
-
-function unescapeXml(text: string): string {
-	return text
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/&quot;/g, '"')
-		.replace(/&apos;/g, "'")
-		.replace(/&amp;/g, "&");
 }
 
 async function readText(file: Uri): Promise<string> {

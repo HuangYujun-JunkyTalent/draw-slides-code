@@ -11,28 +11,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The editor of a section file shows the Slides list on the left, through the plugin `slide-navigator.plugin.js`.
   In the themes kennedy and simple, the tabs Slides and Shapes at the top of the pane of the shapes switch between the list and the shapes.
+  The pane shows when the editor opens and stays shown in a narrow editor while the list shows, and the item Shapes of the menus and Ctrl+Shift+K choose the tab Shapes while the list shows.
   In the themes min and sketch, the list is a floating window.
   The item Slides of the menus, such as View, shows and hides the list.
   Each section of the deck heads its slides, and a row of a slide holds the slide number, a preview and the title that the HTML file and the PDF give the slide.
-  The later steps of a slide sit under it and collapse, and a page whose name ends in `-hide` is a short gray row.
+  The later steps of a slide sit under it and collapse, also when they run on from the section file before, and a page whose name ends in `-hide` is a short gray row.
   A click on a row selects its page, and the list follows the current page.
   The slides of the other section files show in gray, and a click on one opens its file, or brings its editor to the front, at that slide.
-  The previews draw a copy of each page while the editor is idle, and change nothing in the file.
+  The previews draw a copy of each page with its slide number while the editor is idle, and change nothing in the file.
 - The editor of a section file draws `%slide%` and `%slides%` as the numbers of the deck saved on disk, through the plugin `slide-numbers.plugin.js`, while the file keeps the tokens.
   The status bar shows the place of the current page, such as `Slide 12/61`.
   The status bar and the header of the Slides list warn while a section file of the deck has unsaved changes, which the numbers leave out until the save.
-- A picture of the current page first asks whether it shows the slide number as the number, as the tokens or not at all.
-  Copy as Image, Copy as SVG, the exports of draw.io to PNG and to SVG, and the command Export of the extension to PNG or SVG ask so.
-  The dialog opens only when the page draws a number, and it offers the last choice first.
+  The header of the Slides list also names a section file that the last build found out of the form of the editor, with the command Normalize Section Files.
+- A picture of the current page first asks whether it shows the slide number as the number, as the placeholders or not at all.
+  Copy as Image, Copy as SVG and the command Export of the extension to PNG or SVG ask so.
+  The dialog opens only when the cells of the picture draw a number, and it offers the last choice first.
+  The picture of the command Convert To... to `.drawio.svg` or `.drawio.png` draws the placeholders, as the drawing in the new file holds them.
 - The command Normalize Section Files and the mode `normalize` of the command line write each section file of a deck in the form of the editor.
-  A look at a page in the editor then leaves the file as it is.
-  The command changes no cell.
+  Showing a page in the editor then leaves the file unchanged.
+  The command changes no cell, and no attribute of a page other than the position of the view.
   `normalize --check` only reads, and ends with exit status 1 when a file is out of that form.
   Every build warns of a section file out of that form and names the pages that the editor would rewrite.
 
 ### Changed
 
 - The build and the plugins of the editor read the rules of the page names from one file, `drawio-custom-plugins/slides/slide-name-rules.js`, so the editor and the built formats give a slide one number and one title.
+- `dist/THIRD-PARTY-NOTICES.md` also holds the license of each package that `src/vendor/` ports, such as the formatter of XML.
 
 ### Fixed
 
@@ -42,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Edits that follow one another quickly reach the document in their order.
 - The build reads an empty page written as `<diagram .../>` as a page of its own, where it took the page after it into the empty page.
   The build reads the name of a page from the page alone, where a page without a name took the name of a cell inside it.
+- The editor writes the host of the extension into the `<mxfile>` of a file without a host as an attribute of its own, where it wrote it against the next attribute, as in `host="65bd71144e"agent="…"`.
+- A save that follows an edit of the document that VS Code refused leaves the file as it is, where it wrote the file without the last change of the drawing.
+- A hidden file of the slides folder, such as `.2-copy.drawio.xml`, is no section file for the build, the colors and the editor alike.
+- The check of the language leaves out a label that holds `%slides%` alone, as it leaves out a label with `%slide%`.
 
 ## yujunhuang.drawslidescode [0.2.2]
 

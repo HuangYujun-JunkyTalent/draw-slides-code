@@ -987,7 +987,7 @@
 	},
 	"scripts": {
 		"lint": "echo 'add linting'",
-		"test": "node --test test/slide-colors/*.test.js test/deck-setup/*.test.js test/codeblock-editor/*.test.js test/deck/*.test.js test/drawio-configuration/*.test.js test/drawio-client/*.test.js test/inline-editor/*.test.js",
+		"test": "node --test test/build/*.test.js test/slide-colors/*.test.js test/deck-setup/*.test.js test/codeblock-editor/*.test.js test/deck/*.test.js test/drawio-configuration/*.test.js test/drawio-client/*.test.js test/inline-editor/*.test.js",
 		"build": "yarn build-extension && yarn build-plugins && yarn package-extension",
 		"build-extension": "webpack --mode production",
 		"build-plugins": "webpack --mode production --config ./drawio-custom-plugins/webpack.config.ts",

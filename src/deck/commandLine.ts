@@ -8,7 +8,7 @@
  *     node dist/cli.js from-tex colors.tex --project ../my-talk
  *     node dist/cli.js migrate ../old-talk --yes               the scripts of a deck of the
  *                                                            framework moved to the launcher
- *     node dist/cli.js normalize                           the slide files in the form of
+ *     node dist/cli.js normalize ../my-talk                    the section files in the form of
  *                                                            the editor
  *
  * The environment variables of the build are read here alone, and become the options of the
@@ -113,7 +113,7 @@ modes:
   migrate          copy the launcher drawslidescode.cjs into a presentation whose package.json
                    runs build-slides.py of the framework, and rewrite those scripts to run it,
                    after a confirmation, or at once with --yes
-  normalize        write each slide file in the form that the editor writes, which the editor
+  normalize        write each section file in the form that the editor writes, which the editor
                    would otherwise write at the first page selection, with no change to a cell
   place-logos <section file> <page name> <cell id>=<logo.png>...
                    write a row of logos, from left to right, into the page
@@ -139,7 +139,7 @@ options:
                          which may be given more than once
   --least <count>        for color-config, leave out a color used fewer times, 8 by default
   --yes                  for migrate, make the changes without asking
-  --check                for normalize, write nothing, and exit with status 1 when a slide file
+  --check                for normalize, write nothing, and exit with status 1 when a section file
                          is not in the form of the editor
   --height <px>          for place-logos, the height of each logo on the slide, 100 by default
   --centre-y <px>        for place-logos, the line the logos are centred on, 925 by default
@@ -478,9 +478,7 @@ function buildStepMode(
 }
 
 async function checkMode({ options }: ModeRun): Promise<ExitStatus> {
-	return (await checkDeck(options)) > 0
-		? ExitStatus.STOPPED
-		: ExitStatus.DONE;
+	return (await checkDeck(options)) > 0 ? ExitStatus.STOPPED : ExitStatus.DONE;
 }
 
 function fromTexMode({ line, options, output }: ModeRun): ExitStatus {
@@ -503,9 +501,7 @@ function toTexMode({ line, options, output }: ModeRun): ExitStatus {
 
 function colorConfigMode({ line, output }: ModeRun): ExitStatus {
 	if (line.operands.length !== 1 || line.out === undefined) {
-		throw new UsageError(
-			"color-config takes one drawing and the option --out"
-		);
+		throw new UsageError("color-config takes one drawing and the option --out");
 	}
 	report(
 		output,
@@ -556,7 +552,7 @@ async function screenshotsMode({
 }
 
 /**
- * Writes the slide files in the form of the editor, or with `--check` only names those out of it.
+ * Writes the section files in the form of the editor, or with `--check` only names those out of it.
  * The run stops with status 1 when a file has no such form, or with `--check` when a file is out
  * of it.
  */
@@ -623,12 +619,7 @@ export async function runCommandLine(
 		signal
 	);
 	try {
-		return await MODE_ACTIONS[line.mode]({
-			line,
-			options,
-			output,
-			confirm,
-		});
+		return await MODE_ACTIONS[line.mode]({ line, options, output, confirm });
 	} catch (error) {
 		if (error instanceof BuildCancelled) {
 			output.err(error.message);

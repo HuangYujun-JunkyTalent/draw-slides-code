@@ -9,21 +9,36 @@ import { StatusBarAlignment, StatusBarItem, window } from "vscode";
 /** The client of an editor as the export of a chosen slide number uses it. */
 export interface ExportNumbersClient {
 	chooseExportNumbers(): Promise<ExportNumbersEvent["choice"]>;
+	armExportNumbers(choice: ExportNumbersChoice): void;
 	endExportNumbers(): void;
+}
+
+/** The clients that have received an outline of their deck, whose plugins therefore number the slides. */
+const numberedClients = new WeakSet<object>();
+
+/** Records that the client has received an outline of its deck, as `deckSession.ts` sends it. */
+export function noteDeckOutline(client: object): void {
+	numberedClients.add(client);
+}
+
+/** Whether an export to the target extension draws the labels of the page, which may hold a slide number. */
+function drawsLabels(client: object, targetExtension: string): boolean {
+	return numberedClients.has(client) && /\.(png|svg)$/.test(targetExtension);
 }
 
 /**
  * Runs an export of the current page, which writes the file of the target extension. An export to
  * PNG or SVG first asks in the editor what the image draws in place of the slide number, and the
  * editor draws the numbers again after the export. Returns undefined when the user closes the
- * dialog without a choice, so that nothing is exported.
+ * dialog without a choice, so that nothing is exported. A drawing that received no outline, such
+ * as one outside a deck, draws no number, so its export asks nothing.
  */
 export async function withExportNumbers<T>(
 	client: ExportNumbersClient,
 	targetExtension: string,
 	run: () => Promise<T>
 ): Promise<T | undefined> {
-	if (!/\.(png|svg)$/.test(targetExtension)) {
+	if (!drawsLabels(client, targetExtension)) {
 		return run();
 	}
 	const choice = await client.chooseExportNumbers();
@@ -33,6 +48,26 @@ export async function withExportNumbers<T>(
 	if (choice === "none") {
 		return run();
 	}
+	try {
+		return await run();
+	} finally {
+		client.endExportNumbers();
+	}
+}
+
+/**
+ * Runs the export of the command Convert, whose picture draws `%slide%` and `%slides%` as the XML
+ * of the converted file holds them, without a dialog.
+ */
+export async function withPlaceholderNumbers<T>(
+	client: ExportNumbersClient,
+	targetExtension: string,
+	run: () => Promise<T>
+): Promise<T> {
+	if (!drawsLabels(client, targetExtension)) {
+		return run();
+	}
+	client.armExportNumbers("placeholders");
 	try {
 		return await run();
 	} finally {

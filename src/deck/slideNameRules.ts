@@ -15,6 +15,7 @@ export interface NumberLabels {
 export interface SlideNameRules {
 	splitStep(pageName: string): { name: string; step: number };
 	isHidden(pageName: string): boolean;
+	shownName(pageName: string): string;
 	isBackupSection(sectionName: string): boolean;
 	slideStarts(slideNames: readonly string[]): boolean[];
 	numberSlides(slideNames: readonly string[]): {
@@ -31,6 +32,7 @@ export interface SlideNameRules {
 		everything: number,
 		isBackup: boolean
 	): NumberLabels;
+	holdsNumberTokens(text: unknown): boolean;
 	fillNumbers(text: string, labels: NumberLabels): string;
 	titleOf(name: string): string;
 	numberDeck(

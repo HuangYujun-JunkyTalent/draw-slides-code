@@ -210,6 +210,8 @@ A page whose name ends in `-hide`, such as `reset-metrics-example-1-hide`, stays
 
 The editor of a section file shows the Slides list on the left, where draw.io keeps the shapes.
 In the themes `kennedy`, the default of the setting `drawSlidesCode.theme`, and `simple`, two tabs at the top of that pane, Slides and Shapes, switch between the list and the shapes, and Slides is chosen when the editor opens.
+The pane then shows when the editor opens, also in a narrow editor, where draw.io would open it hidden, and it stays shown while the list shows and the editor narrows.
+The item Shapes of the menus and Ctrl+Shift+K choose the tab Shapes while the list shows, hide the pane while the shapes show, and show the pane with the shapes while it is hidden.
 The themes `min` and `sketch` keep the shapes in a floating window, and there the list is a floating window of its own on the left, shown when the editor opens.
 The window of the shapes then moves to the right of the list.
 The item Slides after the item Shapes of the menus, such as View, shows and hides the list.
@@ -219,6 +221,7 @@ A row of a slide holds the slide number, a preview and the title of the slide.
 The title is the slide name with spaces in place of its hyphens and a capital first letter, such as `Point wise probability` for the page `point-wise-probability-1`.
 The outline of the HTML file and the bookmarks of the PDF give the slide the same title.
 The later steps of a slide sit indented under its row as `step 2`, `step 3` and so on, and the triangle before the slide hides and shows them.
+A slide whose steps run on from the section file before keeps them under its row in that file, as the build numbers them.
 A page whose name ends in `-hide` is a short gray row without a number, such as `Reset metrics example (hidden)`.
 A backup section heads its slides as the other sections do, and its slides carry the numbers past the total.
 
@@ -226,8 +229,11 @@ The rows of the section file in the editor follow its page tabs.
 A click on a row selects its page, as a click on its page tab does, and the up and down arrow keys select the page of the row above or below while the list has the focus.
 The row of the current page has a frame, and the list scrolls to it after each switch of pages.
 The previews are drawn while the editor is idle, for the rows in view and the rows near them.
+A preview draws the slide number of its page, as the page draws it, and the linked colors and the pictures of the deck.
 The preview of the current page changes when the user leaves the page after an edit.
 Drawing a preview changes nothing in the section file.
+
+A new outline of the deck, such as after a save, keeps the place of a list that the user has scrolled.
 
 The rows of the other section files of the deck are gray and have no previews, and they show those files as saved on disk.
 A click on a gray row opens its section file in the editor of the extension, or brings the editor of the file to the front when the file is open, and selects the page of the row there.
@@ -236,6 +242,7 @@ The up and down arrow keys stay among the rows of the section file in the editor
 The list numbers the deck as saved on disk, as the section on the slide number below says, so a page added since the last save shows no number until the save.
 While a section file of the deck has unsaved changes, the header of the list names the file, such as `⚠ Unsaved changes in 1-opening.drawio.xml. The numbers count the saved section files.`
 A deck that the build cannot read, such as one with two section files of one number, shows the reason in the header and the rows of the section file in the editor alone.
+While the last build found a section file out of the form that the editor writes, the header names the file and the command *Normalize Section Files*, because a click on a page of that file changes the file, as the section on that command below says.
 A drawing outside the section files of a deck, such as a template, shows its pages in the list, with neither numbers nor sections.
 
 ## The template defines the slide numbers, the formulas and the colors of a slide
@@ -266,11 +273,11 @@ The status bar of VS Code shows the place of the current page, such as `Slide 12
 A warning sign before the text, and the tooltip, tell of a section file of the deck with unsaved changes.
 
 A picture of the current page first asks what it shows in place of the slide number, in a dialog of the editor.
-The pictures that ask are those of Copy as Image and Copy as SVG, of the exports of draw.io to PNG and to SVG, and of the command Export of the extension to a `.png` or a `.svg` file.
+The pictures that ask are those of Copy as Image and Copy as SVG of the menu Edit, and of the command Export of the extension to a `.png` or a `.svg` file.
 The dialog offers the number, such as `Numbers, 3/3`, the tokens, `Placeholders, %slide%/%slides%`, and `No number`, which leaves the whole label of the number cell empty.
 The choice made last is the first button, until the editor reloads.
 The dialog opens only when the current page draws a number and the picture holds a cell with a token, so a copy of other cells copies at once.
-Print and the export to PDF ask nothing and show the numbers of the screen.
+The command *Convert To...* of the extension to `.drawio.svg` or `.drawio.png` asks nothing, and the picture of the new file draws the tokens, as the drawing in the file holds them.
 
 The cell is right-aligned on one line, 200 px wide at x 1696 and y 1037, so the number ends at x 1896 and a longer number grows to the left and stays on the page.
 Its style is `text;html=1;strokeColor=none;fillColor=none;align=right;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;spacingTop=0;spacingBottom=0;spacingLeft=0;spacingRight=0;fontSize=22;fontFamily=Helvetica;fontColor=#000000;`.
@@ -808,7 +815,8 @@ It shows every page of the file in turn, as a click on each page tab does, and t
 A dialog then names the files whose text differs, and Write writes each of them in that form.
 The command changes no cell, no geometry and no text.
 It compares the cells of each page before and after, as draw.io reads them.
-A file whose form would change a cell, or that draw.io does not open, stays as it is with a warning.
+A file whose form would change a cell, an attribute of a page or of its `<mxGraphModel>` other than `dx` and `dy`, or add the size of a page that the file lacks, stays as it is with a warning.
+So does a file that draw.io does not open.
 A section file with unsaved changes in an editor also stays as it is.
 `node drawslidescode.cjs normalize` does the same without a dialog, and prints each file that it writes with the pages that change.
 With `--check`, `normalize` only reads, and ends with exit status 1 when a section file differs from the form of the editor.
@@ -856,7 +864,7 @@ Commit the normalized files alone, so that the commit holds no other change.
 | `sections/2-a.drawio.xml is not in the form that the editor writes, so the editor rewrites the page p at the first page selection or save` | the text of the page differs from the text that the editor writes, such as after an edit as text | run *Normalize Section Files* or `node drawslidescode.cjs normalize`, and commit the result |
 | `sections/2-a.drawio.xml: the draw.io editor does not open the file: p: Duplicate page ID` | the editor refuses the file, here because two pages share an id | fix the file as the reason says, such as with a new `id` for one of the pages |
 | `sections/2-a.drawio.xml: the draw.io editor changes the cell c of the page p when it first shows the page` | the editor reads the cell `c` of the page `p` in another way than the file writes it, so the file has no form of the editor | look at the cell in the editor, and save the page there after a check of the cell |
-| `the check of the form of the slide files did not run` | the draw.io editor of the extension did not start in the browser, and the build goes on | read the reason, and run *Install Chromium for the Build* when no browser started |
+| `the check of the form of the section files did not run` | the draw.io editor of the extension did not start in the browser, and the build goes on | read the reason, and run *Install Chromium for the Build* when no browser started |
 | `the key config of .../package.json holds "x", which is none of title, slides-dir, deck`, or `config.title of .../package.json holds [...], where a text was expected` | a key of `config` that the build does not know, or a value of the wrong kind, and the build stops | write the key as the section on the scripts above shows |
 | `config.palette of .../package.json has moved to the setting drawSlidesCode.colors of .vscode/settings.json, which the command Import Colors from TeX writes from a TeX file` | a presentation whose `package.json` names the TeX files of its colors, and the build stops | import the colors of the files into `drawSlidesCode.colors`, as the section on colors says, and remove the key |
 | `.../.vscode/settings.json holds the setting drawSlidesCode.colorDefinitions, whose colors the setting drawSlidesCode.colors has taken over` | a presentation whose settings name the TeX files of its colors, and the build stops | import the files, then remove `drawSlidesCode.colorDefinitions` |

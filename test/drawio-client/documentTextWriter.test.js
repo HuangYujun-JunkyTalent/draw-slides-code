@@ -4,7 +4,7 @@ const { loadTsModule, useStandIn } = require("../loadTsModule");
 const standIn = require("../vscodeStandIn");
 
 useStandIn("vscode", standIn.vscode);
-const { DocumentTextWriter } = loadTsModule("utils/DocumentTextWriter.ts");
+const { DocumentTextWriter, DocumentNotWritten } = loadTsModule("utils/DocumentTextWriter.ts");
 
 /** A drawing of three pages, with the label of the second page. */
 const drawing = (label) =>
@@ -90,7 +90,7 @@ test("two writes that arrive together reach the document in their order, each fr
 	);
 });
 
-test("a write after a failed write still runs, and a failed write keeps the last text and shows the error", async () => {
+test("a write after a refused write still runs, and a refused write rejects, keeps the last text and shows the error", async () => {
 	const document = open(drawing("one"));
 	const writer = new DocumentTextWriter(document);
 	standIn.state().answers.applyEdit = [false];
@@ -101,7 +101,8 @@ test("a write after a failed write still runs, and a failed write keeps the last
 	});
 	const next = writer.write(async () => drawing("three"));
 
-	await failed;
+	await assert.rejects(failed, DocumentNotWritten);
+	assert.equal(writer.lastText, drawing("one"));
 	await assert.rejects(thrown, /no export/);
 	await next;
 	assert.equal(standIn.messagesOf("error").length, 1);

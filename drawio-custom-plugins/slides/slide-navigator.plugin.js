@@ -4,20 +4,25 @@
 //
 // In the themes whose shapes sit in the pane on the left of the editor, kennedy, the default of the
 // setting "drawSlidesCode.theme", and simple, a strip of two tabs, Slides and Shapes, sits at the
-// top of that pane, and Slides is chosen at the start.  In the themes min and sketch, whose shapes
-// sit in a floating window, the list is a floating window of its own at the place of the window of
-// the shapes, shown at the start, and the window of the shapes moves to its right.  The item Slides
-// after the item Shapes of the menus, such as View, shows and hides the list.
+// top of that pane, and Slides is chosen at the start.  The pane then shows at the start and stays
+// shown in a narrow editor while the list shows, and the item Shapes of the menus chooses the tab
+// Shapes.  In the themes min and sketch, whose shapes sit in a floating window, the list is a
+// floating window of its own at the place of the window of the shapes, shown at the start, and the
+// window of the shapes moves to its right.  The item Slides after the item Shapes of the menus,
+// such as View, shows and hides the list.
 //
 // A row of a page that starts a slide holds the slide number, a preview and the title, which
 // titleOf of slide-name-rules.js reads from the page name, as the build names the slide.  The
 // later steps of the slide are indented under it and shown, and the triangle before the slide
-// collapses them.  A page whose name ends in -hide is a short gray row.  The section of the
-// drawing heads its slides, a backup section included.  The numbers come from deckNumbering() of
-// deck-numbering.js, the numbering of the deck as saved on disk, so a page that the saved section
-// file lacks shows no number.  A drawing that receives no outline, such as a template, shows its
-// rows alone, with neither numbers nor a section.  The header of the list warns while a section
-// file of the deck has unsaved changes, because the numbers then leave those changes out.
+// collapses them.  The steps of a slide that runs on from the section file before sit under its
+// row there, as the build numbers them.  A page whose name ends in -hide is a short gray row.  The
+// section of the drawing heads its slides, a backup section included.  The numbers come from
+// deckNumbering() of deck-numbering.js, the numbering of the deck as saved on disk, so a page that
+// the saved section file lacks shows no number.  A drawing that receives no outline, such as a
+// template, shows its rows alone, with neither numbers nor a section.  The header of the list
+// warns while a section file of the deck has unsaved changes, because the numbers then leave
+// those changes out, and while a section file is not in the form that the editor writes, because a
+// click on one of its pages then changes the file.
 //
 // A click on a row selects its page, as a click on its page tab does, and the list follows the
 // current page.  The keys up and down select the page of the row above or below while the list
@@ -35,13 +40,15 @@
 // near them, two seconds after the last change of the drawing at the earliest.  Each preview draws
 // a detached copy of its page in a temporary graph with the hooks of graph-hooks.js, such as the
 // pictures of the deck, so the drawing of a preview never decodes or marks a page of the drawing
-// and writes nothing into the file.  The preview of the current page is checked again when the
-// user leaves the page, and every preview after a load or a merge of the file and after a change
-// of the settings of the deck.  A preview is drawn again only when its page has changed.
+// and writes nothing into the file.  A preview draws the slide number of its page, as the page draws
+// it.  The preview of the current page is checked again when the user leaves the page, and every
+// preview after a load or a merge of the file, after a new numbering and after a change of the
+// settings of the deck.  A preview is drawn again only when its page or its number has changed.
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
 // drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
-// without asking, after graph-hooks.js, slide-name-rules.js and deck-numbering.js.
+// without asking, after graph-hooks.js, slide-name-rules.js, deck-numbering.js and
+// slide-numbers.plugin.js.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.
@@ -55,8 +62,6 @@ Draw.loadPlugin(function (ui) {
   var PREVIEW_WIDTH = Math.round(160 * Math.min(2, window.devicePixelRatio || 1));
   // The time after the last change of the drawing before a preview is drawn.
   var PAUSE = 2000;
-  var HIDDEN = '-hide';
-  var SELECT_PREFIX = '{"action":"drawSlidesCodeSelectPage"';
   var rules = slideNameRules();
   var graph = ui.editor.graph;
   // The themes min and sketch have moved the pane of the shapes into a window before the plugins
@@ -84,6 +89,8 @@ Draw.loadPlugin(function (ui) {
   var isLoaded = false;
   // The page that the extension asked to select before the drawing loaded its file.
   var pendingSelection = null;
+  // Whether a numbering has arrived, after the first of which the list keeps its scroll position.
+  var isNumbered = false;
 
   function numbering() {
     return typeof deckNumbering == 'function' ? deckNumbering() : null;
@@ -154,55 +161,106 @@ Draw.loadPlugin(function (ui) {
   panel.appendChild(header);
   panel.appendChild(list);
 
-  // The rows of pages in the order of their tabs, each with its slide, its level and its numbered
-  // page of the saved deck.  A hidden page between two steps of one slide sits among the steps, as
-  // the build counts it.  Each item gives the page of the drawing, or null for a page of another
-  // section file, with that file, the id, the name, the numbered page and the key under which the
-  // triangle of its slide keeps its state.
-  function slideEntries(items) {
-    var result = [];
+  // The pages of the drawing, each with the page of the same id in its saved section file.
+  function pageItems(numbered) {
+    return (ui.pages || []).map(function (page, index) {
+      var id = page.getId();
+
+      return {
+        page: page,
+        file: null,
+        id: id,
+        key: id,
+        index: index,
+        name: page.getName(),
+        saved: numbered != null ? numbered.pagesById[id] || null : null
+      };
+    });
+  }
+
+  // The pages of another section file as its saved file holds them.
+  function sectionItems(section) {
+    return section.pages.map(function (page, index) {
+      return {
+        page: null,
+        file: section.file,
+        id: page.id,
+        key: section.file + '\u0000' + (page.id != null ? page.id : '#' + index),
+        index: index,
+        name: page.name,
+        saved: page
+      };
+    });
+  }
+
+  // The groups of rows of the list, each with its section, or none without an outline, and its
+  // entries.  The section of the drawing holds its pages as the drawing holds them, and the other
+  // sections their saved pages.  numberDeck of slide-name-rules.js numbers these pages as the
+  // build does, so a slide whose steps run on from the section before continues there, and a step
+  // shows its place among the steps of its slide.  Each entry holds the page of the drawing, or
+  // null for a page of another section file, with that file, the id, the name, the numbered page
+  // of the saved deck, its slide, its level and the key under which the triangle of its slide
+  // keeps its state.  A hidden page between two steps of one slide sits among the steps, as the
+  // build counts it.
+  function rowGroups(numbered) {
+    var current = pageItems(numbered);
+    var groups = (numbered != null && numbered.currentSection != null) ?
+      numbered.sections.map(function (section) {
+        return {section: section, items: section.current ? current : sectionItems(section)};
+      }) : [{section: null, items: current}];
+    var live = rules.numberDeck(groups.map(function (group) {
+      return {
+        name: group.section != null ? group.section.name : '',
+        pages: group.items.map(function (item) {
+          return {id: item.id, name: item.name || ''};
+        })
+      };
+    }));
+    var all = [];
     var slide = null;
 
-    items.forEach(function (item, index) {
-      var name = item.name || '';
-      var hidden = rules.isHidden(name);
-      var split = rules.splitStep(hidden ? name.slice(0, -HIDDEN.length) : name);
-      var entry = {
-        page: item.page,
-        file: item.file,
-        id: item.id,
-        key: item.key,
-        index: index,
-        name: name,
-        hidden: hidden,
-        slideName: split.name,
-        title: rules.titleOf(split.name),
-        saved: item.saved,
-        slide: null,
-        steps: [],
-        level: 0
-      };
+    groups.forEach(function (group, groupIndex) {
+      group.entries = group.items.map(function (item, index) {
+        var numberedPage = live.sections[groupIndex].pages[index];
+        var entry = {
+          page: item.page,
+          file: item.file,
+          id: item.id,
+          key: item.key,
+          index: item.index,
+          name: item.name || '',
+          hidden: numberedPage.hidden,
+          title: rules.titleOf(numberedPage.slideName),
+          stepIndex: numberedPage.stepIndex,
+          saved: item.saved,
+          slide: null,
+          steps: [],
+          level: 0
+        };
 
-      if (!hidden) {
-        if (slide == null || slide.slideName != split.name) {
-          slide = entry;
-        } else {
-          entry.level = 1;
-          slide.steps.push(entry);
+        if (!entry.hidden) {
+          if (numberedPage.starts || slide == null) {
+            slide = entry;
+          } else {
+            entry.level = 1;
+            slide.steps.push(entry);
+          }
+
+          entry.slide = slide;
         }
 
-        entry.slide = slide;
-      }
+        all.push(entry);
 
-      result.push(entry);
+        return entry;
+      });
     });
 
-    result.forEach(function (entry, index) {
+    all.forEach(function (entry, index) {
       if (entry.hidden) {
-        for (var next = index + 1; next < result.length; next++) {
-          if (!result[next].hidden) {
-            if (result[next].level == 1) {
-              entry.slide = result[next].slide;
+        for (var next = index + 1; next < all.length; next++) {
+          if (!all[next].hidden) {
+            if (all[next].level == 1) {
+              entry.slide = all[next].slide;
               entry.level = 1;
             }
 
@@ -212,39 +270,7 @@ Draw.loadPlugin(function (ui) {
       }
     });
 
-    return result;
-  }
-
-  // The pages of the drawing, each with the page of the same id in its saved section file.
-  function pageEntries() {
-    var numbered = numbering();
-
-    return slideEntries((ui.pages || []).map(function (page) {
-      var id = page.getId();
-
-      return {
-        page: page,
-        file: null,
-        id: id,
-        key: id,
-        name: page.getName(),
-        saved: numbered != null ? numbered.pagesById[id] || null : null
-      };
-    }));
-  }
-
-  // The pages of another section file as its saved file holds them.
-  function sectionEntries(section) {
-    return slideEntries(section.pages.map(function (page, index) {
-      return {
-        page: null,
-        file: section.file,
-        id: page.id,
-        key: section.file + '\u0000' + (page.id != null ? page.id : '#' + index),
-        name: page.name,
-        saved: page
-      };
-    }));
+    return groups;
   }
 
   function isCollapsed(entry) {
@@ -265,14 +291,34 @@ Draw.loadPlugin(function (ui) {
       return;
     }
 
-    if (numbered.problem != null) {
-      mxUtils.write(header, '⚠ No slide numbers: ' + numbered.problem);
-    } else if (numbered.unsaved.length > 0) {
-      var names = numbered.unsaved.map(fileName);
+    var lines = [];
+    var titles = [];
 
-      mxUtils.write(header, '⚠ Unsaved changes in ' + names.join(', ') +
+    if (numbered.problem != null) {
+      lines.push('⚠ No slide numbers: ' + numbered.problem);
+    } else if (numbered.unsaved.length > 0) {
+      lines.push('⚠ Unsaved changes in ' + numbered.unsaved.map(fileName).join(', ') +
         '. The numbers count the saved section files.');
-      header.setAttribute('title', numbered.unsaved.join('\n'));
+      titles = titles.concat(numbered.unsaved);
+    }
+
+    if (numbered.outOfForm.length > 0) {
+      lines.push('⚠ ' + numbered.outOfForm.map(fileName).join(', ') +
+        (numbered.outOfForm.length == 1 ? ' is' : ' are') + ' not in the form that the editor ' +
+        'writes, so a click on a page changes the file. DrawSlidesCode: Normalize Section Files ' +
+        'writes the form.');
+      titles = titles.concat(numbered.outOfForm);
+    }
+
+    lines.forEach(function (line) {
+      var item = document.createElement('div');
+
+      mxUtils.write(item, line);
+      header.appendChild(item);
+    });
+
+    if (titles.length > 0) {
+      header.setAttribute('title', titles.join('\n'));
     }
   }
 
@@ -338,7 +384,7 @@ Draw.loadPlugin(function (ui) {
       mxUtils.write(body, entry.title + ' (hidden)');
     } else {
       if (entry.level == 1) {
-        mxUtils.write(number, 'step ' + (entry.slide.steps.indexOf(entry) + 2));
+        mxUtils.write(number, 'step ' + entry.stepIndex);
       } else if (saved != null && saved.number != null) {
         mxUtils.write(number, String(saved.number));
       }
@@ -444,8 +490,9 @@ Draw.loadPlugin(function (ui) {
   function renderRows() {
     var numbered = numbering();
     var scrollTop = list.scrollTop;
+    var groups = rowGroups(numbered);
 
-    entries = pageEntries();
+    entries = [];
     rowsById = {};
     inView = {};
 
@@ -454,15 +501,17 @@ Draw.loadPlugin(function (ui) {
     }
 
     list.innerHTML = '';
+    groups.forEach(function (group) {
+      if (group.section == null || group.section.current) {
+        entries = group.entries;
+      }
 
-    if (numbered != null && numbered.currentSection != null) {
-      numbered.sections.forEach(function (section) {
-        appendSection(section, numbered.unsaved);
-        appendRows(section.current ? entries : sectionEntries(section));
-      });
-    } else {
-      appendRows(entries);
-    }
+      if (group.section != null) {
+        appendSection(group.section, numbered.unsaved);
+      }
+
+      appendRows(group.entries);
+    });
 
     list.scrollTop = scrollTop;
     updateHeader();
@@ -546,22 +595,12 @@ Draw.loadPlugin(function (ui) {
     }
   }
 
-  window.addEventListener('message', function (evt) {
-    if (evt.source !== window.opener || typeof evt.data != 'string' ||
-      evt.data.slice(0, SELECT_PREFIX.length) != SELECT_PREFIX) {
-      return;
-    }
-
-    try {
-      var data = JSON.parse(evt.data);
-
+  if (typeof onDrawSlidesCodeAction == 'function') {
+    onDrawSlidesCodeAction('drawSlidesCodeSelectPage', function (data) {
       pendingSelection = {pageId: data.pageId, pageName: data.pageName};
-    } catch (error) {
-      return;
-    }
-
-    selectPending();
-  });
+      selectPending();
+    });
+  }
 
   list.addEventListener('keydown', function (evt) {
     if (evt.key != 'ArrowUp' && evt.key != 'ArrowDown') {
@@ -640,10 +679,10 @@ Draw.loadPlugin(function (ui) {
   }
 
   // The SVG of the page of the copy, at the size of its page, drawn in a temporary graph with the
-  // hooks of the slide plugins.
-  function pageSvg(graphOfPage) {
+  // hooks of the slide plugins, which read the id of the page.
+  function pageSvg(graphOfPage, pageId) {
     if (typeof applySlideGraphHooks == 'function') {
-      applySlideGraphHooks(graphOfPage);
+      applySlideGraphHooks(graphOfPage, pageId);
     }
 
     graphOfPage.refresh();
@@ -697,10 +736,19 @@ Draw.loadPlugin(function (ui) {
     image.src = Editor.createSvgDataUri(mxUtils.getXml(svg));
   }
 
+  // The labels of the slide number that the preview of the entry draws, as slide-numbers.plugin.js
+  // gives them to a temporary graph.
+  function previewLabels(entry) {
+    var numbered = numbering();
+    var saved = numbered != null ? numbered.pagesById[entry.id] : null;
+
+    return saved != null && saved.labels != null ? saved.labels.slide + '/' + saved.labels.slides : '';
+  }
+
   // Draws the preview of the entry when its page changed since its preview, and calls done.
   function drawPreview(entry, done) {
     var copy = detachedPage(entry.page);
-    var digest = hash(mxUtils.getXml(copy.node)) + ':' + settingsVersion;
+    var digest = hash(mxUtils.getXml(copy.node)) + ':' + settingsVersion + ':' + previewLabels(entry);
     var known = previews[entry.id];
 
     delete unchecked[entry.id];
@@ -725,7 +773,7 @@ Draw.loadPlugin(function (ui) {
         return;
       }
 
-      svg = pageSvg(graphOfPage);
+      svg = pageSvg(graphOfPage, entry.id);
     } finally {
       if (graphOfPage.container.parentNode != null) {
         graphOfPage.container.parentNode.removeChild(graphOfPage.container);
@@ -928,6 +976,65 @@ Draw.loadPlugin(function (ui) {
   toggleSlides.setSelectedCallback(isListShown);
   ui.actions.put('toggleSlides', toggleSlides);
 
+  // In the pane, the item Shapes of the menus and its shortcut choose the tab Shapes while the
+  // list shows, hide the pane while the shapes show, as draw.io does, and show the pane with the
+  // shapes while it is hidden.  The item is checked while the shapes show.
+  var toggleShapes = ui.actions.get('toggleShapes');
+
+  if (!isWindowed && toggleShapes != null && typeof ui.toggleShapesPanel == 'function') {
+    var showShapes = toggleShapes.funct;
+
+    toggleShapes.funct = function () {
+      if (ui.hsplitPosition > 0 && !showsSlides) {
+        return showShapes.apply(this, arguments);
+      }
+
+      showsSlides = false;
+      updateTabs();
+
+      if (ui.hsplitPosition == 0) {
+        ui.toggleShapesPanel(true);
+      }
+    };
+    toggleShapes.setSelectedCallback(function () {
+      return ui.hsplitPosition > 0 && !showsSlides;
+    });
+  }
+
+  // In the pane, the list stays shown in a narrow editor: draw.io hides the pane when the editor
+  // narrows below a width, which the list skips while it shows, and the pane shows at the first
+  // load when draw.io opened it hidden.
+  var isResizing = false;
+
+  if (!isWindowed && typeof ui.toggleShapesPanel == 'function') {
+    var toggleShapesPanel = ui.toggleShapesPanel;
+    var windowResized = ui.windowResized;
+
+    ui.toggleShapesPanel = function (visible) {
+      if (isResizing && !visible && showsSlides) {
+        return;
+      }
+
+      return toggleShapesPanel.apply(this, arguments);
+    };
+    ui.windowResized = function () {
+      isResizing = true;
+
+      try {
+        return windowResized.apply(this, arguments);
+      } finally {
+        isResizing = false;
+      }
+    };
+  }
+
+  function showPaneAtStart() {
+    if (!isWindowed && showsSlides && ui.hsplitPosition == 0 &&
+      typeof ui.toggleShapesPanel == 'function') {
+      ui.toggleShapesPanel(true, true);
+    }
+  }
+
   // Every menu that offers the item Shapes offers Slides after it.
   var addMenuItem = ui.menus.addMenuItem;
 
@@ -975,6 +1082,10 @@ Draw.loadPlugin(function (ui) {
   }
 
   ui.addListener('embedLoaded', function () {
+    if (!isLoaded) {
+      showPaneAtStart();
+    }
+
     reload();
     isLoaded = true;
     selectPending();
@@ -997,10 +1108,14 @@ Draw.loadPlugin(function (ui) {
     }).observe(list);
   }
 
+  // A new numbering keeps the place of a list that the user has scrolled, except the first, which
+  // shows the current page.  The previews are compared again, because their numbers may change.
   if (typeof onDeckNumbering == 'function') {
     onDeckNumbering(function () {
+      checkEveryPreview();
       renderRows();
-      markCurrent(true);
+      markCurrent(!isNumbered);
+      isNumbered = true;
     });
   }
 

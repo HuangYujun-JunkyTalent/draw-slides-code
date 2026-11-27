@@ -112,12 +112,11 @@ interface DeckWatch {
 
 /**
  * The commands that build a presentation, watch it, check its language, show its outline,
- * convert its colors from and to TeX, write its slide files in the form of the editor, and install
- * the browser of the build. A command runs on
- * the deck of the drawing of the active editor, or else of a workspace folder, the one that the
- * user picks when the workspace has several. The output goes to the output channel, the issues of
- * the check to the Problems view, and a build shows its progress in a notification whose button
- * Cancel stops it.
+ * convert its colors from and to TeX, write its section files in the form of the editor, and
+ * install the browser of the build. A command runs on the deck of the drawing of the active
+ * editor, or else of a workspace folder, the one that the user picks when the workspace has
+ * several. The output goes to the output channel, the issues of the check to the Problems view,
+ * and a build shows its progress in a notification whose button Cancel stops it.
  */
 export class DeckBuildFeature {
 	public readonly dispose = Disposable.fn();
@@ -136,15 +135,11 @@ export class DeckBuildFeature {
 		for (const build of buildCommands) {
 			this.register(build.command, (target) => this.build(build, target));
 		}
-		this.register("drawSlidesCode.watchDeck", (target) =>
-			this.watch(target)
-		);
+		this.register("drawSlidesCode.watchDeck", (target) => this.watch(target));
 		this.register("drawSlidesCode.stopWatchingDeck", (deck) =>
 			this.stopWatching(typeof deck === "string" ? deck : undefined)
 		);
-		this.register("drawSlidesCode.checkDeck", (target) =>
-			this.check(target)
-		);
+		this.register("drawSlidesCode.checkDeck", (target) => this.check(target));
 		this.register("drawSlidesCode.outlineDeck", (target) =>
 			this.showOutline(target)
 		);
@@ -691,7 +686,7 @@ export class DeckBuildFeature {
 	}
 
 	/**
-	 * Writes the slide files of the deck that are not in the form of the editor in that form, as
+	 * Writes the section files of the deck that are not in the form of the editor in that form, as
 	 * `slideFileForms.ts` says, after a confirmation that names them. A file with unsaved changes
 	 * stays as it is, since the text on disk is not the one that the editor holds.
 	 */
@@ -708,7 +703,7 @@ export class DeckBuildFeature {
 			forms = await this.withProgress(
 				deck,
 				"a normalization",
-				`Reading the slide files of ${name} in the draw.io editor`,
+				`Reading the section files of ${name} in the draw.io editor`,
 				(progress, signal) =>
 					readDeckSlideFileForms(
 						this.buildOptions(
@@ -733,7 +728,7 @@ export class DeckBuildFeature {
 		let written: SlideFileForm[] = [];
 		if (writable.length > 0) {
 			const answer = await window.showWarningMessage(
-				`Write ${writable.length} slide file${
+				`Write ${writable.length} section file${
 					writable.length > 1 ? "s" : ""
 				} of ${name} in the form that the editor writes?`,
 				{
@@ -770,12 +765,12 @@ export class DeckBuildFeature {
 		);
 		const summary =
 			written.length > 0
-				? `${written.length} slide file${
+				? `${written.length} section file${
 						written.length > 1 ? "s" : ""
 				  } of ${name} written in the form of the editor`
 				: writable.length === 0 && warnings.length === 0
-				? `Every slide file of ${name} is in the form of the editor`
-				: `No slide file of ${name} written`;
+				? `Every section file of ${name} is in the form of the editor`
+				: `No section file of ${name} written`;
 		if (warnings.length > 0) {
 			this.showErrorWithOutput(
 				`${summary}, with ${warnings.length} warning${
