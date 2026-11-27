@@ -18,15 +18,29 @@
 // row there, as the build numbers them.  A page whose name ends in -hide is a short gray row.  The
 // section of the drawing heads its slides, a backup section included.  The numbers come from
 // deckNumbering() of deck-numbering.js, the numbering of the deck as saved on disk, so a page that
-// the saved section file lacks shows no number.  A drawing that receives no outline, such as a
-// template, shows its rows alone, with neither numbers nor a section.  The header of the list
-// warns while a section file of the deck has unsaved changes, because the numbers then leave
-// those changes out, and while a section file is not in the form that the editor writes, because a
-// click on one of its pages then changes the file.
+// the saved section file lacks shows no number.  A slide row of the drawing shows its number only
+// while its page starts a slide in the saved deck with a number above the number of the slide row
+// before it, so a slide moved since the save may show none.  A drawing that receives no outline,
+// such as a template, shows its rows alone, with neither numbers nor a section.  The header of
+// the list warns while a section file of the deck has unsaved changes, because the numbers then
+// leave those changes out, and while a section file is not in the form that the editor writes,
+// because a click on one of its pages then changes the file.
 //
 // A click on a row selects its page, as a click on its page tab does, and the list follows the
 // current page.  The keys up and down select the page of the row above or below while the list
 // has the focus.
+//
+// A row of the drawing drags to another place among the rows of the drawing, and moves its pages
+// there: a slide carries its steps and the hidden pages between them, and a step or a hidden page
+// carries its own page.  The height of the pointer picks the gap above or below the row under it,
+// and the left half of the list drops as a slide and the right half as a step of the slide above
+// the gap.  Over the steps of a slide, both halves drop as a step of that slide.  A line marks the
+// place, with a label such as "step 3 of Plot".  slideMoves() of slide-moves.js gives the order and
+// the names of the pages after the drop and its warnings.  A step that drops as a slide asks the
+// name of its new slide in a dialog, and a drop with a warning, such as a slide name that
+// disappears, asks first in a dialog with Move and Cancel.  The drop is one edit of the undo
+// history, which shows the moved page.  The rows of the drawing alone drag and take a drop, and
+// they drag only when slide-moves.js has loaded.
 //
 // The slides of the other section files of the deck show in gray, without previews, in the order
 // of the sections, as the outline gives them from the files saved on disk.  A click on such a row
@@ -47,7 +61,7 @@
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
 // drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
-// without asking, after graph-hooks.js, slide-name-rules.js, deck-numbering.js and
+// without asking, after graph-hooks.js, slide-name-rules.js, deck-numbering.js, slide-moves.js and
 // slide-numbers.plugin.js.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
@@ -91,6 +105,20 @@ Draw.loadPlugin(function (ui) {
   var pendingSelection = null;
   // Whether a numbering has arrived, after the first of which the list keeps its scroll position.
   var isNumbered = false;
+  // The moves of the rows from slide-moves.js, or null when that script is missing, which leaves
+  // every row in place.
+  var moves = typeof slideMoves == 'function' ? slideMoves(rules) : null;
+  // The type of the data of a drag, which no drop handler of draw.io inserts as a cell.
+  var DRAG_TYPE = 'application/x-drawslidescode-page';
+  // The distance from the top or the bottom of the list within which a drag scrolls the list, and
+  // the pixels that it scrolls per event.
+  var SCROLL_EDGE = 24;
+  var SCROLL_STEP = 8;
+  // The drag in progress: the id of the dragged page, its row, the signature of the pages and the
+  // deck at its start, and the places found for each gap and half.
+  var drag = null;
+  // Whether the rows changed during a drag, so that they are built again once the drag ends.
+  var isRenderDeferred = false;
 
   function numbering() {
     return typeof deckNumbering == 'function' ? deckNumbering() : null;
@@ -139,7 +167,18 @@ Draw.loadPlugin(function (ui) {
       '.slide-nav-hidden .slide-nav-body { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.slide-nav-other { color: gray; }',
       '.slide-nav-row.slide-nav-other { align-items: center; }',
-      '.slide-nav-other .slide-nav-title { padding-top: 0; }'
+      '.slide-nav-other .slide-nav-title { padding-top: 0; }',
+      // While a drag runs, a dashed line down the middle of the list parts the half that drops as
+      // a slide from the half that drops as a step.
+      '.slide-nav-list.slide-nav-dragging { background-image: linear-gradient(to bottom,' +
+        ' light-dark(rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.35)) 50%, transparent 50%);' +
+        ' background-size: 1px 8px; background-repeat: repeat-y; background-position: 50% 0; }',
+      '.slide-nav-row.slide-nav-dragged { opacity: 0.5; }',
+      '.slide-nav-drop-line { position: absolute; right: 4px; height: 3px; margin-top: -1px;' +
+        ' background-color: var(--slide-nav-current); pointer-events: none; z-index: 2; }',
+      '.slide-nav-drop-label { position: absolute; right: 0; bottom: 3px; padding: 0 4px;' +
+        ' border-radius: 3px; font-size: 10px; line-height: 14px; white-space: nowrap;' +
+        ' color: #ffffff; background-color: var(--slide-nav-current); }'
     ].join('\n');
     document.head.appendChild(style);
   }
@@ -255,6 +294,26 @@ Draw.loadPlugin(function (ui) {
       });
     });
 
+    // A slide row of the drawing shows the number of its page in the saved deck only when the page
+    // starts a slide there and the number is above the number of the slide row before it, so that
+    // a slide moved since the save shows no number that disagrees with the order of the rows.
+    var lastNumber = -Infinity;
+
+    all.forEach(function (entry) {
+      var saved = entry.saved;
+
+      entry.number = null;
+
+      if (entry.hidden || entry.level != 0 || saved == null || saved.number == null) {
+        return;
+      }
+
+      if (entry.page == null || (saved.starts && saved.number > lastNumber)) {
+        entry.number = saved.number;
+        lastNumber = saved.number;
+      }
+    });
+
     all.forEach(function (entry, index) {
       if (entry.hidden) {
         for (var next = index + 1; next < all.length; next++) {
@@ -367,6 +426,10 @@ Draw.loadPlugin(function (ui) {
     } else {
       row.setAttribute('title', entry.name + (numbering() != null && saved == null ?
         '\nNot in the saved section file' : ''));
+
+      if (moves != null) {
+        row.setAttribute('draggable', 'true');
+      }
     }
     toggle.className = 'slide-nav-toggle';
     number.className = 'slide-nav-number';
@@ -385,8 +448,8 @@ Draw.loadPlugin(function (ui) {
     } else {
       if (entry.level == 1) {
         mxUtils.write(number, 'step ' + entry.stepIndex);
-      } else if (saved != null && saved.number != null) {
-        mxUtils.write(number, String(saved.number));
+      } else if (entry.number != null) {
+        mxUtils.write(number, String(entry.number));
       }
 
       if (entry.level == 0 && entry.steps.length > 0) {
@@ -486,8 +549,14 @@ Draw.loadPlugin(function (ui) {
 
   // Builds the rows again from the pages and the numbering, and keeps the scroll position.  The
   // section of the drawing shows its pages as the drawing holds them, and the other sections show
-  // their saved pages around it.
+  // their saved pages around it.  During a drag the rows stay, and they are built once it ends.
   function renderRows() {
+    if (drag != null) {
+      isRenderDeferred = true;
+
+      return;
+    }
+
     var numbered = numbering();
     var scrollTop = list.scrollTop;
     var groups = rowGroups(numbered);
@@ -633,6 +702,415 @@ Draw.loadPlugin(function (ui) {
     return (ui.pages || []).map(function (page) {
       return page.getId() + '\u0000' + page.getName();
     }).join('\u0001');
+  }
+
+  // A drag moves the pages of a row of the drawing to a gap among the rows of the drawing.
+
+  // The deck in the form that slideMoves() takes: the sections of the outline with the pages of the
+  // drawing in its section, or one section of the pages of the drawing without an outline or with
+  // an outline that holds a problem.
+  function currentDeck() {
+    var numbered = numbering();
+    var pages = (ui.pages || []).map(function (page) {
+      return {id: page.getId(), name: page.getName() || ''};
+    });
+    var section = numbered != null && numbered.problem == null ? numbered.currentSection : null;
+
+    if (section == null) {
+      return {sections: [{name: '', file: null, pages: pages}], current: 0, plain: true,
+        outOfForm: false, links: []};
+    }
+
+    return {
+      sections: numbered.sections.map(function (each) {
+        return {
+          name: each.name,
+          file: each.file,
+          pages: each.current ? pages : each.pages.map(function (page) {
+            return {id: page.id, name: page.name || ''};
+          })
+        };
+      }),
+      current: numbered.sections.indexOf(section),
+      plain: false,
+      outOfForm: numbered.outOfForm.indexOf(section.file) >= 0,
+      links: []
+    };
+  }
+
+  function entryById(id) {
+    for (var index = 0; index < entries.length; index++) {
+      if (entries[index].id == id) {
+        return entries[index];
+      }
+    }
+
+    return null;
+  }
+
+  // The entry of the row of the drawing that holds the element, or null.
+  function drawingEntryOf(element) {
+    var row = element != null && element.closest != null ? element.closest('.slide-nav-row') : null;
+    var id = row != null ? row.getAttribute('data-page-id') : null;
+
+    return id != null && rowsById[id] == row ? entryById(id) : null;
+  }
+
+  // The index of the last page of the drawing that the row shows: the last step in the drawing of
+  // a slide whose steps are hidden, and otherwise the page of the row.
+  function lastIndexOfRow(entry) {
+    var last = entry.index;
+
+    if (entry.level == 0 && collapsed[entry.key]) {
+      entry.steps.forEach(function (step) {
+        if (step.page != null) {
+          last = step.index;
+        }
+      });
+    }
+
+    return last;
+  }
+
+  // The gap of the drawing at the height of the pointer, as the index of the page before which a
+  // drop puts the pages, with the height of its line in the list, or null where nothing drops.
+  // Over a row of the drawing, the upper half gives the gap above the row and the lower half the
+  // gap below its last page.  The heading of the section of the drawing gives the gap before the
+  // first page, and the space below a row counts as its lower half.
+  function gapAt(clientY) {
+    var element = null;
+    var isLower = true;
+
+    for (var child = list.firstElementChild; child != null; child = child.nextElementSibling) {
+      if (child.classList.contains('slide-nav-drop-line')) {
+        continue;
+      }
+
+      var rect = child.getBoundingClientRect();
+
+      if (clientY >= rect.top && clientY < rect.bottom) {
+        element = child;
+        isLower = clientY >= (rect.top + rect.bottom) / 2;
+        break;
+      } else if (rect.bottom <= clientY) {
+        element = child;
+      }
+    }
+
+    if (element == null) {
+      return null;
+    }
+
+    if (element.classList.contains('slide-nav-section')) {
+      return element.classList.contains('slide-nav-other') ? null :
+        {gap: 0, y: element.offsetTop + element.offsetHeight};
+    }
+
+    var entry = drawingEntryOf(element);
+
+    if (entry == null) {
+      return null;
+    }
+
+    if (isLower) {
+      return {gap: lastIndexOfRow(entry) + 1, y: element.offsetTop + element.offsetHeight + 1};
+    }
+
+    return {gap: entry.index, y: element.offsetTop - 1};
+  }
+
+  // The place of slideMoves() at the pointer of the event, with the height of its line, or null.
+  function placeAtPointer(evt) {
+    var found = gapAt(evt.clientY);
+
+    if (found == null) {
+      return null;
+    }
+
+    var isLeft = evt.clientX - list.getBoundingClientRect().left < list.clientWidth / 2;
+    var side = isLeft ? 'left' : 'right';
+    var key = found.gap + side;
+
+    if (!(key in drag.places)) {
+      drag.places[key] = moves.placeAt(drag.deck, drag.id, found.gap, side);
+    }
+
+    return drag.places[key] != null ? {place: drag.places[key], y: found.y} : null;
+  }
+
+  var dropLine = document.createElement('div');
+  var dropLabel = document.createElement('span');
+
+  dropLine.className = 'slide-nav-drop-line';
+  dropLabel.className = 'slide-nav-drop-label';
+  dropLine.appendChild(dropLabel);
+
+  // Shows the line of the place, indented as a step for a step place, or hides it for null.
+  function showDropLine(found) {
+    if (found == null) {
+      if (dropLine.parentNode != null) {
+        dropLine.parentNode.removeChild(dropLine);
+      }
+
+      return;
+    }
+
+    dropLine.style.top = found.y + 'px';
+    dropLine.style.left = (found.place.level == 'step' ? 24 : 4) + 'px';
+    dropLabel.textContent = found.place.label;
+
+    if (dropLine.parentNode != list) {
+      list.appendChild(dropLine);
+    }
+  }
+
+  function scrollNearEdge(clientY) {
+    var rect = list.getBoundingClientRect();
+
+    if (clientY < rect.top + SCROLL_EDGE) {
+      list.scrollTop -= SCROLL_STEP;
+    } else if (clientY > rect.bottom - SCROLL_EDGE) {
+      list.scrollTop += SCROLL_STEP;
+    }
+  }
+
+  // Keeps the events of a drag of a row away from every other part of the page, such as the canvas
+  // and the file drop of draw.io and the webview of VS Code, so that nothing outside the list takes
+  // the drop.
+  function stopOutsideList(evt) {
+    if (list.contains(evt.target)) {
+      return;
+    }
+
+    evt.stopPropagation();
+
+    if (evt.dataTransfer != null) {
+      evt.dataTransfer.dropEffect = 'none';
+    }
+
+    if (evt.type == 'drop') {
+      evt.preventDefault();
+    }
+
+    showDropLine(null);
+  }
+
+  var OUTSIDE_EVENTS = ['dragenter', 'dragover', 'drop'];
+
+  function endDrag() {
+    if (drag == null) {
+      return;
+    }
+
+    drag.row.removeEventListener('dragend', endDrag);
+    drag.row.classList.remove('slide-nav-dragged');
+    OUTSIDE_EVENTS.forEach(function (name) {
+      document.removeEventListener(name, stopOutsideList, true);
+    });
+    list.classList.remove('slide-nav-dragging');
+    showDropLine(null);
+    drag = null;
+
+    if (isRenderDeferred) {
+      isRenderDeferred = false;
+      renderRows();
+    }
+  }
+
+  // Runs the moves and the renames of a change of slideMoves() as one edit, after a quiet switch
+  // to the page that the change shows, so that the undo and the redo of the edit show that page.
+  function applyChange(change) {
+    var model = graph.getModel();
+    var shown = change.select != null && change.select.id != null ?
+      ui.getPageById(change.select.id) : null;
+
+    if (graph.isEditing()) {
+      graph.stopEditing(false);
+    }
+
+    if (shown != null && shown != ui.currentPage) {
+      ui.selectPage(shown, true);
+    }
+
+    model.beginUpdate();
+
+    try {
+      change.moves.forEach(function (move) {
+        ui.movePages(move.start, move.end, move.index);
+      });
+      change.renames.forEach(function (rename) {
+        var page = ui.getPageById(rename.id);
+
+        if (page != null) {
+          model.execute(new RenamePage(ui, page, rename.name));
+        }
+      });
+    } finally {
+      model.endUpdate();
+    }
+
+    markCurrent(true);
+  }
+
+  var CHANGED_PAGES = 'The pages of the drawing changed in the meantime, so nothing moved.';
+
+  // Runs the change that compute gives for the deck of now, once the pages of the drawing still
+  // have the signature expected.  A change with a warning that asks waits for the dialog of its
+  // warnings, whose button of the label given runs the change, computed again.
+  function runChange(compute, expected, label) {
+    if (signature() != expected) {
+      ui.alert(CHANGED_PAGES);
+
+      return;
+    }
+
+    var change = compute(currentDeck());
+
+    if (change == null) {
+      return;
+    }
+
+    if (!change.asks) {
+      applyChange(change);
+
+      return;
+    }
+
+    var proceed = function () {
+      if (signature() != expected) {
+        ui.alert(CHANGED_PAGES);
+
+        return;
+      }
+
+      var again = compute(currentDeck());
+
+      if (again != null) {
+        applyChange(again);
+      }
+    };
+    var cancel = function () {};
+
+    // Escape closes the dialog through its last function alone.
+    ui.confirm(change.warnings.map(function (warning) {
+      return warning.text;
+    }).join(' '), proceed, cancel, label, 'Cancel', true, cancel);
+  }
+
+  // Asks the name of a new slide, with the name given as its default, and calls done with it.
+  function askSlideName(defaultName, done) {
+    var dialog = new FilenameDialog(ui, defaultName, 'Move', function (name) {
+      done(name.trim());
+    }, 'Name of the new slide', function (name) {
+      return name.trim().length > 0;
+    });
+
+    ui.showDialog(dialog.container, 340, 80, true, true);
+    dialog.init();
+  }
+
+  // The drop of the row of the page at the place, after the dialog of the name of a new slide when
+  // the place asks for one.
+  function dropRow(id, place, expected) {
+    if (!place.needsName) {
+      runChange(function (deck) {
+        return moves.drop(deck, id, place, null);
+      }, expected, 'Move');
+
+      return;
+    }
+
+    var deck = currentDeck();
+    var block = moves.blockOf(deck, id);
+
+    if (block == null || signature() != expected) {
+      ui.alert(CHANGED_PAGES);
+
+      return;
+    }
+
+    askSlideName(moves.newSlideName(deck, block.slideName), function (name) {
+      runChange(function (deckNow) {
+        return moves.drop(deckNow, id, place, name);
+      }, expected, 'Move');
+    });
+  }
+
+  if (moves != null) {
+    // The pane of the shapes cancels each mousedown in it, which keeps the browser from starting a
+    // drag, so a press in the list stays in the list.  The pane still cancels the selection of
+    // text, through selectstart.
+    list.addEventListener('mousedown', function (evt) {
+      evt.stopPropagation();
+    });
+
+    list.addEventListener('dragstart', function (evt) {
+      var entry = drawingEntryOf(evt.target);
+
+      if (entry == null || evt.target != rowsById[entry.id] || !graph.isEnabled()) {
+        evt.preventDefault();
+
+        return;
+      }
+
+      evt.stopPropagation();
+      evt.dataTransfer.effectAllowed = 'move';
+      evt.dataTransfer.setData(DRAG_TYPE, entry.id);
+      drag = {id: entry.id, row: evt.target, signature: signature(), deck: currentDeck(),
+        places: {}};
+      // The row gets the end of the drag even after a drop has taken it out of the list.
+      drag.row.addEventListener('dragend', endDrag);
+      drag.row.classList.add('slide-nav-dragged');
+      OUTSIDE_EVENTS.forEach(function (name) {
+        document.addEventListener(name, stopOutsideList, true);
+      });
+      list.classList.add('slide-nav-dragging');
+    });
+
+    list.addEventListener('dragenter', function (evt) {
+      if (drag != null) {
+        evt.stopPropagation();
+        evt.preventDefault();
+      }
+    });
+
+    list.addEventListener('dragover', function (evt) {
+      if (drag == null) {
+        return;
+      }
+
+      evt.stopPropagation();
+      scrollNearEdge(evt.clientY);
+
+      var found = placeAtPointer(evt);
+
+      showDropLine(found);
+
+      if (found != null) {
+        evt.preventDefault();
+        evt.dataTransfer.dropEffect = 'move';
+      } else {
+        evt.dataTransfer.dropEffect = 'none';
+      }
+    });
+
+    list.addEventListener('drop', function (evt) {
+      if (drag == null) {
+        return;
+      }
+
+      evt.stopPropagation();
+      evt.preventDefault();
+
+      var found = placeAtPointer(evt);
+      var dropped = drag;
+
+      endDrag();
+
+      if (found != null) {
+        dropRow(dropped.id, found.place, dropped.signature);
+      }
+    });
   }
 
   // The previews draw detached copies of the pages when the editor is idle.

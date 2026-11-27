@@ -235,11 +235,41 @@ Drawing a preview changes nothing in the section file.
 
 A new outline of the deck, such as after a save, keeps the place of a list that the user has scrolled.
 
+A row of the section file in the editor drags to another place among the rows of that file, and its pages move there.
+A slide carries its steps and the hidden pages between them, and a step or a hidden page carries its own page.
+The height of the pointer picks the gap above or below the row under it, and the gap below a slide whose steps are hidden comes after its last step.
+The left half of the list drops the row as a slide, and the right half drops it as a step of the slide above the gap.
+Between two steps of one slide, and before the steps of a slide that runs on from the section file before, both halves drop the row as a step of that slide.
+While the drag runs, a dashed line parts the two halves, and a line between the rows marks the place, with a label such as `slide` or `step 3 of Plot`.
+The gray rows, the headings of the other section files and the parts of the editor outside the list take no drop.
+A list that holds more rows than it shows scrolls while the pointer is near its top or its bottom edge.
+
+The drop renames the pages, so that their names give the slides and the steps of the new order.
+A slide or a step dropped as a step takes the slide name of its new slide, and each shown page of a slide whose pages or order change is named `<slide name>-<step>`.
+A slide dropped as a slide keeps its names, and a hidden page keeps its name wherever it drops.
+A step dropped as a slide asks the name of its new slide in a dialog, with `<slide name>-new` filled in, and the page takes that name followed by `-1`.
+A dialog with Move and Cancel asks first when the drop gives a warning.
+The warnings are a slide name that disappears, two slides of one name that join, a name that starts two slides, steps out of order, and pages of another section file left under the old slide name.
+Cancel leaves the file as it was.
+
+| drag in the file `intro-1`, `plot-1`, `plot-2`, `plot-3`, `table-1`, `table-2`, `summary-1` | new names | dialog |
+|---|---|---|
+| the row of `table` in the left half, onto the upper half of the row of `plot` | none, and `table` comes before `plot` | none |
+| the row of `table` in the right half, onto the lower half of `step 3` of `plot` | `table-1` and `table-2` become `plot-4` and `plot-5` | the slide name `table` disappears |
+| `step 2` of `plot` in the left half, onto the upper half of the row of `summary` | `plot-2` becomes `plot-new-1`, and `plot-3` becomes `plot-2` | the name of the new slide |
+
+The drop is one edit of the undo history, so one Undo takes back the move and the new names, and it shows the moved slide.
+A link to a page leads to the page by its id, so it still leads there after a drop.
+A drop changes the order and the names of the pages and no other text of a section file in the form of the editor.
+In a file out of that form, the save writes the other pages in that form as well, as after any edit, and the dialog of a drop with a warning says so.
+In a drawing outside the section files of a deck, such as a template, and in a deck whose outline holds a problem, a drop moves the pages without new names, and both halves drop the row as a slide.
+
 The rows of the other section files of the deck are gray and have no previews, and they show those files as saved on disk.
 A click on a gray row opens its section file in the editor of the extension, or brings the editor of the file to the front when the file is open, and selects the page of the row there.
 The up and down arrow keys stay among the rows of the section file in the editor.
 
 The list numbers the deck as saved on disk, as the section on the slide number below says, so a page added since the last save shows no number until the save.
+A slide moved since the last save shows its number only while its saved number is above the number of the slide row before it.
 While a section file of the deck has unsaved changes, the header of the list names the file, such as `⚠ Unsaved changes in 1-opening.drawio.xml. The numbers count the saved section files.`
 A deck that the build cannot read, such as one with two section files of one number, shows the reason in the header and the rows of the section file in the editor alone.
 While the last build found a section file out of the form that the editor writes, the header names the file and the command *Normalize Section Files*, because a click on a page of that file changes the file, as the section on that command below says.
