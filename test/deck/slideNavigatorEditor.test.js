@@ -733,6 +733,35 @@ for (const theme of ["kennedy", "simple"]) {
 	});
 }
 
+test("in a narrow editor, a sideways scroll of the page or of the pane, which the wide menu bar and footer of draw.io allow, goes back to the left edge", async (t) => {
+	await withEditor(
+		t,
+		"kennedy",
+		async (editorPage) => {
+			await load(editorPage, FILE);
+			const room = await editorPage.evaluate(() => [
+				document.scrollingElement.scrollWidth - document.scrollingElement.clientWidth,
+				window.testUi.sidebarContainer.scrollWidth - window.testUi.sidebarContainer.clientWidth,
+			]);
+			// The editor of this width leaves room to scroll both, without which the test checks nothing.
+			assert.ok(room[0] > 0 && room[1] > 0, `room to scroll: ${room}`);
+			await editorPage.evaluate(() => {
+				document.scrollingElement.scrollLeft = 100;
+				window.testUi.sidebarContainer.scrollLeft = 100;
+			});
+			await editorPage.waitForTimeout(200);
+			assert.deepEqual(
+				await editorPage.evaluate(() => [
+					document.scrollingElement.scrollLeft,
+					window.testUi.sidebarContainer.scrollLeft,
+				]),
+				[0, 0]
+			);
+		},
+		420
+	);
+});
+
 test("in the theme kennedy, the list stays shown when the editor narrows below the width at which draw.io hides its pane", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		await load(editorPage, FILE);

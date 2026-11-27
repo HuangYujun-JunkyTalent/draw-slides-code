@@ -118,7 +118,7 @@ Draw.loadPlugin(function (ui) {
       '.slide-nav-header { flex: none; padding: 6px 8px; line-height: 1.35; color: light-dark(#9a4a00, #f0a050);' +
         ' border-bottom: 1px solid light-dark(var(--border-color), var(--dark-border-color)); }',
       '.slide-nav-header:empty { display: none; }',
-      '.slide-nav-list { position: relative; flex: 1 1 auto; overflow-y: auto; padding: 4px 0 8px; outline: none; }',
+      '.slide-nav-list { position: relative; flex: 1 1 auto; overflow-x: hidden; overflow-y: auto; padding: 4px 0 8px; outline: none; }',
       '.slide-nav-section { font-weight: 600; padding: 6px 8px 4px; overflow: hidden; text-overflow: ellipsis;' +
         ' white-space: nowrap; }',
       '.slide-nav-row { display: flex; align-items: flex-start; margin: 1px 4px; padding: 3px 6px 3px 0;' +
@@ -1027,6 +1027,26 @@ Draw.loadPlugin(function (ui) {
       }
     };
   }
+
+  // In a narrow editor, the menu bar of draw.io and the footer of the pane of the shapes are wider
+  // than the editor, so a focus or a scroll into view in draw.io can scroll the page or the pane
+  // sideways, which cuts off the left edge of the menus, the tabs and the list.  Neither is meant to
+  // scroll sideways, so each goes back to its left edge at once.
+  function keepLeftEdge(element) {
+    if (element != null && element.scrollLeft != 0) {
+      element.scrollLeft = 0;
+    }
+  }
+
+  document.addEventListener('scroll', function (evt) {
+    var target = evt.target;
+
+    if (target == document) {
+      keepLeftEdge(document.scrollingElement);
+    } else if (target == document.body || target == ui.container || target == ui.sidebarContainer) {
+      keepLeftEdge(target);
+    }
+  }, true);
 
   function showPaneAtStart() {
     if (!isWindowed && showsSlides && ui.hsplitPosition == 0 &&
