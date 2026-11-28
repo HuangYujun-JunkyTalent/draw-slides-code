@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A drop that makes a slide name disappear or gives another warning of the build asks first, and Cancel leaves the file as it was.
   The gray rows and the rest of the editor take no drop, and each drop is one edit of the undo history.
 - A right click on a row of the Slides list opens a menu of the operations on its slide, its step or its page, and the key ContextMenu and Shift+F10 open the menu of the current row.
+  The menu closes as the menus of the systems close: at a press outside it, at Escape, when the focus leaves the editor, when the window changes size, at a scroll of the list, and when its row leaves the list.
   A slide offers *Insert slide after*, *Duplicate slide*, *Rename slide…*, *Hide slide*, *Move up*, *Move down*, *Make steps of the slide before*, *Delete slide* and *Hide steps* or *Show steps*.
   A step offers *Duplicate step*, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step* and *Delete step*, and a hidden page offers *Show page*, *Duplicate page* and *Delete page*.
   These rows keep the page items of draw.io in a submenu *Page*, and a gray row of another section file offers *Open at this slide*.

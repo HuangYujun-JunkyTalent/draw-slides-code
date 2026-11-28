@@ -56,7 +56,9 @@
 // link to a page that it removes or hides, asks first in a dialog, and each operation is one edit
 // of the undo history.  In a drawing without an outline, the items that rename pages are left out.
 // The links of the other section files come from the outline, as linkedPages of each saved page.
-// The menu opens only when slide-moves.js has loaded.
+// The menu opens only when slide-moves.js has loaded.  It closes as the menus of the systems
+// close: at a press outside it, at Escape, at a blur or a resize of the window, at a scroll of the
+// list and when its row leaves the list.
 //
 // The slides of the other section files of the deck show in gray, without previews, in the order
 // of the sections, as the outline gives them from the files saved on disk.  A click on such a row
@@ -635,6 +637,7 @@ Draw.loadPlugin(function (ui) {
     updateHeader();
     markCurrent(false);
     schedulePreviews(0);
+    closeLostRowMenu();
   }
 
   function currentEntry() {
@@ -1443,27 +1446,111 @@ Draw.loadPlugin(function (ui) {
     ui.menus.addMenuItems(menu, PAGE_ITEMS, pageMenu);
   }
 
+  // The menu of a row that shows, as {menu, key, close}, or null.
+  var rowMenu = null;
+
+  // Whether the node lies in a menu or a submenu of draw.io.
+  function isInMenu(node) {
+    return node != null && node.closest != null && node.closest('.mxPopupMenu') != null;
+  }
+
   // Opens the menu of the row of the entry, at the pointer of a click or at the row for a key, as
-  // draw.io opens the menu of a page tab.  A press elsewhere closes the menu, and Escape gives the
-  // focus back to the list, because an operation may build the rows again.
+  // draw.io opens the menu of a page tab, and closes it as the menus of the systems close: at a
+  // press anywhere outside it, at Escape, when the focus leaves the window, such as at a click in
+  // another part of VS Code or in another application, when the window changes size, at a scroll
+  // or a turn of the wheel outside it, and when its row leaves the list.  The press is seen before
+  // any element can stop it.  The menu opens two pixels off the pointer, so that the pointer rests
+  // on no item and a small move opens no submenu.  Escape gives the focus back to the list,
+  // because an operation may build the rows again.
   function openMenu(entry, row, evt) {
     var expected = signature();
     var menu = new mxPopupMenu(function (popup) {
       fillMenu(popup, entry, expected);
     });
+    var removers = [];
+
+    function listen(target, name, handler, capture) {
+      target.addEventListener(name, handler, capture);
+      removers.push(function () {
+        target.removeEventListener(name, handler, capture);
+      });
+    }
+
+    function close() {
+      if (ui.currentMenu == menu) {
+        ui.hideCurrentMenu();
+      } else {
+        menu.hideMenu();
+      }
+    }
+
+    function closeOutside(event) {
+      if (!isInMenu(event.target)) {
+        close();
+      }
+    }
 
     menu.smartSeparators = true;
     menu.showDisabled = true;
     menu.autoExpand = true;
     menu.hideMenu = function () {
+      removers.forEach(function (remove) {
+        remove();
+      });
+      removers = [];
+
+      if (rowMenu != null && rowMenu.menu == menu) {
+        rowMenu = null;
+      }
+
       mxPopupMenu.prototype.hideMenu.apply(menu, arguments);
-      ui.resetCurrentMenu();
+
+      if (ui.currentMenu == menu) {
+        ui.resetCurrentMenu();
+      }
+
       menu.destroy();
     };
     ui.hideCurrentMenu();
+
+    if (rowMenu != null) {
+      rowMenu.close();
+    }
+
     ui.popupTabMenu(menu, row, evt);
+
+    if (!menu.isMenuShowing()) {
+      menu.destroy();
+
+      return;
+    }
+
+    if (evt.type == 'contextmenu') {
+      menu.div.style.left = (parseFloat(menu.div.style.left) + 2) + 'px';
+      menu.div.style.top = (parseFloat(menu.div.style.top) + 2) + 'px';
+    }
+
     menu.returnFocus = list;
     ui.setCurrentMenu(menu, list);
+    rowMenu = {menu: menu, key: entry.key, close: close};
+    listen(window, 'pointerdown', closeOutside, true);
+    listen(window, 'mousedown', closeOutside, true);
+    listen(window, 'wheel', closeOutside, true);
+    listen(window, 'blur', close, false);
+    listen(window, 'resize', close, false);
+    // A scroll of the list or of a pane around it moves the row away from the menu.
+    listen(document, 'scroll', function (event) {
+      if (event.target != null && event.target.contains != null && event.target.contains(list)) {
+        close();
+      }
+    }, true);
+  }
+
+  // Closes the menu of a row whose row has left the list after the rows were built again.
+  function closeLostRowMenu() {
+    if (rowMenu != null && entriesByKey[rowMenu.key] == null) {
+      rowMenu.close();
+    }
   }
 
   // Opens the menu of the row of the current page, or of the row of its slide while its steps are

@@ -24,6 +24,7 @@ const {
 	rowOf,
 	dialog,
 	pressInDialog,
+	sendOutline,
 } = require("./slideListHarness");
 
 useBrowser();
@@ -553,4 +554,65 @@ test("without slide-moves.js, a right click on a row opens no menu of the list",
 		},
 		{ plugins: PLUGINS.filter((name) => !name.endsWith("slide-moves.js")) }
 	);
+});
+
+test("the menu closes as the menus of the systems close: at a press outside that an element stops, a turn of the wheel or a scroll of the list, a blur or a resize of the window, and when its row leaves the list, and it opens off the pointer", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		const openAtEdge = async (id) => {
+			const box = await rowOf(editorPage, id).boundingBox();
+			const point = { x: box.x + 3, y: box.y + box.height / 2 };
+			await editorPage.mouse.click(point.x, point.y, { button: "right" });
+			assert.notEqual(await menuItems(editorPage), null);
+			return point;
+		};
+
+		// The pointer rests outside the menu, and a click where it was pressed closes the menu.
+		const point = await openAtEdge("plot-1");
+		const menuBox = await editorPage.locator("div.mxPopupMenu").first().boundingBox();
+		assert.ok(menuBox.x > point.x && menuBox.y > point.y);
+		await editorPage.mouse.click(point.x, point.y);
+		assert.equal(await menuItems(editorPage), null);
+
+		await editorPage.evaluate(() => {
+			const format = document.querySelector(".geFormatContainer");
+			for (const name of ["pointerdown", "mousedown"]) {
+				format.addEventListener(name, (evt) => evt.stopPropagation());
+			}
+		});
+		await openAtEdge("plot-1");
+		const format = await editorPage.locator(".geFormatContainer").boundingBox();
+		await editorPage.mouse.click(format.x + format.width / 2, format.y + format.height - 20);
+		assert.equal(await menuItems(editorPage), null);
+
+		await openAtEdge("plot-1");
+		const list = await editorPage.locator(".slide-nav-list").boundingBox();
+		await editorPage.mouse.move(list.x + 3, list.y + list.height - 10);
+		await editorPage.mouse.wheel(0, 100);
+		await editorPage.waitForTimeout(100);
+		assert.equal(await menuItems(editorPage), null);
+
+		await openAtEdge("plot-1");
+		await editorPage.evaluate(() => {
+			const element = document.querySelector(".slide-nav-list");
+			element.scrollTop += 40;
+			element.dispatchEvent(new Event("scroll"));
+		});
+		await editorPage.waitForTimeout(100);
+		assert.equal(await menuItems(editorPage), null);
+
+		for (const name of ["blur", "resize"]) {
+			await openAtEdge("plot-1");
+			await editorPage.evaluate((type) => window.dispatchEvent(new Event(type)), name);
+			assert.equal(await menuItems(editorPage), null, name);
+		}
+
+		// A new outline keeps the menu while its row stays, and a removal of its page closes it.
+		await openAtEdge("plot-2");
+		await sendOutline(editorPage, outlineOf());
+		assert.notEqual(await menuItems(editorPage), null);
+		await editorPage.evaluate(() => window.testUi.removePage(window.testUi.getPageById("plot-2")));
+		await editorPage.waitForTimeout(100);
+		assert.equal(await menuItems(editorPage), null);
+		assert.equal(await editorPage.locator("div.mxPopupMenu").count(), 0);
+	});
 });
