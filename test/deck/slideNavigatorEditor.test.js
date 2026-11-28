@@ -404,6 +404,16 @@ test("the preview of the current page is drawn again when the user leaves the pa
 	});
 });
 
+test("the previews of a drawing that opens start at once, because a load is no edit that the previews wait after", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		const started = Date.now();
+		await load(editorPage, drawing(page("first-1", cells("first-1")), page("second-1", cells("second-1"))));
+		await previewsDrawn(editorPage);
+		// The pause after an edit is 2 seconds.
+		assert.ok(Date.now() - started < 1500, `the previews took ${Date.now() - started} ms`);
+	});
+});
+
 test("in the theme min, the list is a window on the left, shown at the start, beside the window of the shapes, and the item Slides of the menus toggles it", async (t) => {
 	await withEditor(t, "min", async (editorPage) => {
 		await sendOutline(editorPage, DECK);

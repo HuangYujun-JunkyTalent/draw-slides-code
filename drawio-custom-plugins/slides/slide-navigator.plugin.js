@@ -94,7 +94,8 @@ Draw.loadPlugin(function (ui) {
   var TAB_HEIGHT = 30;
   var WINDOW_WIDTH = 220;
   var PREVIEW_WIDTH = Math.round(160 * Math.min(2, window.devicePixelRatio || 1));
-  // The time after the last change of the drawing before a preview is drawn.
+  // The time after the last change of the drawing before a preview is drawn.  A load of the file
+  // is no change, so the previews of a drawing that opens start at once.
   var PAUSE = 2000;
   var rules = slideNameRules();
   var graph = ui.editor.graph;
@@ -2121,6 +2122,8 @@ Draw.loadPlugin(function (ui) {
   });
 
   function reload() {
+    // A load is no edit of the user, so the previews start at once and do not wait for the pause.
+    lastChange = 0;
     pageSignature = signature();
     shownPage = ui.currentPage;
     checkEveryPreview();
