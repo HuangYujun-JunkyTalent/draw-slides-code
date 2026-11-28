@@ -28,13 +28,16 @@ The plugins play the videos and show the pages of the cells, style the lists of 
 They also draw the pictures named relative to the deck, and keep the page view and the saved files as the build expects.
 The plugins show the Slides list on the left of the editor, with the number, the title and a preview of each slide of the deck.
 A click on a slide of another section file in the list opens that file at the slide.
+A row of the section file in the editor drags to another place in the list, as a slide or as a step of another slide, and the pages take the names of the new order.
+A right click on a row opens a menu of the operations on its slide, its step or its page, such as *Duplicate slide*, *Rename slide…*, *Hide slide* and *Delete slide*.
+A switch of pages is no step of the undo history, and Undo first shows the page of the edit that it takes back.
 The plugins draw `%slide%` and `%slides%` as the numbers of the deck saved on disk, and the status bar shows the number of the current slide.
 Their headers say what each one does.
 The fork tells them the folder of the deck, the nearest folder above the drawing that holds a `package.json`.
 The page of the editor gives the text of a label its font color, where the original gives it the color of the interface.
 The editor also opens `*.drawio.xml`, the files of the decks.
 
-Seven settings of scope `resource` describe a deck, so that the `.vscode/settings.json` of each deck holds its own:
+Eight settings of scope `resource` describe a deck, so that the `.vscode/settings.json` of each deck holds its own:
 
 | setting | what it gives |
 |---|---|
@@ -45,6 +48,7 @@ Seven settings of scope `resource` describe a deck, so that the `.vscode/setting
 | `drawSlidesCode.templates` | the multi-page template files of the deck, `${deckFolder}/templates/*.drawio.xml` by default, whose pages the submenu Insert slide of the menus Insert and Pages inserts |
 | `drawSlidesCode.slideSize` | the size of a slide, 1920 by 1080 by default, which the page view keeps at one page |
 | `drawSlidesCode.languageTool` | the address of the LanguageTool server that checks the label being edited, `http://localhost:8081` by default |
+| `drawSlidesCode.undoHistorySize` | the number of edits that the undo history of the editor keeps, 200 by default and at least 10 |
 
 `${deckFolder}` in a path stands for the folder of the deck, and a relative path is read from that folder.
 A color of a level of `drawSlidesCode.listStyles` and a `fill`, `stroke`, `font` or `gradient` of `drawSlidesCode.customColorSchemes`, the swatches of the Style tab of the Format panel, may be the name of a color of `drawSlidesCode.colors`.
@@ -90,7 +94,7 @@ A style holds keys of appearance alone, so a wire stays attached where it was an
 A cell keeps the keys in which it differs from its style through an update, and the guide says which keys an update writes.
 A new deck starts with the styles of text that the cells of the template link to, `talkTitle`, `slideTitle`, `bulletText` and `slideNumber`, so a slide inserted from the template takes the styles of its deck.
 
-The editor follows a change of `drawSlidesCode.colors`, `drawSlidesCode.deckStyles`, `drawSlidesCode.listStyles`, `drawSlidesCode.listMarkers`, `drawSlidesCode.customColorSchemes`, `drawSlidesCode.presetColors` and `drawSlidesCode.colorNames` without a reload, so the zoom and the undo history stay.
+The editor follows a change of `drawSlidesCode.colors`, `drawSlidesCode.deckStyles`, `drawSlidesCode.listStyles`, `drawSlidesCode.listMarkers`, `drawSlidesCode.customColorSchemes`, `drawSlidesCode.presetColors`, `drawSlidesCode.colorNames` and `drawSlidesCode.undoHistorySize` without a reload, so the zoom and the undo history stay.
 After a new name or a removal of a color, the editor starts a new undo history.
 The formulas, the presets and the names of the color picker, the swatches, the colors of the list markers and the menu List style take the new settings, and a list made after the change takes the new list style.
 A color taken out of `drawSlidesCode.colors` stays defined for the formulas until the editor reloads.
