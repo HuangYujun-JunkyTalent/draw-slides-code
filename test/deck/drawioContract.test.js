@@ -21,7 +21,8 @@ const browser = loadTsModule("deck/deckBrowser.ts");
  * because it exists once MathJax has loaded, and math-definitions.plugin.js checks it itself.
  */
 const FUNCTIONS = [
-	["ui.editor.getGraphXml", "view-position, page-attribute-order, slide-navigator"],
+	["ui.editor.getGraphXml", "view-position, page-attribute-order, slide-navigator, undo-history"],
+	["ui.getFileData", "undo-history"],
 	["ui.editor.undoManager.clear", "deck-color-links, deck-styles-section"],
 	["ui.editor.undoManager.undoableEditHappened", "undo-history"],
 	["ui.editor.undoManager.undo", "undo-history"],
@@ -33,12 +34,13 @@ const FUNCTIONS = [
 	["ui.pickColorModal", "deck-colors-section"],
 	["ui.showDialog", "deck-styles-section, slide-numbers, slide-navigator, propertiesDialog"],
 	["ui.hideDialog", "slide-numbers, propertiesDialog"],
-	["ui.addListener", "slide-numbers, slide-navigator"],
+	["ui.addListener", "slide-numbers, slide-navigator, undo-history"],
 	["ui.editor.addListener", "slide-numbers, slide-navigator"],
-	["ui.currentPage.getId", "slide-numbers, slide-navigator"],
-	["ui.currentPage.getName", "slide-navigator"],
+	["ui.currentPage.getId", "slide-numbers, slide-navigator, undo-history"],
+	["ui.currentPage.getName", "slide-navigator, undo-history"],
 	["ui.currentPage.isNodeStale", "slide-navigator"],
 	["ui.createPageGraph", "slide-navigator"],
+	["ui.createTemporaryGraph", "slide-navigator"],
 	["ui.editor.convertImages", "slide-navigator"],
 	["ui.menus.addMenuItem", "slide-navigator"],
 	["ui.actions.put", "slide-navigator"],
@@ -60,6 +62,8 @@ const FUNCTIONS = [
 	["mxCodec", "slide-navigator"],
 	["mxGraphModel", "slide-navigator"],
 	["mxUtils.getXml", "slide-navigator"],
+	["mxUtils.getPrettyXml", "undo-history"],
+	["EditorUi.removeChildNodes", "undo-history"],
 	["ui.copyImage", "slide-numbers"],
 	["ui.copySvg", "slide-numbers"],
 	["ui.exportImage", "slide-numbers"],
@@ -241,6 +245,9 @@ const FIELDS = [
 	["new ChangePage(ui, ui.currentPage, ui.currentPage, 0)", ["ui", "relatedPage", "index"], "undo-history"],
 	["ui.editor.undoManager.history[0]", ["changes", "die"], "undo-history"],
 	["ui", ["dialogs"], "undo-history"],
+	["ui.currentPage", ["node"], "slide-navigator, undo-history"],
+	["graph", ["eventListeners"], "undo-history"],
+	["graph.getModel()", ["eventListeners"], "undo-history"],
 ];
 
 const browserStarts = browser.launchBrowser().then(
