@@ -25,6 +25,14 @@
 // drawing takes every change of the text.  The change may take back an edit of the cells, an insert,
 // a removal, a move or a new name of a page, such as after Edit > Undo of VS Code.
 //
+// The autosave of the embed mode of draw.io writes the whole file into one text at each change of
+// the model, a switch of pages included, and compares the text with the text of the last autosave.
+// On a switch to a page that already holds its text in the form of the editor, the file reads as at
+// the last autosave, so the plugin skips that work, which takes about 30 ms on a deck of 82 pages,
+// and keeps the text of the page as draw.io keeps it.  A switch to a page out of that form, such as
+// the first visit of a page of a file that another program wrote, goes through the autosave of
+// draw.io, which writes the page in the form of the editor and sends the file.
+//
 // Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y, or Cmd in place of Ctrl, in a text field of the Format panel or
 // of a dialog stop at the document of the page, so the browser undoes the typing in the field.
 // Without the plugin, the keys reach the listener of the webview of VS Code on the window, which
@@ -284,6 +292,75 @@ Draw.loadPlugin(function (ui) {
       return mergeFile.apply(this, arguments);
     };
   })(DrawioFile.prototype.mergeFile);
+
+  // The indexes of the listeners of the event name in the listeners of the source.
+  function listenerIndexes(source, name) {
+    var all = source.eventListeners || [];
+    var found = [];
+
+    for (var index = 0; index < all.length; index += 2) {
+      if (all[index] == name) {
+        found.push(index);
+      }
+    }
+
+    return found;
+  }
+
+  // Whether the current page holds the text of its model in the form of the editor.  The page then
+  // takes the model of the graph, as getXmlFileData of draw.io gives it to the page.
+  function keepsShownPage() {
+    var page = ui.currentPage;
+    var models = (page != null && page.node != null) ? page.node.getElementsByTagName('mxGraphModel') : [];
+
+    if (models.length != 1) {
+      return false;
+    }
+
+    var shown = ui.editor.getGraphXml(true);
+
+    if (mxUtils.getPrettyXml(models[0]) != mxUtils.getPrettyXml(shown)) {
+      return false;
+    }
+
+    EditorUi.removeChildNodes(page.node);
+    page.node.appendChild(shown);
+
+    return true;
+  }
+
+  // The autosave listener of draw.io is the one listener of the changes of the model that the graph
+  // also has for 'gridSizeChanged', and draw.io adds it at the first load, before embedLoaded.  The
+  // edit of a switch of pages, which selectPage of draw.io marks with ignoreEdit, reaches it only
+  // when the page shown is out of the form of the editor.
+  var isAutosaveWrapped = false;
+
+  ui.addListener('embedLoaded', function () {
+    var model = graph.getModel();
+
+    if (isAutosaveWrapped) {
+      return;
+    }
+
+    var gridListeners = listenerIndexes(graph, 'gridSizeChanged').map(function (index) {
+      return graph.eventListeners[index + 1];
+    });
+
+    listenerIndexes(model, mxEvent.CHANGE).forEach(function (index) {
+      var autosave = model.eventListeners[index + 1];
+
+      if (gridListeners.indexOf(autosave) >= 0) {
+        model.eventListeners[index + 1] = function (sender, evt) {
+          var edit = (evt != null) ? evt.getProperty('edit') : null;
+
+          if (edit == null || !edit.ignoreEdit || !keepsShownPage()) {
+            autosave.apply(this, arguments);
+          }
+        };
+        isAutosaveWrapped = true;
+      }
+    });
+  });
 
   function isUndoKey(evt) {
     return (evt.ctrlKey || evt.metaKey) && !evt.altKey &&

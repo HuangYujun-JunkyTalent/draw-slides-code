@@ -228,6 +228,49 @@ test("a merge of the text before an edit, as Edit > Undo of VS Code sends it, gi
 	});
 });
 
+test("a switch to a page in the form of the editor writes no text of the file and sends no autosave, and the first switch to a page out of that form sends the file in that form", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		const visits = await editorPage.evaluate(() => {
+			const ui = window.testUi;
+			const getFileData = ui.getFileData;
+			let calls = 0;
+			ui.getFileData = function () {
+				calls++;
+				return getFileData.apply(this, arguments);
+			};
+			// Shows every page and then the first page again, as clicks on the rows of the list do.
+			const visit = () => {
+				const autosaves = window.autosaves;
+				const before = calls;
+				for (const each of ui.pages.slice(1)) {
+					ui.selectPage(each);
+				}
+				ui.selectPage(ui.pages[0]);
+				return {
+					autosaves: window.autosaves - autosaves,
+					written: calls - before,
+					sameAsFile: window.lastXml === getFileData.call(ui, true),
+				};
+			};
+			const first = visit();
+			const second = visit();
+			const graph = ui.editor.graph;
+			graph.model.setValue(graph.model.getCell("title-intro-1"), "Intro");
+			const edited = visit();
+			return { first, second, edited };
+		});
+		// The example file is out of the form of the editor, so the first visit sends each of the
+		// seven other pages in that form.
+		assert.deepEqual(visits, {
+			first: { autosaves: 7, written: 7, sameAsFile: true },
+			second: { autosaves: 0, written: 0, sameAsFile: true },
+			edited: { autosaves: 0, written: 0, sameAsFile: true },
+		});
+		assert.match(await documentText(editorPage), /value="Intro"/);
+		assert.deepEqual(await state(editorPage), { pages: NAMES, current: "intro-1", undos: 1, redos: 0 });
+	});
+});
+
 test("the history keeps an edit through 250 page changes, keeps 200 edits of 210, and follows a new size of the setting", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		await editTitle(editorPage, "intro-1", "Edited");
