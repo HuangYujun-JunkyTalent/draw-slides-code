@@ -132,8 +132,10 @@ Draw.loadPlugin(function (ui) {
   var moves = typeof slideMoves == 'function' ? slideMoves(rules) : null;
   // The type of the data of a drag, which no drop handler of draw.io inserts as a cell.
   var DRAG_TYPE = 'application/x-drawslidescode-page';
-  // The distance from the top or the bottom of the list within which a drag scrolls the list, and
-  // the pixels that it scrolls per event.
+  // The space above the first item of the list.
+  var LIST_PADDING_TOP = 4;
+  // The distance from the top, below the bar of the two halves, or from the bottom of the list
+  // within which a drag scrolls the list, and the pixels that it scrolls per event.
   var SCROLL_EDGE = 24;
   var SCROLL_STEP = 8;
   // The tint of the half of the list and of the rows of a slide that a drop joins.
@@ -172,7 +174,8 @@ Draw.loadPlugin(function (ui) {
       '.slide-nav-header { flex: none; padding: 6px 8px; line-height: 1.35; color: light-dark(#9a4a00, #f0a050);' +
         ' border-bottom: 1px solid light-dark(var(--border-color), var(--dark-border-color)); }',
       '.slide-nav-header:empty { display: none; }',
-      '.slide-nav-list { position: relative; flex: 1 1 auto; overflow-x: hidden; overflow-y: auto; padding: 4px 0 8px; outline: none; }',
+      '.slide-nav-list { position: relative; flex: 1 1 auto; overflow-x: hidden; overflow-y: auto;' +
+        ' padding: ' + LIST_PADDING_TOP + 'px 0 8px; outline: none; }',
       '.slide-nav-section { font-weight: 600; padding: 6px 8px 4px; overflow: hidden; text-overflow: ellipsis;' +
         ' white-space: nowrap; }',
       '.slide-nav-row { display: flex; align-items: flex-start; margin: 1px 4px; padding: 3px 6px 3px 0;' +
@@ -209,8 +212,8 @@ Draw.loadPlugin(function (ui) {
       '.slide-nav-list.slide-nav-dragging.slide-nav-drop-step { background-image: linear-gradient(to bottom,' +
         ' light-dark(rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.35)) 50%, transparent 50%),' +
         ' linear-gradient(to right, transparent 50%, ' + DROP_TINT + ' 50%); }',
-      // The bar floats over the top of the list, so that the rows stay under the pointer, and lets
-      // the events of the drag through to the list.
+      // The bar floats over the top of the list and lets the events of the drag through to the
+      // list.  While the drag runs, the list gives the bar room at its top, as giveBarRoom says.
       '.slide-nav-drop-hint { display: none; position: absolute; left: 0; right: 0; z-index: 3;' +
         ' font-size: 11px; line-height: 20px; text-align: center; pointer-events: none;' +
         ' background-color: light-dark(var(--ge-panel-color), var(--ge-dark-panel-color));' +
@@ -949,6 +952,10 @@ Draw.loadPlugin(function (ui) {
 
   // The rows that a step place outlines.
   var targetRows = [];
+  // The room at the top of the list that the bar of the two halves takes while a drag runs.
+  var barRoom = 0;
+  // The space between the line of a place and its label, and between the bar and a label below it.
+  var LABEL_GAP = 4;
 
   // Shows the line of the place, indented as a step for a step place, with its label at the end of
   // the line away from the pointer, lights the half of the place in the bar and in the list, and
@@ -979,6 +986,17 @@ Draw.loadPlugin(function (ui) {
     dropLabel.textContent = found.place.label;
     dropLabel.style.left = isPointerLeft ? '' : '6px';
     dropLabel.style.right = isPointerLeft ? '0' : '';
+
+    if (dropLine.parentNode != list) {
+      list.appendChild(dropLine);
+    }
+
+    // A label above a line near the top of the list would sit under the bar, so it goes below the
+    // line there.
+    var isNearBar = found.y - list.scrollTop - dropLabel.offsetHeight - 2 * LABEL_GAP < barRoom;
+
+    dropLabel.style.bottom = isNearBar ? '' : LABEL_GAP + 'px';
+    dropLabel.style.top = isNearBar ? (2 * LABEL_GAP) + 'px' : '';
     list.classList.add(isStep ? 'slide-nav-drop-step' : 'slide-nav-drop-slide');
     (isStep ? hintStep : hintSlide).classList.add('slide-nav-hint-on');
     (found.place.slideIds || []).forEach(function (id) {
@@ -989,16 +1007,12 @@ Draw.loadPlugin(function (ui) {
         targetRows.push(row);
       }
     });
-
-    if (dropLine.parentNode != list) {
-      list.appendChild(dropLine);
-    }
   }
 
   function scrollNearEdge(clientY) {
     var rect = list.getBoundingClientRect();
 
-    if (clientY < rect.top + SCROLL_EDGE) {
+    if (clientY < rect.top + barRoom + SCROLL_EDGE) {
       list.scrollTop -= SCROLL_STEP;
     } else if (clientY > rect.bottom - SCROLL_EDGE) {
       list.scrollTop += SCROLL_STEP;
@@ -1028,6 +1042,27 @@ Draw.loadPlugin(function (ui) {
 
   var OUTSIDE_EVENTS = ['dragenter', 'dragover', 'drop'];
 
+  // Gives the bar of the two halves room at the top of the list while a drag runs, so that the bar
+  // covers neither the first heading nor the place before the first row, or takes the room back.
+  // A list scrolled away from its top scrolls by the room as well, so that its rows stay where they
+  // are under the pointer.
+  function giveBarRoom(isOn) {
+    var scrollTop = list.scrollTop;
+    var room = isOn ? dropHint.offsetHeight : 0;
+    var change = room - barRoom;
+
+    if (change == 0) {
+      return;
+    }
+
+    barRoom = room;
+    list.style.paddingTop = isOn ? (room + LIST_PADDING_TOP) + 'px' : '';
+
+    if (scrollTop > 0) {
+      list.scrollTop = Math.max(0, scrollTop + change);
+    }
+  }
+
   function endDrag() {
     if (drag == null) {
       return;
@@ -1041,6 +1076,7 @@ Draw.loadPlugin(function (ui) {
     list.classList.remove('slide-nav-dragging');
     panel.classList.remove('slide-nav-drag-on');
     showDropLine(null);
+    giveBarRoom(false);
     drag = null;
 
     if (isRenderDeferred) {
@@ -1313,6 +1349,7 @@ Draw.loadPlugin(function (ui) {
       list.classList.add('slide-nav-dragging');
       dropHint.style.top = list.offsetTop + 'px';
       panel.classList.add('slide-nav-drag-on');
+      giveBarRoom(true);
     });
 
     list.addEventListener('dragenter', function (evt) {

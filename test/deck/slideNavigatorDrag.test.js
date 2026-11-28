@@ -271,6 +271,41 @@ test("the line of the place follows the halves of the rows and of the list, and 
 	});
 });
 
+for (const outline of [outlineOf(), null]) {
+	test(`${outline === null ? "without" : "with"} an outline, the bar of the two halves gets room at the top of the list during a drag, so that it covers neither the first item nor the line and the label of the first place`, async (t) => {
+		await withEditor(
+			t,
+			"kennedy",
+			async (editorPage) => {
+				await startDrag(editorPage, "table-1");
+				const point = await pointAt(editorPage, "intro-1", "upper", "left");
+				await hover(editorPage, point);
+				const seen = await editorPage.evaluate(() => {
+					const bottomOf = (element) => element.getBoundingClientRect().bottom;
+					const topOf = (element) => element.getBoundingClientRect().top;
+					const list = document.querySelector(".slide-nav-list");
+					const line = list.querySelector(".slide-nav-drop-line");
+					return {
+						bar: bottomOf(document.querySelector(".slide-nav-drop-hint")),
+						first: topOf(list.querySelector(".slide-nav-list > :not(.slide-nav-drop-line)")),
+						line: line === null ? null : topOf(line),
+						label: line === null ? null : topOf(line.querySelector(".slide-nav-drop-label")),
+					};
+				});
+				assert.notEqual(seen.line, null);
+				for (const part of ["first", "line", "label"]) {
+					assert.ok(seen[part] >= seen.bar, `the ${part} at ${seen[part]} lies below the bar, which ends at ${seen.bar}`);
+				}
+
+				// The end of the drag takes the room back.
+				await editorPage.mouse.up();
+				assert.equal(await editorPage.evaluate(() => document.querySelector(".slide-nav-list").style.paddingTop), "");
+			},
+			{ outline }
+		);
+	});
+}
+
 test("a gray row does not drag, and a row released over the canvas, over the Format panel or over a gray row adds no cell and moves no page", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		assert.equal(await rowOf(editorPage, "results-1").getAttribute("draggable"), null);
