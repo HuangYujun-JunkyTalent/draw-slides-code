@@ -75,11 +75,16 @@ export class DocumentTextWriter {
 	/**
 	 * Saves the document when it is marked modified and its text is the file on disk byte for
 	 * byte, after the byte order mark of UTF-8 when the file starts with one.  The size of the file
-	 * is compared first, so that most writes read nothing and encode nothing.  A document that no
-	 * file holds, or a file that cannot be read, is left as it is.
+	 * is compared first, so that most writes read nothing and encode nothing.  A document of a
+	 * file system that cannot be written, such as an untitled document or a file of the views of a
+	 * change, or a file that cannot be read, is left as it is.  A file of a virtual workspace of
+	 * the web host of VS Code is saved as a file on disk is.
 	 */
 	private async saveWhenOnDisk(output: string): Promise<void> {
-		if (!this.document.isDirty || this.document.uri.scheme !== "file") {
+		if (
+			!this.document.isDirty ||
+			workspace.fs.isWritableFileSystem(this.document.uri.scheme) !== true
+		) {
 			return;
 		}
 		try {

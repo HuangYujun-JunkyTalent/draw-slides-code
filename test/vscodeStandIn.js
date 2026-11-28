@@ -375,6 +375,10 @@ const vscode = {
 					size: stats.size,
 				})),
 			readFile: (uri) => fs.promises.readFile(uri.fsPath).then((bytes) => new Uint8Array(bytes)),
+			// The files of the disk and of a virtual workspace of the web host can be written, the
+			// files of the scheme git of the views of a change cannot, and a scheme without a file
+			// system, such as untitled, gives undefined.  The stand-in reads each scheme from the disk.
+			isWritableFileSystem: (scheme) => ({ file: true, "vscode-vfs": true, git: false })[scheme],
 		},
 		getConfiguration: (section) => ({
 			get: (key, fallback) => state.settings[`${section}.${key}`] ?? fallback,

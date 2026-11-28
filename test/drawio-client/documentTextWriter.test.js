@@ -215,3 +215,25 @@ test("a file saved with a byte order mark is saved again when the text comes bac
 	assert.deepEqual(standIn.state().saved, [file]);
 	fs.rmSync(folder, { recursive: true });
 });
+
+test("a file of a virtual workspace is saved when the text comes back to it, and a document of a file system that cannot be written is not", async () => {
+	const fs = require("node:fs");
+	const os = require("node:os");
+	const path = require("node:path");
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "writer-"));
+	const file = path.join(folder, "1-a.drawio.xml");
+	const saved = {};
+	for (const scheme of ["vscode-vfs", "git", "untitled"]) {
+		fs.writeFileSync(file, drawing("one"));
+		standIn.resetState();
+		const document = standIn.textDocument(file);
+		document.uri = new standIn.vscode.Uri(scheme, file);
+		standIn.state().textDocuments.push(document);
+		const writer = new DocumentTextWriter(document);
+		await writer.write(async () => drawing("two"));
+		await writer.write(async () => drawing("one"));
+		saved[scheme] = !document.isDirty;
+	}
+	assert.deepEqual(saved, { "vscode-vfs": true, git: false, untitled: false });
+	fs.rmSync(folder, { recursive: true });
+});
