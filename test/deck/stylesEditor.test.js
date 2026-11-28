@@ -64,10 +64,10 @@ after(async () => {
 });
 
 /**
- * Opens the editor on the diagram with the plugins of the styles and the colors, and returns the
- * page with the edits that the section sends in `window.sentEdits`.
+ * Opens the editor in the theme on the diagram with the plugins of the styles and the colors, and
+ * returns the page with the edits that the section sends in `window.sentEdits`.
  */
-async function openEditor(launched, baseUrl, deckStyles) {
+async function openEditor(launched, baseUrl, deckStyles, theme = "kennedy") {
 	const page = await launched.newPage({ viewport: { width: 1400, height: 900 } });
 	await page.addInitScript(() => {
 		// The window stands in for the extension, as the opener of the editor.
@@ -81,7 +81,7 @@ async function openEditor(launched, baseUrl, deckStyles) {
 	});
 	// Without offline=1, draw.io installs Draw.loadPlugin, and stealth=1 keeps it off the network.
 	await page.goto(
-		`${baseUrl}/index.html?embed=1&proto=json&spin=0&stealth=1&pwa=0&lang=en&dev=0&ui=kennedy`
+		`${baseUrl}/index.html?embed=1&proto=json&spin=0&stealth=1&pwa=0&lang=en&dev=0&ui=${theme}`
 	);
 	await page.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
 	await page.evaluate((settings) => {
@@ -121,7 +121,10 @@ async function openEditor(launched, baseUrl, deckStyles) {
 		for (const element of [document.body, ...document.body.children]) {
 			element.style.visibility = "visible";
 		}
-		window.testUi.format.refresh();
+		// The themes min and sketch keep the Format panel in a window, where draw.io hides it as it
+		// hides the diagram until the handshake, and the theme min shows the window later.
+		window.testUi.formatContainer.style.visibility = "visible";
+		window.testUi.format?.refresh();
 	}, DIAGRAM);
 	await page.waitForFunction(() => window.testUi.editor.graph.getModel().getCell("f1") != null);
 	return page;
@@ -435,7 +438,8 @@ test("an ellipse style is saved from one ellipse and given to another, which kee
 	}
 });
 
-test("while a label is edited, the tab Text holds Deck colors and Deck styles right after the section Font, and a style, Fill, Line and Font reach the label and its cell without ending the edit", async (t) => {
+for (const theme of ["kennedy", "simple", "min", "sketch"]) {
+test(`in the theme ${theme}, while a label is edited, the tab Text holds Deck colors and Deck styles right after the section Font, and a style, Fill, Line and Font reach the label and its cell without ending the edit`, async (t) => {
 	const launched = await browserStarts;
 	if (launched === undefined) {
 		t.skip("no headless browser starts on this machine");
@@ -445,7 +449,16 @@ test("while a label is edited, the tab Text holds Deck colors and Deck styles ri
 	const baseUrl = `http://127.0.0.1:${server.address().port}`;
 	try {
 		const RED_BOX = "rounded=0;whiteSpace=wrap;html=1;fillColor=#FFE0E0;strokeColor=#B30000;strokeWidth=5;";
-		const page = await openEditor(launched, baseUrl, [{ kind: "rectangle", name: "alert", style: rules.appearanceOf(RED_BOX) }]);
+		const page = await openEditor(launched, baseUrl, [{ kind: "rectangle", name: "alert", style: rules.appearanceOf(RED_BOX) }], theme);
+		// The theme min shows the window of the Format panel through the action format.
+		await page.evaluate(() => {
+			const container = document.querySelector(".geFormatContainer");
+			if (container === null || container.getBoundingClientRect().width === 0) {
+				window.testUi.actions.get("format").funct();
+			}
+		});
+		// In the themes min and sketch, the window of the shapes covers the left of the canvas, so the
+		// edit starts through the graph and not by a double click.
 		await page.evaluate(() => {
 			const graph = window.testUi.editor.graph;
 			graph.setSelectionCell(graph.getModel().getCell("a"));
@@ -496,3 +509,4 @@ test("while a label is edited, the tab Text holds Deck colors and Deck styles ri
 		server.close();
 	}
 });
+}

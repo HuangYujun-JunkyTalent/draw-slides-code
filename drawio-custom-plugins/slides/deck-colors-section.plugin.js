@@ -483,9 +483,9 @@ Draw.loadPlugin(function (ui) {
     return button;
   }
 
-  // Puts the section before the first section of the panel that folds, which is Fill or Line in
-  // the Style tab and Advanced, after the font color, in the tab Text, or at the end of a panel
-  // without such a section.
+  // Puts the section where sectionPlace says: right after the section Font while a label is
+  // edited, and otherwise before the first section of the panel that folds, such as Fill or Line,
+  // or at the end of a panel without such a section.
   function addSection(panel, buttons) {
     var section = panel.createCollapsibleSection(sectionTitle, false);
     var content = panel.createPanel();

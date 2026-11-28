@@ -487,8 +487,9 @@ Draw.loadPlugin(function (ui) {
     return list;
   }
 
-  // Puts the section after the section Deck colors, or else before the first section of the panel
-  // that folds, which is Fill or Line in the Style tab.
+  // Puts the section after the section Deck colors, or else right after the section Font while a
+  // label is edited, or else before the first section of the panel that folds, such as Fill or Line
+  // in the Style tab.
   function addSection(panel, withSelection) {
     var kinds = withSelection ? unique(selectedCells().map(kindOfCell)) :
       unique(styles().map(function (style) {
