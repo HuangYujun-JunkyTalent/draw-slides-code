@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A step offers *Duplicate step*, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step* and *Delete step*, and a hidden page offers *Show page*, *Duplicate page* and *Delete page*.
   These rows keep the page items of draw.io in a submenu *Page*, and a gray row of another section file offers *Open at this slide*.
   Each item renames the pages as a drop does, asks first when it gives a warning or removes or hides a page that a link leads to, and is one edit of the undo history.
+- While a label is edited, the tab Text of the Format panel holds the sections Deck colors and Deck styles right after the section Font.
+  A style and the buttons Fill and Line give the cell of the label a style or a color, and a swatch and Font color the selected text, without ending the edit.
 - The setting `drawSlidesCode.undoHistorySize`, 200 by default and at least 10, gives the number of edits that the undo history of the editor keeps, and the editor follows a change of it without a reload.
 
 ### Changed

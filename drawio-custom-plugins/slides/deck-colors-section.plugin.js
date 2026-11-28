@@ -4,8 +4,9 @@
 //
 // The section sits in the Style tab, after the swatches and before the sections Fill and Line.
 // With nothing selected it sits in the Style tab of the diagram and edits the list alone.  While a
-// label is edited, it sits in the tab Text, the one tab that draw.io then shows, before the section
-// Advanced, and gives the label its font color.
+// label is edited, it sits in the tab Text, the one tab that draw.io then shows, right after the
+// section Font, where the swatch and Font give the text the color and Fill and Line give the cell of
+// the label the color.
 //
 // With no color in the setting, the section shows a line that says what a color of the deck is
 // for, above the button Add color.
@@ -285,11 +286,9 @@ Draw.loadPlugin(function (ui) {
   }
 
   // The buttons of a row that give the selection the color, for the selection state.
+  // While a label is edited, Font colors the text as the swatch does, and Fill and Line give the
+  // cell of the label the color, as they do without editing.
   function applyButtons(selection) {
-    if (graph.isEditing()) {
-      return [{label: mxResources.get('font'), apply: editingFontColorSetter()}];
-    }
-
     var buttons = [];
 
     if (selection.fill) {
@@ -304,9 +303,10 @@ Draw.loadPlugin(function (ui) {
       }});
     }
 
-    buttons.push({label: mxResources.get('font'), apply: function (color) {
-      setCellColors(fontKey, color, ui.getSelectionState().cells);
-    }});
+    buttons.push({label: mxResources.get('font'), apply: graph.isEditing() ?
+      editingFontColorSetter() : function (color) {
+        setCellColors(fontKey, color, ui.getSelectionState().cells);
+      }});
 
     return buttons;
   }
@@ -501,8 +501,22 @@ Draw.loadPlugin(function (ui) {
 
     content.appendChild(addButton());
     section.contentDiv.appendChild(content);
+    panel.container.insertBefore(section.wrapper, sectionPlace(panel));
+  }
+
+  // The element before which the section goes: while a label is edited, the section after the
+  // section Font of the tab Text, so that the colors show without a scroll, and otherwise the first
+  // collapsible section, such as Fill.
+  function sectionPlace(panel) {
+    if (graph.isEditing()) {
+      var font = panel.container.querySelector(':scope > .geFormatSection');
+
+      return (font != null) ? font.nextSibling : null;
+    }
+
     var title = panel.container.querySelector(':scope > .geFormatSection > .geCollapsibleTitle');
-    panel.container.insertBefore(section.wrapper, (title != null) ? title.parentNode : null);
+
+    return (title != null) ? title.parentNode : null;
   }
 
   var styleFormatPanelInit = StyleFormatPanel.prototype.init;

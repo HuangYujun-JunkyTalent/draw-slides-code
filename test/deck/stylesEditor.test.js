@@ -434,3 +434,65 @@ test("an ellipse style is saved from one ellipse and given to another, which kee
 		server.close();
 	}
 });
+
+test("while a label is edited, the tab Text holds Deck colors and Deck styles right after the section Font, and a style, Fill, Line and Font reach the label and its cell without ending the edit", async (t) => {
+	const launched = await browserStarts;
+	if (launched === undefined) {
+		t.skip("no headless browser starts on this machine");
+		return;
+	}
+	const server = await serveEditor();
+	const baseUrl = `http://127.0.0.1:${server.address().port}`;
+	try {
+		const RED_BOX = "rounded=0;whiteSpace=wrap;html=1;fillColor=#FFE0E0;strokeColor=#B30000;strokeWidth=5;";
+		const page = await openEditor(launched, baseUrl, [{ kind: "rectangle", name: "alert", style: rules.appearanceOf(RED_BOX) }]);
+		await page.evaluate(() => {
+			const graph = window.testUi.editor.graph;
+			graph.setSelectionCell(graph.getModel().getCell("a"));
+			graph.startEditingAtCell(graph.getModel().getCell("a"));
+		});
+		await page.waitForFunction(() => document.activeElement.classList.contains("mxCellEditor"));
+		await page.keyboard.press("ControlOrMeta+a");
+		await page.keyboard.type("Hello world");
+		await page.keyboard.press("Shift+ArrowLeft");
+		await page.keyboard.press("Shift+ArrowLeft");
+
+		const sections = await page.evaluate(() =>
+			[...document.querySelector(".geFormatContainer .geFormatSection").parentNode.children]
+				.filter((section) => section.getBoundingClientRect().height > 0)
+				.map((section) => section.textContent.trim().slice(0, 11))
+		);
+		assert.deepEqual(sections.slice(0, 3), ["FontStyleHe", "Deck colors", "Deck styles"]);
+
+		const colors = page.locator('.geFormatSection:has(.geCollapsibleTitle:text("Deck colors"))');
+		const styles = page.locator('.geFormatSection:has(.geCollapsibleTitle:text("Deck styles"))');
+		const cellStyle = () => page.evaluate(() => window.testUi.editor.graph.getModel().getCell("a").style);
+		const editing = () => page.evaluate(() => window.testUi.editor.graph.isEditing());
+
+		// The swatch colors the selected text, and the label stays in the edit.
+		await colors.locator('button.geColorBtn[title^="dpred"]').click();
+		assert.equal(await editing(), true);
+		assert.match(await page.evaluate(() => document.querySelector(".mxCellEditor").innerHTML), /data-deck-color="dpred">ld</);
+
+		await colors.locator('button[title="Fill: dpgreen"]').click();
+		assert.equal(await editing(), true);
+		assert.match(await cellStyle(), /fillColor=#008000;/);
+		await colors.locator('button[title="Line: dpred"]').click();
+		assert.match(await cellStyle(), /strokeColor=#B30000;/);
+
+		await styles.locator('[data-deck-style="alert"] button.geColorBtn').click();
+		assert.equal(await editing(), true);
+		assert.match(await cellStyle(), /deckStyle=alert;$/);
+		assert.match(await cellStyle(), /strokeWidth=5;/);
+
+		// The text typed before the clicks is kept, and more typing goes on in the same edit.
+		await page.keyboard.press("End");
+		await page.keyboard.type("!");
+		await page.evaluate(() => window.testUi.editor.graph.stopEditing(false));
+		const value = await page.evaluate(() => window.testUi.editor.graph.getModel().getCell("a").value);
+		assert.match(value, /^Hello wor<span[^>]*data-deck-color="dpred"[^>]*>ld!?<\/span>!?$/);
+		await page.close();
+	} finally {
+		server.close();
+	}
+});

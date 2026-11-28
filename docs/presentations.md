@@ -535,6 +535,7 @@ A style given to a selected group of draw.io reaches the cells in it, each by it
 A name is letters and digits that start with a letter, and it stands for one style across every kind.
 
 The section Deck styles of the Format panel follows the section Deck colors in the Style tab.
+While a label is edited, draw.io shows the tab Text alone, and both sections sit there right after the section Font: a style, Fill and Line reach the cell of the label, and a swatch and Font color the selected text, without ending the edit.
 It lists the styles of the kinds of the selected cells, one grid per kind, as the Format sidebar of Keynote lists the styles of the kind of object selected.
 Each tile holds a preview of the style, its name under the preview, and the buttons ✎ and × under the name.
 With nothing selected, the Style tab of the diagram lists the styles of every kind, to rename and to remove.
