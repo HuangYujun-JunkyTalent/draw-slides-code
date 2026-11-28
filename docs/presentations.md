@@ -243,7 +243,7 @@ Between two steps of one slide, and before the steps of a slide that runs on fro
 While the drag runs, a dashed line parts the two halves, and a bar over the top of the list names them, *Drop as a slide* and *Drop as a step*, and lights the one that the place gives.
 The half of the list of that kind is tinted, so that a drop between two steps, where both halves give a step, shows the half of the steps.
 A line between the rows marks the place, indented as a step for a step, with a label such as `slide after Intro`, `new slide after Plot` or `step 3 of Plot` at the end of the line away from the pointer.
-A step place also outlines the rows of the slide that the drop joins.
+A step place also outlines the rows of the section file in the editor that belong to the slide that the drop joins.
 The gray rows, the headings of the other section files and the parts of the editor outside the list take no drop.
 A list that holds more rows than it shows scrolls while the pointer is near its top or its bottom edge.
 
@@ -275,7 +275,7 @@ The items depend on the kind of the row.
 
 | row | items |
 |---|---|
-| a slide | *Insert slide after*, *Duplicate slide*, *Rename slide…*, *Hide slide*, *Move up*, *Move down*, *Make steps of the slide before*, *Delete slide*, *Hide steps* or *Show steps*, *Page* |
+| a slide | *Insert slide after*, *Duplicate slide*, *Rename slide…*, *Hide slide*, *Move up*, *Move down*, *Make steps of the slide before*, *Delete slide*, *Hide steps* or *Show steps* for a slide with steps, *Page* |
 | a step | *Duplicate step*, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step*, *Delete step*, *Page* |
 | a hidden page | *Show page*, *Duplicate page*, *Delete page*, *Page* |
 | a gray row of another section file | *Open at this slide* |
@@ -328,6 +328,8 @@ Undo, with Ctrl+Z or *Edit › Undo* of the menu of draw.io, takes back the last
 An edit made before the user looked at five other slides therefore takes one press of Undo.
 Redo, with Ctrl+Shift+Z or Ctrl+Y, makes the edit again and shows its page in the same way, also after a switch of pages that followed the undo.
 The undo of *Insert slide* removes the new page and shows the page before it.
+An undo that brings the text of the section file back to the file on disk, such as the undo of every edit since the save, saves the file, which writes the same bytes and clears the mark of unsaved changes of VS Code.
+The save runs what VS Code runs at every save, such as the setting `files.insertFinalNewline`.
 
 The setting `drawSlidesCode.undoHistorySize`, 200 by default and at least 10, gives the number of edits that the history keeps, and each edit past that number drops the oldest.
 The editor follows a change of the setting without a reload, and a smaller number drops the oldest edits at once.
