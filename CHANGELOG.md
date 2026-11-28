@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- An undo in the drawing that brings the text back to the file on disk, such as the undo of every change since the save, marks the file unmodified again.
+  VS Code clears the mark only after its own undo, so the editor saves the file then, which writes the same bytes.
 - A switch of pages, such as a click on a row of the Slides list or on a page tab, is no step of the undo history.
   An edit made before looking at other slides therefore takes one press of Undo, and a switch of pages after an undo keeps the redo.
   Undo and Redo first show the page on which the edit was made.

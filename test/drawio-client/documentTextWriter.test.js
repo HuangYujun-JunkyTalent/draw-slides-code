@@ -144,3 +144,37 @@ test("a document whose lines end in \\r\\n keeps them after a write", async () =
 	assert.equal(document.getText(), crlf(drawing("two")));
 	assert.equal(standIn.state().appliedEdits[0][0].text, "two");
 });
+
+test("a write that brings the text back to the file on disk saves the document, which clears its modified mark, and a write of another text does not", async () => {
+	const fs = require("node:fs");
+	const os = require("node:os");
+	const path = require("node:path");
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "writer-"));
+	const file = path.join(folder, "1-a.drawio.xml");
+	fs.writeFileSync(file, drawing("one"));
+	standIn.resetState();
+	const document = standIn.textDocument(file);
+	standIn.state().textDocuments.push(document);
+	const writer = new DocumentTextWriter(document);
+
+	await writer.write(async () => drawing("two"));
+	assert.equal(document.isDirty, true);
+	assert.deepEqual(standIn.state().saved, []);
+	assert.equal(fs.readFileSync(file, "utf8"), drawing("one"));
+
+	// The undo of the change in the drawing gives the text of the file again.
+	await writer.write(async () => drawing("one"));
+	assert.equal(document.isDirty, false);
+	assert.deepEqual(standIn.state().saved, [file]);
+	assert.equal(fs.readFileSync(file, "utf8"), drawing("one"));
+
+	// A file changed on disk since then is not the text, so the document stays modified.
+	await writer.write(async () => drawing("two"));
+	fs.writeFileSync(file, drawing("ten"));
+	await writer.write(async () => drawing("six"));
+	await writer.write(async () => drawing("one"));
+	assert.equal(document.isDirty, true);
+	assert.deepEqual(standIn.state().saved, [file]);
+	assert.equal(fs.readFileSync(file, "utf8"), drawing("ten"));
+	fs.rmSync(folder, { recursive: true });
+});

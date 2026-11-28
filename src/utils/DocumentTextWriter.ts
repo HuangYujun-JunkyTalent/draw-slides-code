@@ -4,6 +4,11 @@ import { changedPart } from "./changedPart";
 /**
  * Writes the texts of a drawing into its text document, each after the writes before it have
  * been applied, as an edit of the changed span alone in place of a replacement of the whole text.
+ *
+ * VS Code marks a document unmodified again only after its own undo, so a write that brings the
+ * text back to the file on disk, such as an undo in the drawing of every change since the save,
+ * would leave it marked modified.  The writer then saves the document, which writes the same bytes
+ * and clears the mark.
  */
 export class DocumentTextWriter {
 	/**
@@ -60,6 +65,35 @@ export class DocumentTextWriter {
 			}
 		}
 		this.lastText = output;
+		await this.saveWhenOnDisk(output);
+	}
+
+	/**
+	 * Saves the document when it is marked modified and its text is the file on disk byte for
+	 * byte.  The size of the file is compared first, so that most writes read nothing.  A document
+	 * that no file holds, or a file that cannot be read, is left as it is.
+	 */
+	private async saveWhenOnDisk(output: string): Promise<void> {
+		if (!this.document.isDirty || this.document.uri.scheme !== "file") {
+			return;
+		}
+		try {
+			const bytes = Buffer.from(output, "utf8");
+			const stat = await workspace.fs.stat(this.document.uri);
+			if (stat.size !== bytes.length) {
+				return;
+			}
+			const onDisk = await workspace.fs.readFile(this.document.uri);
+			if (
+				Buffer.from(onDisk).equals(bytes) &&
+				this.document.getText() === output &&
+				this.document.isDirty
+			) {
+				await this.document.save();
+			}
+		} catch {
+			// The file cannot be read, so the document stays marked modified.
+		}
 	}
 
 	private async replace(

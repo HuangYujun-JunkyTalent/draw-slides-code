@@ -374,6 +374,7 @@ const vscode = {
 					type: stats.isDirectory() ? 2 : 1,
 					size: stats.size,
 				})),
+			readFile: (uri) => fs.promises.readFile(uri.fsPath).then((bytes) => new Uint8Array(bytes)),
 		},
 		getConfiguration: (section) => ({
 			get: (key, fallback) => state.settings[`${section}.${key}`] ?? fallback,
