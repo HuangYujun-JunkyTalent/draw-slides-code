@@ -355,6 +355,23 @@ Four kinds of change stay outside the history:
   The drawing takes the text back as a merged change: its cells, its pages, their order and their names follow the text.
   The history of the drawing keeps its steps, so its next Undo may change nothing visible, and its Redo makes the step again.
 
+## The mark of unsaved changes follows the edits, and git compares the saved file with its commit
+
+VS Code shows two marks of a changed file, and they compare different texts.
+
+The mark of unsaved changes, a dot on the tab of the editor, says that the text of the document differs from the file on disk as VS Code last read or saved it.
+Every edit of the drawing writes the text of the document at once, so the mark shows from the edit on.
+Showing a page, scrolling, a move or a new name of pages without an edit of their cells, the load of the file and the previews of the Slides list change no text, so they leave the mark as it is.
+The text of a page that is not in the form that the editor writes, such as a page that an agent wrote, stays as it is until an edit of that page, which writes the page in that form.
+An undo back to the text on disk clears the mark, as the section on the undo history says.
+When another program changes the file and the document has no unsaved changes, VS Code reads the new text and the drawing takes it as a merged change.
+When the document has unsaved changes, a save of VS Code stops with a message that offers to compare the two texts or to overwrite the file.
+
+The letter M in the Explorer and in the view Source Control says that the file on disk differs from the file of the commit `HEAD` of git.
+Only a write of the file changes it.
+The extension writes a section file at a save alone: Ctrl+S, *File › Save*, or the setting `files.autoSave` of VS Code, which saves each change after a delay.
+The save at an undo back to the file writes the same bytes, so git sees no change.
+
 ## The template defines the slide numbers, the formulas and the colors of a slide
 
 The table points to the place of each part of a slide, and the sections below say more.
@@ -907,7 +924,7 @@ Every slide is uncompressed XML: a `<diagram name="...">` per page, and inside i
   A key of the cell with another value stays the cell's own when the style is updated from the section Deck styles.
   To give every cell of a style a new key, change the style in the setting and the key in each cell linked to it.
 - After a change, run `npm run build` in the presentation folder and read its warnings.
-- After the changes, `node drawslidescode.cjs normalize` writes the changed files in the form of the editor, as the next section says, so that a look at a page in the editor changes nothing.
+- After the changes, `node drawslidescode.cjs normalize` writes the changed files in the form of the editor, as the next section says, so that an edit in the editor changes only the lines that it edits.
 
 An agent changes only the files in `sections/`, `assets/` and `templates/`, and `.vscode/settings.json` for a setting of the slides.
 The page `every-construct-1` of the template shows each kind of object with the style keys that make it.
@@ -915,9 +932,9 @@ The skills in `skills/` of the extension give an agent the steps to start a deck
 
 ## The command Normalize Section Files writes the section files in the form of the editor
 
-The editor writes a page again whenever it shows the page.
-A page whose text on disk differs from the text that the editor writes therefore changes at its first selection, and the next save writes every other page of the file in that form as well.
-git then shows a change of the section file that nobody made.
+The editor writes the page of each edit in the form of draw.io, from its cells, and keeps the text of every other page.
+A page whose text on disk differs from the text that the editor writes therefore changes in more lines than the edit at its first edit.
+git then shows changes on that page that nobody made.
 Such pages come from edits as text, from scripts and from older versions of the extension, and the forms seen in presentations are these:
 
 - the attributes `dx` and `dy` of an `<mxGraphModel>`, the scroll position of the view, which the editor leaves out;
@@ -979,9 +996,9 @@ Commit the normalized files alone, so that the commit holds no other change.
 | `the page p of the cell x gave no picture, so the builds draw the cell with the picture of an earlier build`, or `as it is` | the page did not load within `SNAPSHOT_LOAD_WAIT`, or a page of another server had no network connection | open the page in a browser, fix what stops it, and build again |
 | `the cell x of the page p is a rectangle shape, so the builds draw it as a rectangular picture of its page` | an embedded page in a shape other than `image` | give the shape the style `shape=image` |
 | `two pages have the id p` | two pages share an id, usually after copying a page as text | give one of them a new `id` |
-| `sections/2-a.drawio.xml is not in the form that the editor writes, so the editor rewrites the page p at the first page selection or save` | the text of the page differs from the text that the editor writes, such as after an edit as text | run *Normalize Section Files* or `node drawslidescode.cjs normalize`, and commit the result |
+| `sections/2-a.drawio.xml is not in the form that the editor writes, so the editor rewrites the page p at the first edit of each` | the text of the page differs from the text that the editor writes, such as after an edit as text | run *Normalize Section Files* or `node drawslidescode.cjs normalize`, and commit the result |
 | `sections/2-a.drawio.xml: the draw.io editor does not open the file: p: Duplicate page ID` | the editor refuses the file, here because two pages share an id | fix the file as the reason says, such as with a new `id` for one of the pages |
-| `sections/2-a.drawio.xml: the draw.io editor changes the cell c of the page p when it first shows the page` | the editor reads the cell `c` of the page `p` in another way than the file writes it, so the file has no form of the editor | look at the cell in the editor, and save the page there after a check of the cell |
+| `sections/2-a.drawio.xml: the draw.io editor changes the cell c of the page p at the first edit of the page` | the editor reads the cell `c` of the page `p` in another way than the file writes it, so the file has no form of the editor | look at the cell in the editor, and save the page there after a check of the cell |
 | `the check of the form of the section files did not run` | the draw.io editor of the extension did not start in the browser, and the build goes on | read the reason, and run *Install Chromium for the Build* when no browser started |
 | `the key config of .../package.json holds "x", which is none of title, slides-dir, deck`, or `config.title of .../package.json holds [...], where a text was expected` | a key of `config` that the build does not know, or a value of the wrong kind, and the build stops | write the key as the section on the scripts above shows |
 | `config.palette of .../package.json has moved to the setting drawSlidesCode.colors of .vscode/settings.json, which the command Import Colors from TeX writes from a TeX file` | a presentation whose `package.json` names the TeX files of its colors, and the build stops | import the colors of the files into `drawSlidesCode.colors`, as the section on colors says, and remove the key |

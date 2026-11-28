@@ -2,11 +2,11 @@
  * The form in which the editor of the extension writes a section file, and the check of each
  * section file of a deck against it.
  *
- * The draw.io editor writes a page again whenever the page is shown, so a page whose text on disk
- * is not the one that the editor writes changes at its first selection, and the next autosave of
- * any cause writes every other page of the file in that form as well. A text that an agent, a
- * script or an older version of the extension wrote then shows in git as a change that nobody
- * made. The section "The command Normalize Section Files writes the section files in the form of
+ * The editor of the extension writes the page of each edit in the form of draw.io, from its cells,
+ * and keeps the text of every other page, as `undo-history.plugin.js` says. A page whose text on
+ * disk is not the one that the editor writes therefore changes in more lines than the edit at its
+ * first edit. A text that an agent, a script or an older version of the extension wrote then shows
+ * in git as changes that nobody made. The section "The command Normalize Section Files writes the section files in the form of
  * the editor" of `docs/presentations.md` lists the forms seen in the decks. The plugins
  * `view-position.plugin.js` and `page-attribute-order.plugin.js` give two of them, and the editor
  * keeps the end of a file, as `formatDrawioXml` says.
@@ -26,7 +26,7 @@
  * adds no size of a page that the file lacks. Two labels are the same when their
  * HTML reads the same in a browser, and the attributes of an element may change their order. A
  * page that holds no cells takes the two cells of a new model of draw.io, `0` and the layer `1`,
- * which the editor adds at its first selection. A file whose normal form changes a cell
+ * which draw.io adds when it shows the page. A file whose normal form changes a cell
  * otherwise has no normal form, and is named with the cells, so that nothing writes it. So is a
  * file that the editor does not open, such as one with two pages of one id.
  *
@@ -438,7 +438,7 @@ async function formOf(
 				written.problem ??
 				`the draw.io editor changes ${joined(
 					cells
-				)} when it first shows the page${cells.length > 1 ? "s" : ""}`,
+				)} at the first edit of the page${cells.length > 1 ? "s" : ""}`,
 		};
 	}
 	const normal = formatDrawioXml(
@@ -702,7 +702,7 @@ export async function slideFileFormWarnings(
 			: [
 					`${name} is not in the form that the editor writes, so the editor rewrites ${changedPagesText(
 						pages
-					)} at the first page selection or save. ${NORMALIZE_HINT}.`,
+					)} at the first edit of each. ${NORMALIZE_HINT}.`,
 			  ];
 	});
 }

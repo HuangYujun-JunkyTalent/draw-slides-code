@@ -28,13 +28,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The text of a section file changes only at an edit, so VS Code marks the file modified from an edit on and never after a look.
+  Showing a page, a move or a new name of pages, the load and a merged change of the text keep the text of each page that is not in the form of the editor, such as a page that an agent wrote, where the first look at such a page marked the file modified.
+  An edit writes its page alone in the form of the editor.
 - An undo in the drawing that brings the text back to the file on disk, such as the undo of every change since the save, marks the file unmodified again.
   VS Code clears the mark only after its own undo, so the editor saves the file then, which writes the same bytes.
 - The previews of the Slides list start as the drawing opens, where they waited 2 seconds, because a load is no edit.
 - A switch of pages, such as a click on a row of the Slides list or on a page tab, is no step of the undo history.
   An edit made before looking at other slides therefore takes one press of Undo, and a switch of pages after an undo keeps the redo.
   Undo and Redo first show the page on which the edit was made.
-- A switch to a page whose text is in the form of the editor no longer writes the whole file into one text for the autosave, which halves the time of a click on a row of the Slides list on a deck of 82 pages, from about 63 ms to 32 ms.
+- A switch of pages no longer writes the whole file into one text for the autosave, which halves the time of a click on a row of the Slides list on a deck of 82 pages, from about 63 ms to 32 ms.
   The extension finds the part of the text that an edit changes in about 0.2 ms on that deck, where it took about 14 ms.
   The autosave of an edit, an undo or a drop writes again only the text of the pages that changed, which takes an edit on that deck from about 37 ms to 16 ms, an undo from 44 ms to 23 ms and a drop in the Slides list from 73 ms to 63 ms.
 - The undo of a move, an insert or a removal of pages puts each page back beside the pages that were beside it, so a change of the text merged in the meantime leaves the undo right.

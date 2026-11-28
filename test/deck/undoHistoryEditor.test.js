@@ -228,16 +228,26 @@ test("a merge of the text before an edit, as Edit > Undo of VS Code sends it, gi
 	});
 });
 
-test("a switch to a page in the form of the editor writes no text of the file and sends no autosave, and the first switch to a page out of that form sends the file in that form", async (t) => {
+test("showing pages, a move of pages and the load write no text of the file and send no autosave, and an edit writes the edited page alone in the form of the editor", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
-		const visits = await editorPage.evaluate(() => {
+		const result = await editorPage.evaluate(() => {
 			const ui = window.testUi;
+			const graph = ui.editor.graph;
 			const getFileData = ui.getFileData;
 			let calls = 0;
 			ui.getFileData = function () {
 				calls++;
 				return getFileData.apply(this, arguments);
 			};
+			// The text of each page in the file, by the id of the page.
+			const pageTexts = (xml) => {
+				const texts = {};
+				for (const each of xml.split("<diagram ").slice(1)) {
+					texts[each.match(/id="([^"]+)"/)[1]] = each.replace(/<\/mxfile>\s*$/, "");
+				}
+				return texts;
+			};
+			const loaded = pageTexts(getFileData.call(ui, true));
 			// Shows every page and then the first page again, as clicks on the rows of the list do.
 			const visit = () => {
 				const autosaves = window.autosaves;
@@ -246,105 +256,57 @@ test("a switch to a page in the form of the editor writes no text of the file an
 					ui.selectPage(each);
 				}
 				ui.selectPage(ui.pages[0]);
-				return {
-					autosaves: window.autosaves - autosaves,
-					written: calls - before,
-					sameAsFile: window.lastXml === getFileData.call(ui, true),
-				};
+				return { autosaves: window.autosaves - autosaves, written: calls - before };
+			};
+			// The ids of the pages whose text differs from their text at the load.
+			const changed = () => {
+				const now = pageTexts(window.lastXml);
+				return Object.keys(now).filter((id) => now[id] !== loaded[id]).sort();
 			};
 			const first = visit();
 			const second = visit();
-			const graph = ui.editor.graph;
 			graph.model.setValue(graph.model.getCell("title-intro-1"), "Intro");
-			const edited = visit();
-			return { first, second, edited };
+			const edited = { autosaves: window.autosaves, changed: changed() };
+			ui.selectPage(ui.pages[1]);
+			ui.movePage(1, 3);
+			const moved = { order: ui.pages.map((each) => each.getId()).join(" "), changed: changed() };
+			graph.model.setValue(graph.model.getCell("title-plot-1"), "Plot");
+			const editedShown = { changed: changed() };
+			return { first, second, edited, moved, editedShown, stored: loaded["plot-2"] };
 		});
-		// The example file is out of the form of the editor, so the first visit sends each of the
-		// seven other pages in that form.
-		assert.deepEqual(visits, {
-			first: { autosaves: 7, written: 7, sameAsFile: true },
-			second: { autosaves: 0, written: 0, sameAsFile: true },
-			edited: { autosaves: 0, written: 0, sameAsFile: true },
-		});
-		assert.match(await documentText(editorPage), /value="Intro"/);
-		assert.deepEqual(await state(editorPage), { pages: NAMES, current: "intro-1", undos: 1, redos: 0 });
+		// The example file is out of the form of the editor, as a file that another program wrote.
+		assert.match(result.stored, /<mxGraphModel pageWidth="1920" pageHeight="1080">/);
+		assert.deepEqual(result.first, { autosaves: 0, written: 0 });
+		assert.deepEqual(result.second, { autosaves: 0, written: 0 });
+		assert.deepEqual(result.edited, { autosaves: 1, changed: ["intro-1"] });
+		assert.deepEqual(result.moved, { order: "intro-1 plot-2 aside-1-hide plot-1 plot-3 table-1 table-2 summary-1", changed: ["intro-1"] });
+		assert.deepEqual(result.editedShown, { changed: ["intro-1", "plot-1"] });
+		const text = await documentText(editorPage);
+		assert.match(text, /value="Intro"/);
+		assert.match(text, /value="Plot"/);
+		assert.match(text, /<mxCell id="title-plot-2" value="plot-2" style="text;html=1;fontSize=60;" vertex="1" parent="1">/);
 	});
 });
 
-test("the autosave of an edit writes the text of the current page alone and sends the text that draw.io writes, after page operations, a merge and a load", async (t) => {
+test("a merged text out of the form of the editor keeps its form, on the page shown and on another page, through page switches and an edit of a third page", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
-		await editorPage.evaluate(() => {
-			// Counts the models of pages that the text of each autosave writes, through the wrapper of
-			// the plugin, which hands each page it writes again to the function of draw.io.
-			const getPrettyXml = mxUtils.getPrettyXml;
-			window.modelsWritten = 0;
-			mxUtils.getPrettyXml = function (node) {
-				if (node != null && node.nodeName === "mxGraphModel") {
-					window.modelsWritten++;
-				}
-				return getPrettyXml.apply(this, arguments);
-			};
-		});
-		// Moves a cell of the current page, and gives the models that the autosave wrote, and whether
-		// the autosave is the text that draw.io writes without the kept texts, through an argument
-		// more than the autosave passes.
-		const edit = () =>
-			editorPage.evaluate(
-				() =>
-					new Promise((done) => {
-						const ui = window.testUi;
-						const graph = ui.editor.graph;
-						const before = window.lastXml;
-						const written = window.modelsWritten;
-						graph.moveCells([graph.getChildVertices(graph.getDefaultParent())[0]], 1, 0);
-						const models = window.modelsWritten - written;
-						const wait = () =>
-							window.lastXml !== before
-								? done({ models, same: window.lastXml === ui.getFileData(true, null) })
-								: setTimeout(wait, 1);
-						wait();
-					})
-			);
-		const check = async (label, operation, argument) => {
-			await editorPage.evaluate(operation, argument);
-			assert.equal((await edit()).same, true, `${label}: the autosave is the text of draw.io`);
-			assert.deepEqual(await edit(), { models: 1, same: true }, `${label}: the next edit`);
-		};
-		await check("a first edit", () => {});
-		await check("a switch", () => window.testUi.selectPage(window.testUi.pages[3]));
-		await check("a switch back", () => window.testUi.selectPage(window.testUi.pages[0]));
-		await check("a new name of another page", () => {
-			const ui = window.testUi;
-			ui.editor.graph.model.execute(new RenamePage(ui, ui.pages[2], "renamed-1"));
-		});
-		await check("a move of a page", () => window.testUi.movePages(4, 4, 1));
-		await check("an undo", () => window.testUi.actions.get("undo").funct());
-		await check("a redo", () => window.testUi.actions.get("redo").funct());
-		await check("a duplicate of a page", () => window.testUi.duplicatePage(window.testUi.pages[1]));
-		await check("a removal of a page", () => window.testUi.removePage(window.testUi.pages[5]));
-		await check("a background color", () => window.testUi.setBackgroundColor("#eeeeee"));
-		await check("an inserted page", () => {
-			const ui = window.testUi;
-			ui.insertPage();
-			ui.selectPage(ui.pages[0]);
-		});
-
-		// A merge of a change of a page that is not shown, as the extension merges a change of the document.
-		const { text, other } = await editorPage.evaluate(() => {
-			const ui = window.testUi;
-			return { text: ui.getFileData(true, null), other: ui.pages[4].getId() };
-		});
-		const merged = text.replace(
-			new RegExp(`(<diagram[^>]*id="${other}"[\\s\\S]*?<mxGeometry[^>]*?x=")(\\d+)`),
-			(all, head, x) => head + (Number(x) + 7)
-		);
-		assert.notEqual(merged, text);
+		const merged = FILE.replace('value="plot-2"', 'value="Merged"').replace('value="intro-1"', 'value="Shown"');
 		await merge(editorPage, merged);
-		await check("a merge of another page", () => {});
-		await check("a switch to the merged page", (id) => window.testUi.selectPage(window.testUi.getPageById(id)), other);
-		await load(editorPage, FILE);
-		await check("a load of the file again", () => {});
-		await check("a switch after the load", () => window.testUi.selectPage(window.testUi.pages[2]));
+		const result = await editorPage.evaluate(() => {
+			const ui = window.testUi;
+			const graph = ui.editor.graph;
+			const autosaves = window.autosaves;
+			ui.selectPage(ui.pages.find((each) => each.getId() == "plot-2"));
+			ui.selectPage(ui.pages[0]);
+			const switched = window.autosaves - autosaves;
+			ui.selectPage(ui.pages.find((each) => each.getId() == "plot-3"));
+			graph.model.setValue(graph.model.getCell("title-plot-3"), "Plot");
+			return { switched, xml: window.lastXml };
+		});
+		assert.equal(result.switched, 0);
+		assert.match(result.xml, /<mxCell id="title-intro-1" value="Shown" style="text;html=1;fontSize=60;" vertex="1" parent="1">/);
+		assert.match(result.xml, /<mxCell id="title-plot-2" value="Merged" style="text;html=1;fontSize=60;" vertex="1" parent="1">/);
+		assert.match(result.xml, /value="Plot"/);
 	});
 });
 

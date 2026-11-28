@@ -62,7 +62,7 @@ test("a deck builds into its SVGs, its HTML file and its PDF, and a second build
 	assert.deepEqual(warnings, [
 		`${path.normalize(
 			"sections/1-start.drawio.xml"
-		)} is not in the form that the editor writes, so the editor rewrites the pages title-1, list-1 and gone-hide at the first page selection or save. ${
+		)} is not in the form that the editor writes, so the editor rewrites the pages title-1, list-1 and gone-hide at the first edit of each. ${
 			forms.NORMALIZE_HINT
 		}.`,
 	]);

@@ -114,7 +114,7 @@ modes:
                    runs build-slides.py of the framework, and rewrite those scripts to run it,
                    after a confirmation, or at once with --yes
   normalize        write each section file in the form that the editor writes, which the editor
-                   would otherwise write at the first page selection, with no change to a cell
+                   would otherwise write at the first edit of each page, with no change to a cell
   place-logos <section file> <page name> <cell id>=<logo.png>...
                    write a row of logos, from left to right, into the page
   screenshots --out <folder>   write a PNG of each built slide and contact sheets of twelve

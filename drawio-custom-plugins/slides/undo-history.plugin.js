@@ -25,13 +25,14 @@
 // drawing takes every change of the text.  The change may take back an edit of the cells, an insert,
 // a removal, a move or a new name of a page, such as after Edit > Undo of VS Code.
 //
-// The autosave of the embed mode of draw.io writes the whole file into one text at each change of
-// the model, a switch of pages included, and compares the text with the text of the last autosave.
-// On a switch to a page that already holds its text in the form of the editor, the file reads as at
-// the last autosave, so the plugin skips that work, which takes about 30 ms on a deck of 82 pages,
-// and keeps the text of the page as draw.io keeps it.  A switch to a page out of that form, such as
-// the first visit of a page of a file that another program wrote, goes through the autosave of
-// draw.io, which writes the page in the form of the editor and sends the file.
+// The text of the file changes only at an edit, so the mark of unsaved changes of VS Code shows from
+// an edit on and never after a look.  The autosave of the embed mode of draw.io writes the whole
+// file into one text at each change of the model, a switch of pages included, and writes the shown
+// page in the form of the editor, from its cells, which differs from a text that another program
+// wrote.  The plugin skips the autosave of a switch, which takes about 30 ms on a deck of 82 pages,
+// and keeps the stored text of a page out of that form, from the load or from a merge, until the
+// cells of the page differ from the text, through a move or a new name of pages too.  An edit
+// writes its page in the form of the editor.
 //
 // The text of the file that the autosave writes at an edit holds the text of every page, and only
 // the current page changes between two edits.  The plugin keeps the text of each other page and
@@ -289,12 +290,18 @@ Draw.loadPlugin(function (ui) {
   // Compares each merge with the drawing, which the document holds after each autosave, so that the
   // drawing takes every change of the merged text.
   DrawioFile.prototype.mergeFile = (function (mergeFile) {
-    return function () {
+    return function (file) {
       if (this.ui == ui && ui.pages != null) {
         this.setShadowPages(ui.clonePages(ui.pages, true));
+        mergedTexts = storedTextsOf(file);
       }
 
-      return mergeFile.apply(this, arguments);
+      try {
+        return mergeFile.apply(this, arguments);
+      } finally {
+        // A merge that failed or wrote nothing leaves no text for a later write.
+        mergedTexts = null;
+      }
     };
   })(DrawioFile.prototype.mergeFile);
 
@@ -330,14 +337,192 @@ Draw.loadPlugin(function (ui) {
 
     EditorUi.removeChildNodes(page.node);
     page.node.appendChild(shown);
+    knownModels.add(shown);
 
     return true;
   }
 
+  // The shown page whose stored text differs from the form of the editor, such as a page of a file
+  // that another program wrote: the page, copies of the children of its node, and the text of its
+  // model in the form of the editor when it was shown.  The file keeps the stored text of the page
+  // until the model of the page differs from that text, so that only an edit changes the file.
+  var storedPage = null;
+  // The children of the node of each page of the text of a merge, by the id of the page, during the
+  // merge, whose end writes the file at once for the baseline of the autosave of draw.io.
+  // draw.io writes each page that the merge changed from its model, so the plugin gives such a page
+  // its merged text.
+  var mergedTexts = null;
+
+  function storedTextsOf(file) {
+    var texts = {};
+
+    try {
+      var data = (file != null && file.getData != null) ? file.getData() : null;
+      var root = (data != null) ? mxUtils.parseXml(data).documentElement : null;
+
+      for (var node = (root != null) ? root.firstChild : null; node != null; node = node.nextSibling) {
+        if (node.nodeName == 'diagram' && node.getAttribute('id') != null && modelOf(node) != null) {
+          texts[node.getAttribute('id')] = copyChildren(node);
+        }
+      }
+    } catch (e) {
+      return null;
+    }
+
+    return texts;
+  }
+
+  function prettyModel(node) {
+    var model = modelOf(node);
+
+    return (model != null) ? mxUtils.getPrettyXml(model) : null;
+  }
+
+  function copyChildren(node) {
+    return Array.prototype.map.call(node.childNodes, function (child) {
+      return child.cloneNode(true);
+    });
+  }
+
+  // The model elements of page nodes that draw.io wrote from the graph or that the plugin gave back
+  // their stored text.  A model element outside the set holds a text that a load or a merge stored.
+  var knownModels = new WeakSet();
+
+  function modelOf(node) {
+    var models = (node != null) ? node.getElementsByTagName('mxGraphModel') : [];
+
+    return (models.length == 1) ? models[0] : null;
+  }
+
+  function know(node) {
+    var model = modelOf(node);
+
+    if (model != null) {
+      knownModels.add(model);
+    }
+  }
+
+  function putChildren(node, children) {
+    EditorUi.removeChildNodes(node);
+    children.forEach(function (child) {
+      node.appendChild(child.cloneNode(true));
+    });
+    know(node);
+  }
+
+  // Notes the current page when its stored text differs from the form of the editor.
+  function noteShownPage() {
+    var page = ui.currentPage;
+    storedPage = null;
+
+    if (page != null && page.node != null) {
+      var form = mxUtils.getPrettyXml(ui.editor.getGraphXml(true));
+
+      if (prettyModel(page.node) != form) {
+        storedPage = {page: page, children: copyChildren(page.node), form: form, text: prettyModel(page.node)};
+      }
+    }
+  }
+
+  // Whether the page left reads as when it was shown: its node holds the stored text still, or the
+  // text that draw.io wrote from an unchanged model.
+  function isLeftPageUnchanged() {
+    var text = prettyModel(storedPage.page.node);
+
+    return text == storedPage.form || text == storedPage.text;
+  }
+
+  // Gives the page left back its stored text when the user did not change it, as draw.io writes the
+  // page that it leaves in the form of the editor after a change of the pages, such as a drop.
+  function settleLeftPage() {
+    if (storedPage != null && storedPage.page != ui.currentPage) {
+      if (storedPage.page.node != null && isLeftPageUnchanged()) {
+        putChildren(storedPage.page.node, storedPage.children);
+        // The node holds the model of the page, which a merge may have marked as newer than it.
+        delete storedPage.page.needsUpdate;
+      }
+
+      storedPage = null;
+    }
+  }
+
+  // Gives the page its stored text in the file node that getXmlFileData returns.
+  function putPageInFile(file, page, children) {
+    for (var child = (file != null) ? file.firstChild : null; child != null; child = child.nextSibling) {
+      if (child.nodeName == 'diagram' && child.getAttribute('id') == page.getId() && modelOf(child) != null) {
+        putChildren(child, children);
+      }
+    }
+  }
+
+  // getXmlFileData of draw.io writes the current page into its node from the graph, so the file
+  // takes the stored text of the noted page again while its model reads as when it was shown.
+  ui.getXmlFileData = (function (getXmlFileData) {
+    return function (ignoreSelection, currentPage, uncompressed, resolveReferences) {
+      settleLeftPage();
+      var page = this.currentPage;
+      var isFileWrite = ignoreSelection !== false && !resolveReferences && this.fileNode != null &&
+        page != null && page.node != null;
+
+      var merged = isFileWrite ? mergedTexts : null;
+      var mergedPages = [];
+
+      if (merged != null) {
+        mergedTexts = null;
+
+        if (merged[page.getId()] != null) {
+          var holder = page.node.cloneNode(false);
+          putChildren(holder, merged[page.getId()]);
+          var form = mxUtils.getPrettyXml(ui.editor.getGraphXml(true));
+          storedPage = (prettyModel(holder) != form) ? {page: page, children: merged[page.getId()],
+            form: form, text: prettyModel(holder)} : null;
+        }
+
+        mergedPages = this.pages.filter(function (each) {
+          return each != page && each.node != null && merged[each.getId()] != null &&
+            each.isNodeStale != null && each.isNodeStale();
+        });
+      }
+
+      // A load or a merge stores the text of the current page, which this call is the first to write,
+      // as the baseline of the autosave of draw.io does after each of them.
+      if (isFileWrite && (storedPage == null || storedPage.page != page)) {
+        var stored = modelOf(page.node);
+
+        if (stored != null && !knownModels.has(stored)) {
+          noteShownPage();
+        }
+      }
+
+      var file = getXmlFileData.apply(this, arguments);
+      var noted = storedPage;
+
+      if (isFileWrite) {
+        know(page.node);
+        mergedPages.forEach(function (each) {
+          putChildren(each.node, merged[each.getId()]);
+          putPageInFile(file, each, merged[each.getId()]);
+        });
+      }
+
+      if (noted != null && isFileWrite && noted.page == page) {
+        if (prettyModel(noted.page.node) != noted.form) {
+          storedPage = null;
+        } else {
+          putChildren(noted.page.node, noted.children);
+          putPageInFile(file, noted.page, noted.children);
+        }
+      }
+
+      return file;
+    };
+  })(ui.getXmlFileData);
+
   // The autosave listener of draw.io is the one listener of the changes of the model that the graph
   // also has for 'gridSizeChanged', and draw.io adds it at the first load, before embedLoaded.  The
-  // edit of a switch of pages, which selectPage of draw.io marks with ignoreEdit, reaches it only
-  // when the page shown is out of the form of the editor.
+  // edit of a switch of pages, which selectPage of draw.io marks with ignoreEdit, never reaches it,
+  // because a switch changes no text of the file: a page in the form of the editor takes its model
+  // as draw.io gives it, and a page out of that form keeps its stored text.
   var isAutosaveWrapped = false;
 
   ui.addListener('embedLoaded', function () {
@@ -358,8 +543,14 @@ Draw.loadPlugin(function (ui) {
         model.eventListeners[index + 1] = function (sender, evt) {
           var edit = (evt != null) ? evt.getProperty('edit') : null;
 
-          if (edit == null || !edit.ignoreEdit || !keepsShownPage()) {
+          if (edit == null || !edit.ignoreEdit) {
             autosave.apply(this, arguments);
+          } else {
+            settleLeftPage();
+
+            if (!keepsShownPage()) {
+              noteShownPage();
+            }
           }
         };
         isAutosaveWrapped = true;

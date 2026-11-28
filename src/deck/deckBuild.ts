@@ -26,7 +26,7 @@
  *         └── slide-file-forms.json       the form of each section file, kept for the next build
  *
  * A build also warns of each section file that is not in the form that the editor writes, which
- * the editor would rewrite at the first page selection, as `slideFileForms.ts` says.
+ * the editor would rewrite at the first edit of each page, as `slideFileForms.ts` says.
  *
  * The HTML file and the PDF take the name of the deck folder, unless the caller names them. The
  * HTML file takes the title of `config`, or else the name of the folder. A build reads the

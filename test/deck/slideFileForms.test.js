@@ -345,12 +345,12 @@ test("the build warns of a section file out of the form with the command that wr
 	const expected = [
 		`${path.normalize(
 			"sections/1-view.drawio.xml"
-		)} is not in the form that the editor writes, so the editor rewrites the page view-1 at the first page selection or save. ${
+		)} is not in the form that the editor writes, so the editor rewrites the page view-1 at the first edit of each. ${
 			forms.NORMALIZE_HINT
 		}.`,
 		`${path.normalize(
 			"sections/3-hand.drawio.xml"
-		)} is not in the form that the editor writes, so the editor rewrites the page hand-1 at the first page selection or save. ${
+		)} is not in the form that the editor writes, so the editor rewrites the page hand-1 at the first edit of each. ${
 			forms.NORMALIZE_HINT
 		}.`,
 	];
