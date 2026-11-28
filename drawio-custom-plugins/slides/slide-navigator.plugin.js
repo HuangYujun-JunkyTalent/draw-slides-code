@@ -1744,15 +1744,31 @@ Draw.loadPlugin(function (ui) {
     return new DiagramPage(diagram);
   }
 
-  // The SVG of the page of the copy, at the size of its page, drawn in a temporary graph with the
-  // hooks of the slide plugins, which read the id of the page.
-  function pageSvg(graphOfPage, pageId) {
-    if (typeof applySlideGraphHooks == 'function') {
-      applySlideGraphHooks(graphOfPage, pageId);
+  // The temporary graph of the page of the copy, as createPageGraph of draw.io draws it, with the
+  // hooks of the slide plugins, which read the id of the page, applied before the graph takes the
+  // cells, so that the page is drawn once and with the hooks.
+  function previewGraph(copy, entry) {
+    var createTemporaryGraph = ui.createTemporaryGraph;
+
+    ui.createTemporaryGraph = function () {
+      var temporary = createTemporaryGraph.apply(this, arguments);
+
+      if (typeof applySlideGraphHooks == 'function') {
+        applySlideGraphHooks(temporary, entry.id);
+      }
+
+      return temporary;
+    };
+
+    try {
+      return ui.createPageGraph(copy, entry.index);
+    } finally {
+      ui.createTemporaryGraph = createTemporaryGraph;
     }
+  }
 
-    graphOfPage.refresh();
-
+  // The SVG of the page of the temporary graph of previewGraph, at the size of its page.
+  function pageSvg(graphOfPage) {
     var background = graphOfPage.background;
 
     if (background == null || background == mxConstants.NONE) {
@@ -1825,7 +1841,7 @@ Draw.loadPlugin(function (ui) {
       return;
     }
 
-    var graphOfPage = ui.createPageGraph(copy, entry.index);
+    var graphOfPage = previewGraph(copy, entry);
     var svg = null;
 
     try {
@@ -1839,7 +1855,7 @@ Draw.loadPlugin(function (ui) {
         return;
       }
 
-      svg = pageSvg(graphOfPage, entry.id);
+      svg = pageSvg(graphOfPage);
     } finally {
       if (graphOfPage.container.parentNode != null) {
         graphOfPage.container.parentNode.removeChild(graphOfPage.container);
