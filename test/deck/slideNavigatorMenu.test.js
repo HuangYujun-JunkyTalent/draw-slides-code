@@ -197,7 +197,6 @@ const ITEMS = [
 	{
 		row: "table-1",
 		labels: ["Make steps of the slide before"],
-		warning: ['The slide name "table" disappears from the deck.', "Move"],
 		ids: NAMES,
 		names: ["intro-1", "plot-1", "plot-2", "aside-1-hide", "plot-3", "plot-4", "plot-5", "summary-1"],
 		current: "plot-4",
@@ -344,10 +343,10 @@ test("Delete slide, Delete step and Delete page are disabled when their pages ar
 		await editorPage.keyboard.press("Escape");
 
 		await start(editorPage);
-		await openMenuOf(editorPage, "table-1");
-		await choose(editorPage, "Make steps of the slide before");
+		await openMenuOf(editorPage, "aside-1-hide");
+		await choose(editorPage, "Show page");
 		await pressInDialog(editorPage, "Cancel");
-		assert.deepEqual(await state(editorPage), { pages: NAMES, current: "table-1", undos: 0, redos: 0 });
+		assert.deepEqual(await state(editorPage), { pages: NAMES, current: "aside-1-hide", undos: 0, redos: 0 });
 	});
 });
 

@@ -346,7 +346,12 @@ test("the items of the menu of a slide row give their pages, names and warnings"
 	assert.deepEqual(down.moves, [{ start: 1, end: 4, index: 3 }]);
 	assert.equal(moves.moveSlideDown(EXAMPLE, "summary-1"), null);
 
-	assert.deepEqual(outcome(moves.makeStepsOfSlideBefore(EXAMPLE, "table-1")), outcome(dropAt(EXAMPLE, "table-1", 5, "right")));
+	// The item renames the pages as the drop does, and the slide name that it renames gives no warning.
+	const steps = moves.makeStepsOfSlideBefore(EXAMPLE, "table-1");
+	const dropped = dropAt(EXAMPLE, "table-1", 5, "right");
+	assert.deepEqual(outcome(steps), { ...outcome(dropped), warnings: [] });
+	assert.deepEqual(outcome(dropped).warnings, ["disappears"]);
+	assert.equal(steps.asks, false);
 	assert.equal(moves.makeStepsOfSlideBefore(EXAMPLE, "intro-1"), null);
 
 	const deleted = moves.deleteSlide(EXAMPLE, "plot-1");

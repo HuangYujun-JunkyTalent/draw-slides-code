@@ -745,8 +745,10 @@ function slideMoves(nameRules) {
 
   // The change of a drop of the row of the page at a place of placeAt.  A slide or a step at a
   // step place takes the slide name of that slide, a step at a slide place takes the name given,
-  // with the step 1, and a slide at a slide place and a hidden page keep their names.
-  function drop(deck, id, place, name) {
+  // with the step 1, and a slide at a slide place and a hidden page keep their names.  The slide
+  // names of exempt, such as the name that an item of the menu renames on purpose, give no warning
+  // when they disappear.
+  function drop(deck, id, place, name, exempt) {
     var block = blockOf(deck, id);
     var pages = drawingPages(deck);
 
@@ -779,6 +781,7 @@ function slideMoves(nameRules) {
     return settle(deck, proposed, {
       moves: [{start: block.start, end: block.end, index: index}],
       select: {id: id},
+      exempt: exempt || [],
       own: place.level == 'slide' && block.kind != 'hidden' ?
         pages.slice(block.start, block.end + 1).map(function (page) {
           return page.id;
@@ -982,7 +985,8 @@ function slideMoves(nameRules) {
   }
 
   // Make steps of the slide before: the drop of the slide at the step place after the last step of
-  // the slide above it in the drawing, or null without one.
+  // the slide above it in the drawing, or null without one.  The slide name of the slide is the
+  // name that the item renames, so its disappearance gives no warning.
   function makeStepsOfSlideBefore(deck, id) {
     var block = blockOfKind(deck, id, 'slide');
 
@@ -993,7 +997,7 @@ function slideMoves(nameRules) {
     var above = shownBefore(survey(deck, drawingPages(deck)), block.start);
 
     return above == null ? null :
-      drop(deck, id, {gap: block.start, level: 'step', slideName: above.slideName}, null);
+      drop(deck, id, {gap: block.start, level: 'step', slideName: above.slideName}, null, [block.slideName]);
   }
 
   // Delete slide: the removal of the pages of the slide, or null when they are every page of the
