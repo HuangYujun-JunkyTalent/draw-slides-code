@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Undo and Redo first show the page on which the edit was made.
 - A switch to a page whose text is in the form of the editor no longer writes the whole file into one text for the autosave, which halves the time of a click on a row of the Slides list on a deck of 82 pages, from about 63 ms to 32 ms.
   The extension finds the part of the text that an edit changes in about 0.2 ms on that deck, where it took about 14 ms.
+  The autosave of an edit, an undo or a drop writes again only the text of the pages that changed, which takes an edit on that deck from about 37 ms to 16 ms, an undo from 44 ms to 23 ms and a drop in the Slides list from 73 ms to 63 ms.
 - The undo of a move, an insert or a removal of pages puts each page back beside the pages that were beside it, so a change of the text merged in the meantime leaves the undo right.
 - Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y in a text field of the Format panel or of a dialog undo the typing in the field, where they reached the undo of the text document in VS Code.
   On a checkbox or a radio button outside a dialog, such as *Fill* of the Format panel after a click, they undo and redo the edits of the drawing.

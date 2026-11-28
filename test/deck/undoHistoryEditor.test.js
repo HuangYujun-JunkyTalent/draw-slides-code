@@ -271,6 +271,83 @@ test("a switch to a page in the form of the editor writes no text of the file an
 	});
 });
 
+test("the autosave of an edit writes the text of the current page alone and sends the text that draw.io writes, after page operations, a merge and a load", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await editorPage.evaluate(() => {
+			// Counts the models of pages that the text of each autosave writes, through the wrapper of
+			// the plugin, which hands each page it writes again to the function of draw.io.
+			const getPrettyXml = mxUtils.getPrettyXml;
+			window.modelsWritten = 0;
+			mxUtils.getPrettyXml = function (node) {
+				if (node != null && node.nodeName === "mxGraphModel") {
+					window.modelsWritten++;
+				}
+				return getPrettyXml.apply(this, arguments);
+			};
+		});
+		// Moves a cell of the current page, and gives the models that the autosave wrote, and whether
+		// the autosave is the text that draw.io writes without the kept texts, through an argument
+		// more than the autosave passes.
+		const edit = () =>
+			editorPage.evaluate(
+				() =>
+					new Promise((done) => {
+						const ui = window.testUi;
+						const graph = ui.editor.graph;
+						const before = window.lastXml;
+						const written = window.modelsWritten;
+						graph.moveCells([graph.getChildVertices(graph.getDefaultParent())[0]], 1, 0);
+						const models = window.modelsWritten - written;
+						const wait = () =>
+							window.lastXml !== before
+								? done({ models, same: window.lastXml === ui.getFileData(true, null) })
+								: setTimeout(wait, 1);
+						wait();
+					})
+			);
+		const check = async (label, operation, argument) => {
+			await editorPage.evaluate(operation, argument);
+			assert.equal((await edit()).same, true, `${label}: the autosave is the text of draw.io`);
+			assert.deepEqual(await edit(), { models: 1, same: true }, `${label}: the next edit`);
+		};
+		await check("a first edit", () => {});
+		await check("a switch", () => window.testUi.selectPage(window.testUi.pages[3]));
+		await check("a switch back", () => window.testUi.selectPage(window.testUi.pages[0]));
+		await check("a new name of another page", () => {
+			const ui = window.testUi;
+			ui.editor.graph.model.execute(new RenamePage(ui, ui.pages[2], "renamed-1"));
+		});
+		await check("a move of a page", () => window.testUi.movePages(4, 4, 1));
+		await check("an undo", () => window.testUi.actions.get("undo").funct());
+		await check("a redo", () => window.testUi.actions.get("redo").funct());
+		await check("a duplicate of a page", () => window.testUi.duplicatePage(window.testUi.pages[1]));
+		await check("a removal of a page", () => window.testUi.removePage(window.testUi.pages[5]));
+		await check("a background color", () => window.testUi.setBackgroundColor("#eeeeee"));
+		await check("an inserted page", () => {
+			const ui = window.testUi;
+			ui.insertPage();
+			ui.selectPage(ui.pages[0]);
+		});
+
+		// A merge of a change of a page that is not shown, as the extension merges a change of the document.
+		const { text, other } = await editorPage.evaluate(() => {
+			const ui = window.testUi;
+			return { text: ui.getFileData(true, null), other: ui.pages[4].getId() };
+		});
+		const merged = text.replace(
+			new RegExp(`(<diagram[^>]*id="${other}"[\\s\\S]*?<mxGeometry[^>]*?x=")(\\d+)`),
+			(all, head, x) => head + (Number(x) + 7)
+		);
+		assert.notEqual(merged, text);
+		await merge(editorPage, merged);
+		await check("a merge of another page", () => {});
+		await check("a switch to the merged page", (id) => window.testUi.selectPage(window.testUi.getPageById(id)), other);
+		await load(editorPage, FILE);
+		await check("a load of the file again", () => {});
+		await check("a switch after the load", () => window.testUi.selectPage(window.testUi.pages[2]));
+	});
+});
+
 test("the history keeps an edit through 250 page changes, keeps 200 edits of 210, and follows a new size of the setting", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		await editTitle(editorPage, "intro-1", "Edited");

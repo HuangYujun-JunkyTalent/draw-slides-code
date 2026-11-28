@@ -33,6 +33,11 @@
 // the first visit of a page of a file that another program wrote, goes through the autosave of
 // draw.io, which writes the page in the form of the editor and sends the file.
 //
+// The text of the file that the autosave writes at an edit holds the text of every page, and only
+// the current page changes between two edits.  The plugin keeps the text of each other page and
+// writes it again only after a change of its node, so an edit or an undo on a deck of 82 pages
+// takes about half its time, and the text stays the text that draw.io writes.
+//
 // Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y, or Cmd in place of Ctrl, in a text field of the Format panel or
 // of a dialog stop at the document of the page, so the browser undoes the typing in the field.
 // Without the plugin, the keys reach the listener of the webview of VS Code on the window, which
@@ -361,6 +366,76 @@ Draw.loadPlugin(function (ui) {
       }
     });
   });
+
+  // The autosave of draw.io writes every page of the file into one pretty XML text at each change
+  // of the model, through getFileData(true), from a deep copy of the node of each page other than
+  // the current one.  The text of such a page depends on its node alone, so the plugin keeps it,
+  // keyed by the node, and writes it again only after a change of the node or of its descendants,
+  // which a MutationObserver records.
+  var pageTexts = new WeakMap();
+  var pageObserver = new MutationObserver(function () {});
+  // The file that the call of getFileData(true) in progress writes: its file node once
+  // getPrettyXml reaches it, the pages in their order, the index of the next page, and the current
+  // page, whose node getXmlFileData writes again from the graph.
+  var writtenFile = null;
+  var getPrettyXml = mxUtils.getPrettyXml;
+
+  // Drops the text of each page whose node changed since its text was written.
+  function dropChangedPageTexts() {
+    pageObserver.takeRecords().forEach(function (record) {
+      for (var node = record.target; node != null; node = node.parentNode) {
+        if (pageTexts.delete(node)) {
+          break;
+        }
+      }
+    });
+  }
+
+  mxUtils.getPrettyXml = function (node, tab, indent, newline, ns) {
+    var file = writtenFile;
+
+    if (file != null && node != null && file.root == null && node.nodeName == 'mxfile') {
+      file.root = node;
+      dropChangedPageTexts();
+    } else if (file != null && node != null && file.root != null && node.parentNode == file.root &&
+        node.nodeName == 'diagram') {
+      var page = file.pages[file.index++];
+
+      if (page != null && page != file.current && page.node != null &&
+          node.getAttribute('id') == page.getId()) {
+        var key = [tab, indent, newline, ns].join('\n');
+        var known = pageTexts.get(page.node);
+
+        if (known == null || known.key != key) {
+          known = {key: key, text: getPrettyXml.apply(this, arguments)};
+          pageTexts.set(page.node, known);
+          pageObserver.observe(page.node, {subtree: true, childList: true, attributes: true,
+            characterData: true});
+        }
+
+        return known.text;
+      }
+    }
+
+    return getPrettyXml.apply(this, arguments);
+  };
+
+  // Lets the page texts serve the call getFileData(true) alone, which is the call of the autosave.
+  ui.getFileData = (function (getFileData) {
+    return function (forceXml) {
+      if (arguments.length != 1 || forceXml !== true || this.pages == null || writtenFile != null) {
+        return getFileData.apply(this, arguments);
+      }
+
+      writtenFile = {root: null, pages: this.pages.slice(), index: 0, current: this.currentPage};
+
+      try {
+        return getFileData.apply(this, arguments);
+      } finally {
+        writtenFile = null;
+      }
+    };
+  })(ui.getFileData);
 
   function isUndoKey(evt) {
     return (evt.ctrlKey || evt.metaKey) && !evt.altKey &&
