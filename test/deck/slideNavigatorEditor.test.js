@@ -414,6 +414,32 @@ test("the previews of a drawing that opens start at once, because a load is no e
 	});
 });
 
+test("the preview of a page whose background is another page of the file applies the hooks of the slide plugins to the graph of the page alone, as the editor draws the background", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await editorPage.evaluate(() => {
+			window.hookedIds = [];
+			const apply = window.applySlideGraphHooks;
+			window.applySlideGraphHooks = function (graph, id) {
+				if (graph !== window.testUi.editor.graph) {
+					window.hookedIds.push(id);
+				}
+				return apply.apply(this, arguments);
+			};
+		});
+		const background =
+			'pageWidth="1920" pageHeight="1080" backgroundImage="{&quot;src&quot;:&quot;data:page/id,first-1&quot;}"';
+		await load(
+			editorPage,
+			drawing(page("first-1", cells("first-1")), page("second-1", cells("second-1"), background))
+		);
+		await previewsDrawn(editorPage);
+		const ids = await editorPage.evaluate(() => window.hookedIds);
+		const count = (id) => ids.filter((each) => each === id).length;
+		assert.ok(count("second-1") > 0, `the hooks reached the graphs of ${JSON.stringify(ids)}`);
+		assert.equal(count("second-1"), count("first-1"), `the hooks reached the graphs of ${JSON.stringify(ids)}`);
+	});
+});
+
 test("the preview of a page that a merge of the text changes waits for the pause after the merge, as after an edit of the drawing", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		await load(editorPage, drawing(page("first-1", cells("first-1")), page("second-1", cells("second-1"))));

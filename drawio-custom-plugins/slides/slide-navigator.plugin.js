@@ -1764,14 +1764,18 @@ Draw.loadPlugin(function (ui) {
 
   // The temporary graph of the page of the copy, as createPageGraph of draw.io draws it, with the
   // hooks of the slide plugins, which read the id of the page, applied before the graph takes the
-  // cells, so that the page is drawn once and with the hooks.
+  // cells, so that the page is drawn once and with the hooks.  createPageGraph creates the graph of
+  // the page first, and then the graph of a background page of the file, which stays without the
+  // hooks, as in the editor.
   function previewGraph(copy, entry) {
     var createTemporaryGraph = ui.createTemporaryGraph;
+    var isHooked = false;
 
     ui.createTemporaryGraph = function () {
       var temporary = createTemporaryGraph.apply(this, arguments);
 
-      if (typeof applySlideGraphHooks == 'function') {
+      if (!isHooked && typeof applySlideGraphHooks == 'function') {
+        isHooked = true;
         applySlideGraphHooks(temporary, entry.id);
       }
 
