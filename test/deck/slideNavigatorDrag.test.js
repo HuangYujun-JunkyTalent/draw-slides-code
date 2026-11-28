@@ -82,13 +82,32 @@ async function dragRow(editorPage, id, target, half, side) {
 	await dragTo(editorPage, id, await pointAt(editorPage, target, half, side));
 }
 
-/** The label of the line of the place and whether the line is indented as a step, or null without a line. */
+/**
+ * The label of the line of the place, whether the line is indented as a step, the lit half of the
+ * bar above the list, and the ids of the rows outlined as the slide that a step joins, or null
+ * without a line.
+ */
 function dropLine(editorPage) {
 	return editorPage.evaluate(() => {
 		const line = document.querySelector(".slide-nav-list > .slide-nav-drop-line");
-		return line === null ? null : { label: line.textContent, step: parseFloat(line.style.left) > 10 };
+		if (line === null) {
+			return null;
+		}
+		const lit = document.querySelector(".slide-nav-drop-hint > .slide-nav-hint-on");
+		const list = document.querySelector(".slide-nav-list");
+		return {
+			label: line.textContent,
+			step: parseFloat(line.style.left) > 10,
+			hint: lit === null ? null : lit.textContent,
+			tint: list.classList.contains("slide-nav-drop-step") ? "right" : list.classList.contains("slide-nav-drop-slide") ? "left" : null,
+			outlined: [...document.querySelectorAll(".slide-nav-drop-target")].map((row) => row.getAttribute("data-page-id")),
+		};
 	});
 }
+
+const AS_SLIDE = "\u25C0 Drop as a slide";
+const AS_STEP = "Drop as a step \u25B6";
+const PLOT_ROWS = ["plot-1", "plot-2", "plot-3"];
 
 /** The number shown in the row of the id. */
 function numberOf(editorPage, id) {
@@ -213,11 +232,19 @@ test("the line of the place follows the halves of the rows and of the list, and 
 			await hover(editorPage, await pointAt(editorPage, id, half, side));
 			return dropLine(editorPage);
 		};
-		assert.deepEqual(await moveTo("plot-3", "lower", "right"), { label: "step 4 of Plot", step: true });
-		assert.deepEqual(await moveTo("intro-1", "lower", "left"), { label: "slide", step: false });
-		assert.deepEqual(await moveTo("plot-1", "lower", "left"), { label: "step 2 of Plot", step: true });
-		assert.deepEqual(await moveTo("plot-3", "upper", "left"), { label: "step 3 of Plot", step: true });
-		assert.deepEqual(await moveTo("intro-1", "upper", "right"), { label: "slide", step: false });
+		const asStep = (label, outlined) => ({ label, step: true, hint: AS_STEP, tint: "right", outlined });
+		const asSlide = (label) => ({ label, step: false, hint: AS_SLIDE, tint: "left", outlined: [] });
+		assert.equal(
+			await editorPage.evaluate(() => getComputedStyle(document.querySelector(".slide-nav-drop-hint")).display),
+			"flex"
+		);
+		assert.deepEqual(await moveTo("plot-3", "lower", "right"), asStep("step 4 of Plot", PLOT_ROWS));
+		assert.deepEqual(await moveTo("intro-1", "lower", "left"), asSlide("slide after Intro"));
+		// Over the steps of a slide, the left half also gives a step, and the bar and the tint say so.
+		assert.deepEqual(await moveTo("plot-1", "lower", "left"), asStep("step 2 of Plot", PLOT_ROWS));
+		assert.deepEqual(await moveTo("plot-3", "upper", "left"), asStep("step 3 of Plot", PLOT_ROWS));
+		assert.deepEqual(await moveTo("intro-1", "lower", "right"), asStep("step 2 of Intro", ["intro-1"]));
+		assert.deepEqual(await moveTo("intro-1", "upper", "right"), asSlide("slide, first"));
 		// The place where the slide already is changes nothing.
 		assert.equal(await moveTo("table-2", "lower", "left"), null);
 		assert.equal(await moveTo("results-1", "upper", "left"), null);
@@ -230,6 +257,13 @@ test("the line of the place follows the halves of the rows and of the list, and 
 		await editorPage.mouse.up();
 		assert.deepEqual(await state(editorPage), { pages: NAMES, current: "intro-1", undos: 0, redos: 0 });
 		assert.equal(await dropLine(editorPage), null);
+		assert.deepEqual(
+			await editorPage.evaluate(() => [
+				getComputedStyle(document.querySelector(".slide-nav-drop-hint")).display,
+				document.querySelectorAll(".slide-nav-drop-target").length,
+			]),
+			["none", 0]
+		);
 		assert.equal(
 			await editorPage.evaluate(() => document.querySelector(".slide-nav-list").classList.contains("slide-nav-dragging")),
 			false

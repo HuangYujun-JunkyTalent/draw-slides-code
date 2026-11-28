@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A row of the Slides list drags to another place among the rows of the section file in the editor, and its pages move there.
   A slide carries its steps and the hidden pages between them, and a step or a hidden page carries its own page.
   The left half of the list drops the row as a slide and the right half as a step of the slide above the place, and a line between the rows marks the place with a label such as `step 3 of Plot`.
+  A bar over the list names the two halves and lights the one of the place, that half is tinted, and a step place outlines the rows of the slide that the drop joins.
   The drop renames the pages, so that their names give the slides and the steps of the new order, and a step dropped as a slide asks the name of its new slide.
   A drop that makes a slide name disappear or gives another warning of the build asks first, and Cancel leaves the file as it was.
   The gray rows and the rest of the editor take no drop, and each drop is one edit of the undo history.

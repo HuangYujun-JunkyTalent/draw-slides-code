@@ -240,7 +240,10 @@ A slide carries its steps and the hidden pages between them, and a step or a hid
 The height of the pointer picks the gap above or below the row under it, and the gap below a slide whose steps are hidden comes after its last step.
 The left half of the list drops the row as a slide, and the right half drops it as a step of the slide above the gap.
 Between two steps of one slide, and before the steps of a slide that runs on from the section file before, both halves drop the row as a step of that slide.
-While the drag runs, a dashed line parts the two halves, and a line between the rows marks the place, with a label such as `slide` or `step 3 of Plot`.
+While the drag runs, a dashed line parts the two halves, and a bar over the top of the list names them, *Drop as a slide* and *Drop as a step*, and lights the one that the place gives.
+The half of the list of that kind is tinted, so that a drop between two steps, where both halves give a step, shows the half of the steps.
+A line between the rows marks the place, indented as a step for a step, with a label such as `slide after Intro`, `new slide after Plot` or `step 3 of Plot` at the end of the line away from the pointer.
+A step place also outlines the rows of the slide that the drop joins.
 The gray rows, the headings of the other section files and the parts of the editor outside the list take no drop.
 A list that holds more rows than it shows scrolls while the pointer is near its top or its bottom edge.
 

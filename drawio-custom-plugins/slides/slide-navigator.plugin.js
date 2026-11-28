@@ -34,8 +34,10 @@
 // there: a slide carries its steps and the hidden pages between them, and a step or a hidden page
 // carries its own page.  The height of the pointer picks the gap above or below the row under it,
 // and the left half of the list drops as a slide and the right half as a step of the slide above
-// the gap.  Over the steps of a slide, both halves drop as a step of that slide.  A line marks the
-// place, with a label such as "step 3 of Plot".  slideMoves() of slide-moves.js gives the order and
+// the gap.  Over the steps of a slide, both halves drop as a step of that slide.  A bar over the
+// list names the two halves and lights the one of the place, that half is tinted, a line marks the
+// place, with a label such as "slide after Intro" or "step 3 of Plot", and a step place outlines
+// the rows of the slide that it joins.  slideMoves() of slide-moves.js gives the order and
 // the names of the pages after the drop and its warnings.  A step that drops as a slide asks the
 // name of its new slide in a dialog, and a drop with a warning, such as a slide name that
 // disappears, asks first in a dialog with Move and Cancel.  The drop is one edit of the undo
@@ -132,6 +134,8 @@ Draw.loadPlugin(function (ui) {
   // the pixels that it scrolls per event.
   var SCROLL_EDGE = 24;
   var SCROLL_STEP = 8;
+  // The tint of the half of the list and of the rows of a slide that a drop joins.
+  var DROP_TINT = 'color-mix(in srgb, var(--slide-nav-current) 14%, transparent)';
   // The drag in progress: the id of the dragged page, its row, the signature of the pages and the
   // deck at its start, and the places found for each gap and half.
   var drag = null;
@@ -189,15 +193,40 @@ Draw.loadPlugin(function (ui) {
       '.slide-nav-row.slide-nav-other { align-items: center; }',
       '.slide-nav-other .slide-nav-title { padding-top: 0; }',
       // While a drag runs, a dashed line down the middle of the list parts the half that drops as
-      // a slide from the half that drops as a step.
+      // a slide from the half that drops as a step, a bar above the list names the two halves and
+      // lights the one of the place, and the half of the place is tinted.  A step place outlines
+      // the rows of the slide that the drop joins.
       '.slide-nav-list.slide-nav-dragging { background-image: linear-gradient(to bottom,' +
         ' light-dark(rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.35)) 50%, transparent 50%);' +
         ' background-size: 1px 8px; background-repeat: repeat-y; background-position: 50% 0; }',
+      '.slide-nav-list.slide-nav-dragging.slide-nav-drop-slide, .slide-nav-list.slide-nav-dragging.slide-nav-drop-step {' +
+        ' background-size: 1px 8px, 100% 100%; background-repeat: repeat-y, no-repeat; background-position: 50% 0, 0 0; }',
+      '.slide-nav-list.slide-nav-dragging.slide-nav-drop-slide { background-image: linear-gradient(to bottom,' +
+        ' light-dark(rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.35)) 50%, transparent 50%),' +
+        ' linear-gradient(to right, ' + DROP_TINT + ' 50%, transparent 50%); }',
+      '.slide-nav-list.slide-nav-dragging.slide-nav-drop-step { background-image: linear-gradient(to bottom,' +
+        ' light-dark(rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.35)) 50%, transparent 50%),' +
+        ' linear-gradient(to right, transparent 50%, ' + DROP_TINT + ' 50%); }',
+      // The bar floats over the top of the list, so that the rows stay under the pointer, and lets
+      // the events of the drag through to the list.
+      '.slide-nav-drop-hint { display: none; position: absolute; left: 0; right: 0; z-index: 3;' +
+        ' font-size: 11px; line-height: 20px; text-align: center; pointer-events: none;' +
+        ' background-color: light-dark(var(--ge-panel-color), var(--ge-dark-panel-color));' +
+        ' border-bottom: 1px solid light-dark(var(--border-color), var(--dark-border-color)); }',
+      '.slide-nav.slide-nav-drag-on > .slide-nav-drop-hint { display: flex; }',
+      '.slide-nav-drop-hint > span { flex: 1 1 50%; color: gray; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '.slide-nav-drop-hint > span.slide-nav-hint-on { color: #ffffff; font-weight: 600;' +
+        ' background-color: var(--slide-nav-current); }',
       '.slide-nav-row.slide-nav-dragged { opacity: 0.5; }',
-      '.slide-nav-drop-line { position: absolute; right: 4px; height: 3px; margin-top: -1px;' +
+      '.slide-nav-row.slide-nav-drop-target { outline: 2px dashed var(--slide-nav-current); outline-offset: -2px;' +
+        ' background-color: ' + DROP_TINT + '; }',
+      '.slide-nav-drop-line { position: absolute; right: 4px; height: 4px; margin-top: -2px; border-radius: 2px;' +
         ' background-color: var(--slide-nav-current); pointer-events: none; z-index: 2; }',
-      '.slide-nav-drop-label { position: absolute; right: 0; bottom: 3px; padding: 0 4px;' +
-        ' border-radius: 3px; font-size: 10px; line-height: 14px; white-space: nowrap;' +
+      '.slide-nav-drop-line::before { content: ""; position: absolute; left: -4px; top: -3px; width: 6px; height: 6px;' +
+        ' border: 2px solid var(--slide-nav-current); border-radius: 50%;' +
+        ' background-color: light-dark(var(--ge-panel-color), var(--ge-dark-panel-color)); }',
+      '.slide-nav-drop-label { position: absolute; bottom: 4px; padding: 1px 6px;' +
+        ' border-radius: 3px; font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap;' +
         ' color: #ffffff; background-color: var(--slide-nav-current); }'
     ].join('\n');
     document.head.appendChild(style);
@@ -206,6 +235,10 @@ Draw.loadPlugin(function (ui) {
   var panel = document.createElement('div');
   var header = document.createElement('div');
   var list = document.createElement('div');
+  // The bar that names the two halves of the list while a drag runs.
+  var dropHint = document.createElement('div');
+  var hintSlide = document.createElement('span');
+  var hintStep = document.createElement('span');
 
   panel.className = 'slide-nav';
   panel.style.padding = '0';
@@ -213,11 +246,17 @@ Draw.loadPlugin(function (ui) {
   panel.setAttribute('title', '');
   panel.style.setProperty('--slide-nav-current', mxConstants.VERTEX_SELECTION_COLOR || '#00a8ff');
   header.className = 'slide-nav-header';
+  dropHint.className = 'slide-nav-drop-hint';
+  hintSlide.textContent = '\u25C0 Drop as a slide';
+  hintStep.textContent = 'Drop as a step \u25B6';
+  dropHint.appendChild(hintSlide);
+  dropHint.appendChild(hintStep);
   list.className = 'slide-nav-list';
   list.setAttribute('tabindex', '0');
   list.setAttribute('role', 'listbox');
   list.setAttribute('aria-label', 'Slides');
   panel.appendChild(header);
+  panel.appendChild(dropHint);
   panel.appendChild(list);
 
   // The pages of the drawing, each with the page of the same id in its saved section file.
@@ -906,8 +945,21 @@ Draw.loadPlugin(function (ui) {
   dropLabel.className = 'slide-nav-drop-label';
   dropLine.appendChild(dropLabel);
 
-  // Shows the line of the place, indented as a step for a step place, or hides it for null.
-  function showDropLine(found) {
+  // The rows that a step place outlines.
+  var targetRows = [];
+
+  // Shows the line of the place, indented as a step for a step place, with its label at the end of
+  // the line away from the pointer, lights the half of the place in the bar and in the list, and
+  // outlines the rows of the slide that a step place joins; or hides all of it for null.
+  function showDropLine(found, evt) {
+    targetRows.forEach(function (row) {
+      row.classList.remove('slide-nav-drop-target');
+    });
+    targetRows = [];
+    list.classList.remove('slide-nav-drop-slide', 'slide-nav-drop-step');
+    hintSlide.classList.remove('slide-nav-hint-on');
+    hintStep.classList.remove('slide-nav-hint-on');
+
     if (found == null) {
       if (dropLine.parentNode != null) {
         dropLine.parentNode.removeChild(dropLine);
@@ -916,9 +968,25 @@ Draw.loadPlugin(function (ui) {
       return;
     }
 
+    var isStep = found.place.level == 'step';
+    var isPointerLeft = evt != null &&
+      evt.clientX - list.getBoundingClientRect().left < list.clientWidth / 2;
+
     dropLine.style.top = found.y + 'px';
-    dropLine.style.left = (found.place.level == 'step' ? 24 : 4) + 'px';
+    dropLine.style.left = (isStep ? 24 : 4) + 'px';
     dropLabel.textContent = found.place.label;
+    dropLabel.style.left = isPointerLeft ? '' : '6px';
+    dropLabel.style.right = isPointerLeft ? '0' : '';
+    list.classList.add(isStep ? 'slide-nav-drop-step' : 'slide-nav-drop-slide');
+    (isStep ? hintStep : hintSlide).classList.add('slide-nav-hint-on');
+    (found.place.slideIds || []).forEach(function (id) {
+      var row = rowsById[id];
+
+      if (row != null) {
+        row.classList.add('slide-nav-drop-target');
+        targetRows.push(row);
+      }
+    });
 
     if (dropLine.parentNode != list) {
       list.appendChild(dropLine);
@@ -969,6 +1037,7 @@ Draw.loadPlugin(function (ui) {
       document.removeEventListener(name, stopOutsideList, true);
     });
     list.classList.remove('slide-nav-dragging');
+    panel.classList.remove('slide-nav-drag-on');
     showDropLine(null);
     drag = null;
 
@@ -1240,6 +1309,8 @@ Draw.loadPlugin(function (ui) {
         document.addEventListener(name, stopOutsideList, true);
       });
       list.classList.add('slide-nav-dragging');
+      dropHint.style.top = list.offsetTop + 'px';
+      panel.classList.add('slide-nav-drag-on');
     });
 
     list.addEventListener('dragenter', function (evt) {
@@ -1259,7 +1330,7 @@ Draw.loadPlugin(function (ui) {
 
       var found = placeAtPointer(evt);
 
-      showDropLine(found);
+      showDropLine(found, evt);
 
       if (found != null) {
         evt.preventDefault();

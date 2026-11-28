@@ -103,12 +103,16 @@ test("the place of a drop is a step over the steps of a slide in both halves, an
 	};
 	assert.deepEqual(at("table-1", 2, "left"), ["step", "plot", false, "step 2 of Plot"]);
 	assert.deepEqual(at("table-1", 4, "left"), ["step", "plot", false, "step 3 of Plot"]);
-	assert.deepEqual(at("table-1", 1, "left"), ["slide", null, false, "slide"]);
+	assert.deepEqual(at("table-1", 1, "left"), ["slide", null, false, "slide after Intro"]);
 	assert.deepEqual(at("table-1", 1, "right"), ["step", "intro", false, "step 2 of Intro"]);
-	assert.deepEqual(at("table-1", 0, "right"), ["slide", null, false, "slide"]);
+	assert.deepEqual(at("table-1", 0, "right"), ["slide", null, false, "slide, first"]);
 	assert.deepEqual(at("summary-1", 5, "right"), ["step", "plot", false, "step 4 of Plot"]);
-	assert.deepEqual(at("plot-2", 7, "left"), ["slide", null, true, "slide"]);
-	assert.deepEqual(at("aside-1-hide", 1, "left"), ["slide", null, false, "hidden page"]);
+	// A step place names the shown pages of the slide that the drop joins, which the list outlines.
+	assert.deepEqual(moves.placeAt(EXAMPLE, "table-1", 2, "left").slideIds, ["plot-1", "plot-2", "plot-3"]);
+	assert.deepEqual(moves.placeAt(EXAMPLE, "table-1", 1, "right").slideIds, ["intro-1"]);
+	assert.equal(moves.placeAt(EXAMPLE, "table-1", 1, "left").slideIds, undefined);
+	assert.deepEqual(at("plot-2", 7, "left"), ["slide", null, true, "new slide after Table"]);
+	assert.deepEqual(at("aside-1-hide", 1, "left"), ["slide", null, false, "hidden page after Intro"]);
 
 	// A gap inside the block, and a gap next to it at the level that the block has, are no place.
 	assert.equal(at("plot-1", 2, "left"), null);

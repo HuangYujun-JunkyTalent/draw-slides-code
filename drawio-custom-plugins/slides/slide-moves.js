@@ -655,8 +655,9 @@ function slideMoves(nameRules) {
   // section file before included, the place is a step of that slide in both halves.  Elsewhere
   // the left half gives a slide and the right half a step of the slide above, when the drawing
   // has a slide above.  The place holds the gap, its level, slide or step, the slide name of a
-  // step place, whether the drop asks for the name of a new slide, and the label of the line of
-  // the place, such as slide or step 3 of Plot.
+  // step place, whether the drop asks for the name of a new slide, the label of the line of the
+  // place, such as slide after Intro, new slide after Plot or step 3 of Plot, and for a step place
+  // slideIds, the ids of the shown pages of the slide that the drop joins.
   function placeAt(deck, id, gap, side) {
     var block = blockOf(deck, id);
     var pages = drawingPages(deck);
@@ -690,19 +691,56 @@ function slideMoves(nameRules) {
       return null;
     }
 
+    // The title of the slide of the shown page above the gap, the dragged pages left out.
+    var afterTitle = null;
+
+    for (var before = gap - 1; before >= 0 && afterTitle == null; before--) {
+      if ((before < block.start || before > block.end) && !view.drawing[before].hidden) {
+        afterTitle = rules.titleOf(view.drawing[before].slideName);
+      }
+    }
+
     if (block.kind == 'hidden') {
-      place.label = 'hidden page';
+      place.label = afterTitle != null ? 'hidden page after ' + afterTitle : 'hidden page first';
     } else if (target == null) {
-      place.label = 'slide';
+      place.label = (place.needsName ? 'new slide' : 'slide') +
+        (afterTitle != null ? ' after ' + afterTitle : ', first');
     } else {
       var landed = survey(deck, change.pages.map(function (page, index) {
         return {id: page.id != null ? page.id : NEW_PAGE + index, name: page.name};
       })).drawing[indexOfId(change.pages, id)];
 
       place.label = 'step ' + landed.stepIndex + ' of ' + rules.titleOf(landed.slideName);
+      place.slideIds = slideIdsAround(view, indexOfId(pages, target.id));
     }
 
     return place;
+  }
+
+  // The ids of the shown pages of the drawing of the slide that holds the page of the index: from
+  // its first page to the page before the next slide.
+  function slideIdsAround(view, index) {
+    var start = index;
+
+    while (start > 0 && !(view.drawing[start].starts && !view.drawing[start].hidden)) {
+      start--;
+    }
+
+    var ids = [];
+
+    for (var at = start; at < view.drawing.length; at++) {
+      var entry = view.drawing[at];
+
+      if (at > start && entry.starts && !entry.hidden) {
+        break;
+      }
+
+      if (!entry.hidden) {
+        ids.push(entry.id);
+      }
+    }
+
+    return ids;
   }
 
   // The change of a drop of the row of the page at a place of placeAt.  A slide or a step at a
