@@ -992,11 +992,18 @@ Draw.loadPlugin(function (ui) {
     }
 
     // A label above a line near the top of the list would sit under the bar, so it goes below the
-    // line there.
+    // line there.  The label first takes its place above the line, so that the check measures the
+    // height of its text at every dragover, and a label below the line has no bottom, which would
+    // squeeze it into the height of the line.
+    dropLabel.style.top = '';
+    dropLabel.style.bottom = LABEL_GAP + 'px';
+
     var isNearBar = found.y - list.scrollTop - dropLabel.offsetHeight - 2 * LABEL_GAP < barRoom;
 
-    dropLabel.style.bottom = isNearBar ? '' : LABEL_GAP + 'px';
-    dropLabel.style.top = isNearBar ? (2 * LABEL_GAP) + 'px' : '';
+    if (isNearBar) {
+      dropLabel.style.top = (2 * LABEL_GAP) + 'px';
+      dropLabel.style.bottom = 'auto';
+    }
     list.classList.add(isStep ? 'slide-nav-drop-step' : 'slide-nav-drop-slide');
     (isStep ? hintStep : hintSlide).classList.add('slide-nav-hint-on');
     (found.place.slideIds || []).forEach(function (id) {
@@ -1045,7 +1052,7 @@ Draw.loadPlugin(function (ui) {
   // Gives the bar of the two halves room at the top of the list while a drag runs, so that the bar
   // covers neither the first heading nor the place before the first row, or takes the room back.
   // A list scrolled away from its top scrolls by the room as well, so that its rows stay where they
-  // are under the pointer.
+  // are under the pointer.  The rows of a list at its top move down by the room.
   function giveBarRoom(isOn) {
     var scrollTop = list.scrollTop;
     var room = isOn ? dropHint.offsetHeight : 0;
@@ -1349,7 +1356,17 @@ Draw.loadPlugin(function (ui) {
       list.classList.add('slide-nav-dragging');
       dropHint.style.top = list.offsetTop + 'px';
       panel.classList.add('slide-nav-drag-on');
-      giveBarRoom(true);
+
+      // The room for the bar changes the layout of the list once the browser has started the drag
+      // with the picture of the row, at the next frame or at the first dragover, because a change
+      // of the layout in dragstart can disturb the drag in Chromium.
+      var started = drag;
+
+      requestAnimationFrame(function () {
+        if (drag == started) {
+          giveBarRoom(true);
+        }
+      });
     });
 
     list.addEventListener('dragenter', function (evt) {
@@ -1365,6 +1382,7 @@ Draw.loadPlugin(function (ui) {
       }
 
       evt.stopPropagation();
+      giveBarRoom(true);
       scrollNearEdge(evt.clientY);
 
       var found = placeAtPointer(evt);

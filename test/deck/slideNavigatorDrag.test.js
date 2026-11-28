@@ -5,6 +5,10 @@
 // the dialog of a warning, the one step of the undo history of a drop, the gray rows, the drops
 // outside the list, the scrolling of the list, the rows built once a drag ends, the text of the
 // file after a drop, and a drawing without an outline.
+//
+// Playwright intercepts each drag of Chromium and dispatches the events of the drag itself, so no
+// native drag starts here: a change of the start of a drag, such as of the layout in dragstart,
+// needs a check in VS Code as well.
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { page, drawing } = require("./deckHelpers");
@@ -271,6 +275,30 @@ test("the line of the place follows the halves of the rows and of the list, and 
 	});
 });
 
+/** The top and the height of the label of the line of the place. */
+function labelBox(editorPage) {
+	return editorPage.evaluate(() => {
+		const label = document.querySelector(".slide-nav-list > .slide-nav-drop-line > .slide-nav-drop-label");
+		const box = label.getBoundingClientRect();
+		return { top: box.top, height: box.height };
+	});
+}
+
+/**
+ * Asserts that the label of the line at the point lies below the bar, as high as a label away from
+ * the bar, and in the same place after the dragovers of a second hover, which measure the label
+ * that the first one placed.
+ */
+async function assertSteadyLabel(editorPage, point) {
+	const bar = await editorPage.evaluate(() => document.querySelector(".slide-nav-drop-hint").getBoundingClientRect().bottom);
+	const first = await labelBox(editorPage);
+	await hover(editorPage, point);
+	const second = await labelBox(editorPage);
+	assert.ok(first.height >= 16, `the label is ${first.height} px high, as high as its text`);
+	assert.ok(first.top >= bar, `the label at ${first.top} lies below the bar, which ends at ${bar}`);
+	assert.deepEqual(second, first, "the label keeps its place at the next dragovers");
+}
+
 for (const outline of [outlineOf(), null]) {
 	test(`${outline === null ? "without" : "with"} an outline, the bar of the two halves gets room at the top of the list during a drag, so that it covers neither the first item nor the line and the label of the first place`, async (t) => {
 		await withEditor(
@@ -296,6 +324,7 @@ for (const outline of [outlineOf(), null]) {
 				for (const part of ["first", "line", "label"]) {
 					assert.ok(seen[part] >= seen.bar, `the ${part} at ${seen[part]} lies below the bar, which ends at ${seen.bar}`);
 				}
+				await assertSteadyLabel(editorPage, point);
 
 				// The end of the drag takes the room back.
 				await editorPage.mouse.up();
@@ -305,6 +334,32 @@ for (const outline of [outlineOf(), null]) {
 		);
 	});
 }
+
+test("in a scrolled list, the label of a place whose line lies just below the bar stays below the line at its height", async (t) => {
+	await withEditor(
+		t,
+		"kennedy",
+		async (editorPage) => {
+			await editorPage.evaluate(() => {
+				document.querySelector(".slide-nav-list").scrollTop = 300;
+			});
+			await startDrag(editorPage, "table-2");
+			await editorPage.waitForFunction(() => document.querySelector(".slide-nav-list").style.paddingTop !== "");
+			// The top of the row of plot-3, and so the line of the place above it, lies 34 px below the top of the list.
+			const point = await editorPage.evaluate(() => {
+				const list = document.querySelector(".slide-nav-list");
+				const rowOfPlot = () => document.querySelector('.slide-nav-row[data-page-id="plot-3"]').getBoundingClientRect();
+				list.scrollTop += rowOfPlot().top - (list.getBoundingClientRect().top + 34);
+				return { x: list.getBoundingClientRect().left + list.clientWidth * 0.25, y: rowOfPlot().top + 32 };
+			});
+			await hover(editorPage, point);
+			assert.equal((await dropLine(editorPage)).label, "step 3 of Plot");
+			await assertSteadyLabel(editorPage, point);
+			await editorPage.mouse.up();
+		},
+		{ height: 700 }
+	);
+});
 
 test("a gray row does not drag, and a row released over the canvas, over the Format panel or over a gray row adds no cell and moves no page", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
