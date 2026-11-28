@@ -556,9 +556,10 @@ test("without slide-moves.js, a right click on a row opens no menu of the list",
 	);
 });
 
-test("the menu closes as the menus of the systems close: at a press outside that an element stops, a turn of the wheel or a scroll of the list, a blur or a resize of the window, and when its row leaves the list, and it opens off the pointer", async (t) => {
+test("the menu closes as the menus of the systems close: at a press outside that an element stops, a turn of the wheel, a blur or a resize of the window, and when its row leaves the list, and it opens off the pointer and stays open while the list scrolls to its row", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		const openAtEdge = async (id) => {
+			await rowOf(editorPage, id).scrollIntoViewIfNeeded();
 			const box = await rowOf(editorPage, id).boundingBox();
 			const point = { x: box.x + 3, y: box.y + box.height / 2 };
 			await editorPage.mouse.click(point.x, point.y, { button: "right" });
@@ -569,7 +570,8 @@ test("the menu closes as the menus of the systems close: at a press outside that
 		// The pointer rests outside the menu, and a click where it was pressed closes the menu.
 		const point = await openAtEdge("plot-1");
 		const menuBox = await editorPage.locator("div.mxPopupMenu").first().boundingBox();
-		assert.ok(menuBox.x > point.x && menuBox.y > point.y);
+		const inside = point.x >= menuBox.x && point.x <= menuBox.x + menuBox.width && point.y >= menuBox.y && point.y <= menuBox.y + menuBox.height;
+		assert.equal(inside, false);
 		await editorPage.mouse.click(point.x, point.y);
 		assert.equal(await menuItems(editorPage), null);
 
@@ -591,14 +593,21 @@ test("the menu closes as the menus of the systems close: at a press outside that
 		await editorPage.waitForTimeout(100);
 		assert.equal(await menuItems(editorPage), null);
 
-		await openAtEdge("plot-1");
+		// A right click on a row half out of view selects its page, and the list scrolls to the row
+		// by itself, which keeps the menu.
 		await editorPage.evaluate(() => {
 			const element = document.querySelector(".slide-nav-list");
-			element.scrollTop += 40;
-			element.dispatchEvent(new Event("scroll"));
+			const row = document.querySelector('.slide-nav-row[data-page-id="summary-1"]');
+			element.scrollTop = row.offsetTop + row.offsetHeight / 2 - element.clientHeight;
 		});
-		await editorPage.waitForTimeout(100);
-		assert.equal(await menuItems(editorPage), null);
+		const before = await editorPage.evaluate(() => document.querySelector(".slide-nav-list").scrollTop);
+		const half = await rowOf(editorPage, "summary-1").boundingBox();
+		const list0 = await editorPage.locator(".slide-nav-list").boundingBox();
+		await editorPage.mouse.click(half.x + 3, Math.min(half.y + 10, list0.y + list0.height - 5), { button: "right" });
+		await editorPage.waitForTimeout(200);
+		assert.notEqual(await editorPage.evaluate(() => document.querySelector(".slide-nav-list").scrollTop), before);
+		assert.notEqual(await menuItems(editorPage), null);
+		await editorPage.keyboard.press("Escape");
 
 		for (const name of ["blur", "resize"]) {
 			await openAtEdge("plot-1");
@@ -614,5 +623,5 @@ test("the menu closes as the menus of the systems close: at a press outside that
 		await editorPage.waitForTimeout(100);
 		assert.equal(await menuItems(editorPage), null);
 		assert.equal(await editorPage.locator("div.mxPopupMenu").count(), 0);
-	});
+	}, { height: 520 });
 });

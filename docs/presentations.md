@@ -270,7 +270,7 @@ In a drawing outside the section files of a deck, such as a template, and in a d
 A right click on a row opens a menu of the operations on its slide, its step or its page, and first selects the page of a row of the section file in the editor.
 The key ContextMenu and Shift+F10 open the menu of the current row while the list has the focus, and Escape closes it.
 The menu opens two pixels off the pointer, so that a small move opens no submenu.
-As the menus of the systems do, it also closes at a press anywhere outside it, when the focus leaves the editor, such as at a click in another part of VS Code or in another application, when the window changes size, at a turn of the wheel or a scroll of the list, and when its row leaves the list.
+As the menus of the systems do, it also closes at a press anywhere outside it, when the focus leaves the editor, such as at a click in another part of VS Code or in another application, when the window changes size, at a turn of the wheel or a press on the scroll bar, and when its row leaves the list, while the scroll of the list to the row of a right click keeps it.
 The items depend on the kind of the row.
 
 | row | items |

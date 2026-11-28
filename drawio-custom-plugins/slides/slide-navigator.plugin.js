@@ -59,8 +59,8 @@
 // of the undo history.  In a drawing without an outline, the items that rename pages are left out.
 // The links of the other section files come from the outline, as linkedPages of each saved page.
 // The menu opens only when slide-moves.js has loaded.  It closes as the menus of the systems
-// close: at a press outside it, at Escape, at a blur or a resize of the window, at a scroll of the
-// list and when its row leaves the list.
+// close: at a press outside it, at Escape, at a blur or a resize of the window, at a turn of the
+// wheel and when its row leaves the list.
 //
 // The slides of the other section files of the deck show in gray, without previews, in the order
 // of the sections, as the outline gives them from the files saved on disk.  A click on such a row
@@ -1528,8 +1528,8 @@ Draw.loadPlugin(function (ui) {
   // Opens the menu of the row of the entry, at the pointer of a click or at the row for a key, as
   // draw.io opens the menu of a page tab, and closes it as the menus of the systems close: at a
   // press anywhere outside it, at Escape, when the focus leaves the window, such as at a click in
-  // another part of VS Code or in another application, when the window changes size, at a scroll
-  // or a turn of the wheel outside it, and when its row leaves the list.  The press is seen before
+  // another part of VS Code or in another application, when the window changes size, at a turn of
+  // the wheel outside it, and when its row leaves the list.  The press is seen before
   // any element can stop it.  The menu opens two pixels off the pointer, so that the pointer rests
   // on no item and a small move opens no submenu.  Escape gives the focus back to the list,
   // because an operation may build the rows again.
@@ -1609,12 +1609,9 @@ Draw.loadPlugin(function (ui) {
     listen(window, 'wheel', closeOutside, true);
     listen(window, 'blur', close, false);
     listen(window, 'resize', close, false);
-    // A scroll of the list or of a pane around it moves the row away from the menu.
-    listen(document, 'scroll', function (event) {
-      if (event.target != null && event.target.contains != null && event.target.contains(list)) {
-        close();
-      }
-    }, true);
+    // A scroll of the list by the user comes with a turn of the wheel or a press on the scroll bar,
+    // which close the menu.  The list scrolls by itself to the row of the page that a right click
+    // selects, which keeps the menu.
   }
 
   // Closes the menu of a row whose row has left the list after the rows were built again.
