@@ -178,3 +178,40 @@ test("a write that brings the text back to the file on disk saves the document, 
 	assert.equal(fs.readFileSync(file, "utf8"), drawing("ten"));
 	fs.rmSync(folder, { recursive: true });
 });
+
+test("a file saved with a byte order mark is saved again when the text comes back to it, because VS Code leaves the mark out of the text and writes it at each save", async () => {
+	const fs = require("node:fs");
+	const os = require("node:os");
+	const path = require("node:path");
+	const BOM = "﻿";
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "writer-"));
+	const file = path.join(folder, "1-a.drawio.xml");
+	fs.writeFileSync(file, BOM + drawing("one"));
+	standIn.resetState();
+	// As VS Code opens a file of the encoding UTF-8 with BOM, the text leaves the mark out, and a
+	// save writes it before the text.
+	const document = standIn.textDocument(file, drawing("one"));
+	const save = document.save;
+	document.save = () => {
+		const saved = save();
+		fs.writeFileSync(file, BOM + document.text);
+		return saved;
+	};
+	standIn.state().textDocuments.push(document);
+	const writer = new DocumentTextWriter(document);
+
+	await writer.write(async () => drawing("two"));
+	assert.equal(document.isDirty, true);
+	await writer.write(async () => drawing("one"));
+	assert.equal(document.isDirty, false);
+	assert.deepEqual(standIn.state().saved, [file]);
+	assert.equal(fs.readFileSync(file, "utf8"), BOM + drawing("one"));
+
+	// Three bytes at the start of the file that are no mark leave the document modified.
+	fs.writeFileSync(file, "abc" + drawing("one"));
+	await writer.write(async () => drawing("two"));
+	await writer.write(async () => drawing("one"));
+	assert.equal(document.isDirty, true);
+	assert.deepEqual(standIn.state().saved, [file]);
+	fs.rmSync(folder, { recursive: true });
+});

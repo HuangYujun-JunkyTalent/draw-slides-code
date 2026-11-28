@@ -1,5 +1,9 @@
 import { Range, TextDocument, window, workspace, WorkspaceEdit } from "vscode";
+import { BufferImpl } from "./buffer";
 import { changedPart } from "./changedPart";
+
+/** The byte order mark of UTF-8, which VS Code leaves out of the text of a document and writes at each save of a file that starts with it. */
+const UTF8_BOM = [0xef, 0xbb, 0xbf];
 
 /**
  * Writes the texts of a drawing into its text document, each after the writes before it have
@@ -70,22 +74,31 @@ export class DocumentTextWriter {
 
 	/**
 	 * Saves the document when it is marked modified and its text is the file on disk byte for
-	 * byte.  The size of the file is compared first, so that most writes read nothing.  A document
-	 * that no file holds, or a file that cannot be read, is left as it is.
+	 * byte, after the byte order mark of UTF-8 when the file starts with one.  The size of the file
+	 * is compared first, so that most writes read nothing and encode nothing.  A document that no
+	 * file holds, or a file that cannot be read, is left as it is.
 	 */
 	private async saveWhenOnDisk(output: string): Promise<void> {
 		if (!this.document.isDirty || this.document.uri.scheme !== "file") {
 			return;
 		}
 		try {
-			const bytes = Buffer.from(output, "utf8");
+			const size = BufferImpl.byteLength(output, "utf8");
 			const stat = await workspace.fs.stat(this.document.uri);
-			if (stat.size !== bytes.length) {
+			if (stat.size !== size && stat.size !== size + UTF8_BOM.length) {
 				return;
 			}
 			const onDisk = await workspace.fs.readFile(this.document.uri);
+			const markSize = onDisk.byteLength - size;
+			const hasMark =
+				markSize === UTF8_BOM.length &&
+				UTF8_BOM.every((byte, index) => onDisk[index] === byte);
+			if (markSize !== 0 && !hasMark) {
+				return;
+			}
+			const text = BufferImpl.from(onDisk.buffer, onDisk.byteOffset + markSize, size);
 			if (
-				Buffer.from(onDisk).equals(bytes) &&
+				text.equals(BufferImpl.from(output, "utf8")) &&
 				this.document.getText() === output &&
 				this.document.isDirty
 			) {
