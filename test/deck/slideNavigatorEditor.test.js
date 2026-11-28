@@ -414,6 +414,34 @@ test("the previews of a drawing that opens start at once, because a load is no e
 	});
 });
 
+test("the preview of a page that a merge of the text changes waits for the pause after the merge, as after an edit of the drawing", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await load(editorPage, drawing(page("first-1", cells("first-1")), page("second-1", cells("second-1"))));
+		await previewsDrawn(editorPage);
+		const preview = () =>
+			editorPage.evaluate(() =>
+				document.querySelector('.slide-nav-row[data-page-id="second-1"] img').getAttribute("src")
+			);
+		const drawn = await preview();
+		const loads = await editorPage.evaluate(() => window.loads);
+		const merged = Date.now();
+		await editorPage.evaluate(
+			(xml) => window.toEditor({ action: "merge", xml }),
+			drawing(page("first-1", cells("first-1")), page("second-1", cells("second-1").replace("#dae8fc", "#ff0000")))
+		);
+		await editorPage.waitForFunction((count) => window.loads > count, loads);
+		await editorPage.waitForFunction(
+			(old) =>
+				document.querySelector('.slide-nav-row[data-page-id="second-1"] img').getAttribute("src") !== old,
+			drawn,
+			{ timeout: 30000 }
+		);
+		// The pause after a change is 2 seconds.
+		assert.ok(Date.now() - merged >= 1500, `the preview changed ${Date.now() - merged} ms after the merge`);
+		assert.notEqual(await preview(), drawn);
+	});
+});
+
 test("in the theme min, the list is a window on the left, shown at the start, beside the window of the shapes, and the item Slides of the menus toggles it", async (t) => {
 	await withEditor(t, "min", async (editorPage) => {
 		await sendOutline(editorPage, DECK);
