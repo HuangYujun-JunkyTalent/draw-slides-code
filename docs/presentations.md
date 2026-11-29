@@ -368,6 +368,8 @@ The mark of unsaved changes, a dot on the tab of the editor, says that the text 
 Every edit of the drawing writes the text of the document at once, so the mark shows from the edit on.
 Showing a page, scrolling, a move or a new name of pages without an edit of their cells, the load of the file and the previews of the Slides list change no text, so they leave the mark as it is.
 The text of a page that is not in the form that the editor writes, such as a page that an agent wrote, stays as it is until an edit of that page, which writes the page in that form.
+The undo of that edit gives the page its text back.
+A merged change of such a page keeps the merged text, also a change of its form alone, such as a new order of the attributes of a cell.
 An undo back to the text on disk clears the mark, as the section on the undo history says.
 When another program changes the file and the document has no unsaved changes, VS Code reads the new text and the drawing takes it as a merged change.
 When the document has unsaved changes, a save of VS Code stops with a message that offers to compare the two texts or to overwrite the file.

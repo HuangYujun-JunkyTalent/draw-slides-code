@@ -30,9 +30,10 @@
 // file into one text at each change of the model, a switch of pages included, and writes the shown
 // page in the form of the editor, from its cells, which differs from a text that another program
 // wrote.  The plugin skips the autosave of a switch, which takes about 30 ms on a deck of 82 pages,
-// and keeps the stored text of a page out of that form, from the load or from a merge, until the
-// cells of the page differ from the text, through a move or a new name of pages too.  An edit
-// writes its page in the form of the editor.
+// and keeps the stored text of a page out of that form, from the load or from a merge, while the
+// cells of the page read as that text, through a move or a new name of pages too.  An edit writes
+// its page in the form of the editor, and its undo gives the stored text back.  A merge gives each
+// page whose text it changes the merged text, also a change of the form alone.
 //
 // The text of the file that the autosave writes at an edit holds the text of every page, and only
 // the current page changes between two edits.  The plugin keeps the text of each other page and
@@ -342,11 +343,16 @@ Draw.loadPlugin(function (ui) {
     return true;
   }
 
-  // The shown page whose stored text differs from the form of the editor, such as a page of a file
-  // that another program wrote: the page, copies of the children of its node, and the text of its
-  // model in the form of the editor when it was shown.  The file keeps the stored text of the page
-  // until the model of the page differs from that text, so that only an edit changes the file.
-  var storedPage = null;
+  // The stored text of each page whose text differs from the form of the editor, such as a page of
+  // a file that another program wrote, by the page: copies of the children of its node, and the XML
+  // of its model in the form of the editor when it was shown, which getXml gives faster than the
+  // pretty text of the file.  The file holds the stored text of the page whenever the model of the page reads as that form, so an
+  // edit writes the page in the form of the editor and its undo gives the stored text back.  A load
+  // gives new pages, and a merge that gives a page a new text drops its stored text.
+  var storedTexts = new WeakMap();
+  // The page that the last write of the file or the last switch of pages showed, which the next
+  // write settles when the current page is another.
+  var shownPage = null;
   // The children of the node of each page of the text of a merge, by the id of the page, during the
   // merge, whose end writes the file at once for the baseline of the autosave of draw.io.
   // draw.io writes each page that the merge changed from its model, so the plugin gives such a page
@@ -410,40 +416,58 @@ Draw.loadPlugin(function (ui) {
     know(node);
   }
 
-  // Notes the current page when its stored text differs from the form of the editor.
+  // Keeps the stored text of the current page when its node holds a text that differs from the
+  // form of the editor.  A node in that form keeps the stored text of an earlier look, which the
+  // undo of the edits since then gives back.
   function noteShownPage() {
     var page = ui.currentPage;
-    storedPage = null;
+    shownPage = page;
 
     if (page != null && page.node != null) {
-      var form = mxUtils.getPrettyXml(ui.editor.getGraphXml(true));
+      var shown = ui.editor.getGraphXml(true);
 
-      if (prettyModel(page.node) != form) {
-        storedPage = {page: page, children: copyChildren(page.node), form: form, text: prettyModel(page.node)};
+      if (prettyModel(page.node) != mxUtils.getPrettyXml(shown)) {
+        storedTexts.set(page, {children: copyChildren(page.node), form: mxUtils.getXml(shown)});
       }
     }
   }
 
-  // Whether the page left reads as when it was shown: its node holds the stored text still, or the
-  // text that draw.io wrote from an unchanged model.
-  function isLeftPageUnchanged() {
-    var text = prettyModel(storedPage.page.node);
+  // Gives the page its stored text in its node when its model reads as the form of the editor of
+  // its stored text, or, when holdsStored is true, when its node holds the stored text, and tells
+  // whether it did.
+  function restoreStoredText(page, holdsStored) {
+    var stored = (page != null && page.node != null) ? storedTexts.get(page) : null;
+    var model = (stored != null) ? modelOf(page.node) : null;
 
-    return text == storedPage.form || text == storedPage.text;
+    if (stored == null || ((model == null || mxUtils.getXml(model) != stored.form) &&
+        !(holdsStored && holdsChildren(page.node, stored.children)))) {
+      return false;
+    }
+
+    putChildren(page.node, stored.children);
+
+    return true;
   }
 
-  // Gives the page left back its stored text when the user did not change it, as draw.io writes the
-  // page that it leaves in the form of the editor after a change of the pages, such as a drop.
+  // Gives the page left back its stored text when its model reads as it did at the look, as draw.io
+  // writes the page that it leaves in the form of the editor after an edit, such as a drop, also
+  // when an undo brought the model back.
   function settleLeftPage() {
-    if (storedPage != null && storedPage.page != ui.currentPage) {
-      if (storedPage.page.node != null && isLeftPageUnchanged()) {
-        putChildren(storedPage.page.node, storedPage.children);
+    if (shownPage != null && shownPage != ui.currentPage) {
+      if (restoreStoredText(shownPage, true)) {
         // The node holds the model of the page, which a merge may have marked as newer than it.
-        delete storedPage.page.needsUpdate;
+        delete shownPage.needsUpdate;
       }
 
-      storedPage = null;
+      shownPage = null;
     }
+  }
+
+  // Whether the node holds copies of the children, compared by their XML.
+  function holdsChildren(node, children) {
+    return node.childNodes.length == children.length && children.every(function (child, index) {
+      return mxUtils.getXml(child) == mxUtils.getXml(node.childNodes[index]);
+    });
   }
 
   // Gives the page its stored text in the file node that getXmlFileData returns.
@@ -455,8 +479,9 @@ Draw.loadPlugin(function (ui) {
     }
   }
 
-  // getXmlFileData of draw.io writes the current page into its node from the graph, so the file
-  // takes the stored text of the noted page again while its model reads as when it was shown.
+  // getXmlFileData of draw.io writes the current page into its node from the graph, and each other
+  // page whose node is older than its model from that model, so the file takes the stored text of
+  // such a page again while its model reads as at its look.
   ui.getXmlFileData = (function (getXmlFileData) {
     return function (ignoreSelection, currentPage, uncompressed, resolveReferences) {
       settleLeftPage();
@@ -469,24 +494,37 @@ Draw.loadPlugin(function (ui) {
 
       if (merged != null) {
         mergedTexts = null;
+        // A page whose node differs from its merged text takes the merged text, also when the diff
+        // of draw.io finds no change of its cells, such as a new order of the attributes of a cell,
+        // and the merged text replaces its stored text.
+        mergedPages = this.pages.filter(function (each) {
+          var children = (each.node != null) ? merged[each.getId()] : null;
+          var isChanged = children != null && ((each.isNodeStale != null && each.isNodeStale()) ||
+            !holdsChildren(each.node, children));
+
+          if (isChanged) {
+            storedTexts.delete(each);
+          }
+
+          return isChanged && each != page;
+        });
 
         if (merged[page.getId()] != null) {
           var holder = page.node.cloneNode(false);
+          var shown = ui.editor.getGraphXml(true);
           putChildren(holder, merged[page.getId()]);
-          var form = mxUtils.getPrettyXml(ui.editor.getGraphXml(true));
-          storedPage = (prettyModel(holder) != form) ? {page: page, children: merged[page.getId()],
-            form: form, text: prettyModel(holder)} : null;
-        }
 
-        mergedPages = this.pages.filter(function (each) {
-          return each != page && each.node != null && merged[each.getId()] != null &&
-            each.isNodeStale != null && each.isNodeStale();
-        });
+          if (prettyModel(holder) != mxUtils.getPrettyXml(shown)) {
+            storedTexts.set(page, {children: merged[page.getId()], form: mxUtils.getXml(shown)});
+          }
+
+          shownPage = page;
+        }
       }
 
-      // A load or a merge stores the text of the current page, which this call is the first to write,
-      // as the baseline of the autosave of draw.io does after each of them.
-      if (isFileWrite && (storedPage == null || storedPage.page != page)) {
+      // A load stores the text of the current page, which this call is the first to write, as the
+      // baseline of the autosave of draw.io does after it.
+      if (isFileWrite && shownPage != page) {
         var stored = modelOf(page.node);
 
         if (stored != null && !knownModels.has(stored)) {
@@ -494,24 +532,24 @@ Draw.loadPlugin(function (ui) {
         }
       }
 
+      var stalePages = !isFileWrite ? [] : this.pages.filter(function (each) {
+        return each != page && each.node != null && each.isNodeStale != null && each.isNodeStale() &&
+          storedTexts.has(each) && mergedPages.indexOf(each) < 0;
+      });
       var file = getXmlFileData.apply(this, arguments);
-      var noted = storedPage;
 
       if (isFileWrite) {
         know(page.node);
+        shownPage = page;
         mergedPages.forEach(function (each) {
           putChildren(each.node, merged[each.getId()]);
           putPageInFile(file, each, merged[each.getId()]);
         });
-      }
-
-      if (noted != null && isFileWrite && noted.page == page) {
-        if (prettyModel(noted.page.node) != noted.form) {
-          storedPage = null;
-        } else {
-          putChildren(noted.page.node, noted.children);
-          putPageInFile(file, noted.page, noted.children);
-        }
+        [page].concat(stalePages).forEach(function (each) {
+          if (restoreStoredText(each, false)) {
+            putPageInFile(file, each, storedTexts.get(each).children);
+          }
+        });
       }
 
       return file;
@@ -551,6 +589,8 @@ Draw.loadPlugin(function (ui) {
             if (!keepsShownPage()) {
               noteShownPage();
             }
+
+            shownPage = ui.currentPage;
           }
         };
         isAutosaveWrapped = true;
