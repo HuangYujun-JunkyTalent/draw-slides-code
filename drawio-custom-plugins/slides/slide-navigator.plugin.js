@@ -191,9 +191,15 @@ Draw.loadPlugin(function (ui) {
         ' border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); box-sizing: border-box; }',
       '.slide-nav-preview > img { display: block; width: 100%; height: 100%; }',
       '.slide-nav-title { padding-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-      '.slide-nav-hidden { align-items: center; height: 20px; padding-top: 0; padding-bottom: 0; color: gray;' +
+      // A hidden page of the drawing shows its preview faded under a gray title, and a hidden page of
+      // another section file, which has no preview, is a short gray row.
+      '.slide-nav-hidden { color: gray; }',
+      '.slide-nav-hidden .slide-nav-preview { opacity: 0.4; border-style: dashed; }',
+      '.slide-nav-hidden .slide-nav-title { font-size: 11px; }',
+      '.slide-nav-hidden.slide-nav-other { align-items: center; height: 20px; padding-top: 0; padding-bottom: 0;' +
         ' font-size: 11px; }',
-      '.slide-nav-hidden .slide-nav-body { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.slide-nav-hidden.slide-nav-other .slide-nav-body { overflow: hidden; text-overflow: ellipsis;' +
+        ' white-space: nowrap; }',
       '.slide-nav-other { color: gray; }',
       '.slide-nav-row.slide-nav-other { align-items: center; }',
       '.slide-nav-other .slide-nav-title { padding-top: 0; }',
@@ -537,7 +543,20 @@ Draw.loadPlugin(function (ui) {
 
     if (entry.hidden) {
       row.classList.add('slide-nav-hidden');
-      mxUtils.write(body, entry.title + ' (hidden)');
+
+      if (isOther) {
+        mxUtils.write(body, entry.title + ' (hidden)');
+      } else {
+        var hiddenPreview = document.createElement('div');
+        var hiddenTitle = document.createElement('div');
+
+        hiddenPreview.className = 'slide-nav-preview';
+        hiddenTitle.className = 'slide-nav-title';
+        mxUtils.write(hiddenTitle, entry.title + ' (hidden)');
+        body.appendChild(hiddenPreview);
+        body.appendChild(hiddenTitle);
+        row.preview = hiddenPreview;
+      }
     } else {
       if (entry.level == 1) {
         mxUtils.write(number, 'step ' + entry.stepIndex);

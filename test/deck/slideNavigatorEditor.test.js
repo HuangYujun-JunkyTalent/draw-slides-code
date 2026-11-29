@@ -414,6 +414,24 @@ test("the previews of a drawing that opens start at once, because a load is no e
 	});
 });
 
+test("a hidden page of the drawing shows its preview faded under its gray title", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await load(editorPage, drawing(page("first-1", cells("first-1")), page("aside-1-hide", cells("aside-1-hide"))));
+		await previewsDrawn(editorPage);
+		const hidden = await editorPage.evaluate(() => {
+			const row = document.querySelector('.slide-nav-row[data-page-id="aside-1-hide"]');
+			const preview = row.querySelector(".slide-nav-preview");
+			return {
+				title: row.querySelector(".slide-nav-title").textContent,
+				drawn: preview.firstChild.getAttribute("src").startsWith("data:image/png"),
+				opacity: getComputedStyle(preview).opacity,
+				border: getComputedStyle(preview).borderTopStyle,
+			};
+		});
+		assert.deepEqual(hidden, { title: "Aside (hidden)", drawn: true, opacity: "0.4", border: "dashed" });
+	});
+});
+
 test("the preview of a page whose background is another page of the file applies the hooks of the slide plugins to the graph of the page alone, as the editor draws the background", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		await editorPage.evaluate(() => {

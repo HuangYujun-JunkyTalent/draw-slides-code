@@ -222,7 +222,8 @@ The title is the slide name with spaces in place of its hyphens and a capital fi
 The outline of the HTML file and the bookmarks of the PDF give the slide the same title.
 The later steps of a slide sit indented under its row as `step 2`, `step 3` and so on, and the triangle before the slide hides and shows them.
 A slide whose steps run on from the section file before keeps them under its row in that file, as the build numbers them.
-A page whose name ends in `-hide` is a short gray row without a number, such as `Reset metrics example (hidden)`.
+A page whose name ends in `-hide` is a row without a number whose preview is faded under a gray title, such as `Reset metrics example (hidden)`.
+A hidden page of another section file is a short gray row with its title alone.
 A backup section heads its slides as the other sections do, and its slides carry the numbers past the total.
 
 The rows of the section file in the editor follow its page tabs.
