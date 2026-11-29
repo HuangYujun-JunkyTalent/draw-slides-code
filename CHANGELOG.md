@@ -19,7 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A right click on a row of the Slides list opens a menu of the operations on its slide, its step or its page, and the key ContextMenu and Shift+F10 open the menu of the current row.
   The menu closes as the menus of the systems close: at a press outside it, at Escape, when the focus leaves the editor, when the window changes size, at a turn of the wheel, and when its row leaves the list.
   A slide offers *Insert slide after*, *Duplicate slide*, *Rename slide…*, *Hide slide*, *Move up*, *Move down*, *Make steps of the slide before*, *Delete slide*, and *Hide steps* or *Show steps* for a slide with steps.
-  A step offers *Duplicate step*, *Rename slide…*, which renames its slide after a warning in its dialog, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step* and *Delete step*, and a hidden page offers *Show slide*, *Duplicate hidden slide* and *Delete hidden slide*.
+  A step offers *Duplicate step*, *Rename slide…*, which renames its slide after a warning in its dialog, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step* and *Delete step*.
+  A hidden slide offers *Show slide*, *Duplicate hidden slide* and *Delete hidden slide*, which act on the pages of the hidden slide, and a hidden step, an indented hidden page, offers *Show step*, *Duplicate hidden step* and *Delete hidden step*.
   These rows keep the page items of draw.io in a submenu *Slide tab*, as *Rename…*, *Duplicate* and *Remove*, and a gray row of another section file offers *Open at this slide*.
   Every text of the Slides list and of its menus, such as the labels of the items and of the places of a drop, the tooltips, the header and the warnings, calls a page a slide.
   Each item renames the pages as a drop does, asks first when it gives a warning or removes or hides a page that a link leads to, and is one edit of the undo history.
@@ -31,7 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A hidden page of the section file in the editor shows its preview in the Slides list, faded, under its gray title, where its row held the title alone.
   The pages of a hidden slide after its first one and a hidden last step of the slide name of its slide are indented as steps.
-  The triangle of the slide hides such a step, and the drag and the items of the slide carry it with the slide.
+  The triangle of the slide hides such a step, and the drag and the items of the slide carry it with the slide, under the new slide name of a drop as a step or of a split.
+  Both halves of the gap before such a step drop a row as a step of the slide.
 - The gray rows of the other section files of a deck show previews of their saved pages, with their saved numbers, where they showed titles alone.
   A change of the pages of such a file on disk, such as by an agent or by git, draws its previews again.
 - The text of a section file changes only at an edit, so VS Code marks the file modified from an edit on and never after a look.

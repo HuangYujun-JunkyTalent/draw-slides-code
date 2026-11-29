@@ -1582,7 +1582,9 @@ Draw.loadPlugin(function (ui) {
   // The items of a row of the drawing by the kind of its row, each with its label, the function of
   // slideMoves() that gives its change, or the key of NAMED_CHANGES of an item that asks a slide
   // name first, the label of the button of its dialogs, whether it renames pages, and whether it
-  // removes or hides pages, so that its warnings name the links.
+  // removes or hides pages, so that its warnings name the links.  A hidden row that the list does
+  // not indent is a hidden slide, and one that it indents is a hidden step, of a slide or of a
+  // hidden slide.
   var CHANGE_ITEMS = {
     slide: [
       {label: 'Duplicate slide', change: 'duplicateSlide', button: 'Duplicate'},
@@ -1607,6 +1609,11 @@ Draw.loadPlugin(function (ui) {
       {label: 'Show slide', change: 'showPage', button: 'Show', renames: true},
       {label: 'Duplicate hidden slide', change: 'duplicatePage', button: 'Duplicate'},
       {label: 'Delete hidden slide', change: 'deletePage', button: 'Delete'}
+    ],
+    hiddenStep: [
+      {label: 'Show step', change: 'showPage', button: 'Show', renames: true},
+      {label: 'Duplicate hidden step', change: 'duplicatePage', button: 'Duplicate'},
+      {label: 'Delete hidden step', change: 'deletePage', button: 'Delete'}
     ]
   };
 
@@ -1652,7 +1659,10 @@ Draw.loadPlugin(function (ui) {
       addInsertSlideMenu(menu, entry.id, expected, isEnabled);
     }
 
-    CHANGE_ITEMS[block.kind].forEach(function (item) {
+    // A hidden row that the list indents is a hidden step of the slide above it.
+    var kind = (block.kind == 'hidden' && entry.level == 1) ? 'hiddenStep' : block.kind;
+
+    CHANGE_ITEMS[kind].forEach(function (item) {
       if (item.renames && deck.plain) {
         return;
       }

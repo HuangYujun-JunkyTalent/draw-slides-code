@@ -238,10 +238,11 @@ Drawing a preview changes nothing in the section file.
 A new outline of the deck, such as after a save, keeps the place of a list that the user has scrolled.
 
 A row of the section file in the editor drags to another place among the rows of that file, and its pages move there.
-A slide carries its steps, the hidden pages between them and the hidden pages of its slide name after its last step, and a step or a hidden page carries its own page.
+A slide carries its steps, the hidden pages between them and the hidden pages of its slide name after its last step.
+The first page of a hidden slide carries the pages of the hidden slide indented under it, and a step or another hidden page carries its own page.
 The height of the pointer picks the gap above or below the row under it, and the gap below a slide whose steps are hidden comes after the last row indented under it.
 The left half of the list drops the row as a slide, and the right half drops it as a step of the slide above the gap.
-Between two steps of one slide, and before the steps of a slide that runs on from the section file before, both halves drop the row as a step of that slide.
+Between two steps of one slide, before a hidden page of its slide name after its last step, and before the steps of a slide that runs on from the section file before, both halves drop the row as a step of that slide.
 While the drag runs, a dashed line parts the two halves, and a bar over the top of the list names them, *Drop as a slide* and *Drop as a step*, and lights the one that the place gives.
 The half of the list of that kind is tinted, so that a drop between two steps, where both halves give a step, shows the half of the steps.
 A line between the rows marks the place, indented as a step for a step, with a label such as `slide after Intro`, `new slide after Plot` or `step 3 of Plot` at the end of the line away from the pointer.
@@ -252,6 +253,7 @@ A list that holds more rows than it shows scrolls while the pointer is near its 
 The drop renames the pages, so that their names give the slides and the steps of the new order.
 A slide or a step dropped as a step takes the slide name of its new slide, and each shown page of a slide whose pages or order change is named `<slide name>-<step>`.
 A slide dropped as a slide keeps its names, and a hidden page keeps its name wherever it drops.
+A hidden page of the slide name of a slide dropped as a step is the exception, and takes the new slide name with its step and its `-hide`, so that `plot-3-hide` becomes `table-3-hide` and stays with the slide.
 A step dropped as a slide asks the name of its new slide in a dialog, with `<slide name>-new` filled in, and the page takes that name followed by `-1`.
 A dialog with Move and Cancel asks first when the drop gives a warning.
 The warnings are a slide name that disappears, two slides of one name that join, a name that starts two slides, steps out of order, and pages of a later section file left under the old slide name.
@@ -279,10 +281,12 @@ The items depend on the kind of the row.
 |---|---|
 | a slide | *Insert slide after*, *Duplicate slide*, *Rename slide…*, *Hide slide*, *Move up*, *Move down*, *Make steps of the slide before*, *Delete slide*, *Hide steps* or *Show steps* for a slide with steps, *Slide tab* |
 | a step | *Duplicate step*, *Rename slide…*, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step*, *Delete step*, *Slide tab* |
-| a hidden page | *Show slide*, *Duplicate hidden slide*, *Delete hidden slide*, *Slide tab* |
+| a hidden slide, a hidden page that is not indented | *Show slide*, *Duplicate hidden slide*, *Delete hidden slide*, *Slide tab* |
+| a hidden step, an indented hidden page | *Show step*, *Duplicate hidden step*, *Delete hidden step*, *Slide tab* |
 | a gray row of another section file | *Open at this slide* |
 
-An item acts on every page of the slide, its steps, the hidden pages between them and the hidden pages of its slide name after its last step, or on the page of a step or of a hidden page.
+An item acts on every page of the slide, its steps, the hidden pages between them and the hidden pages of its slide name after its last step, or on the page of a step.
+An item of a hidden slide acts on its first page and the pages of the hidden slide indented under it, and an item of a hidden step on its page.
 
 - *Insert slide after* offers the layouts of the templates, as *Insert slide* of the menu *Insert* does, and inserts the copy after the last step of the slide.
 - *Duplicate slide* inserts a copy of the slide after its last step, under the slide name followed by `-new`, or `-new2` and the next free number when the deck already has that name.
@@ -292,14 +296,15 @@ An item acts on every page of the slide, its steps, the hidden pages between the
   On a step it renames the slide of the step, and its dialog warns that the main slide and all its steps take the new name.
   It is disabled for a slide that starts in the section file before.
   A hidden page of another slide name between the steps keeps its name.
-- *Hide slide* and *Hide step* append `-hide` to the pages, and *Show slide* removes it.
+- *Hide slide* and *Hide step* append `-hide` to the pages, and *Show slide* and *Show step* remove it, so that *Hide slide* followed by *Show slide* gives the names back.
 - *Move up* and *Move down* move the slide past the whole slide above or below it in the section file, and *Move step up* and *Move step down* swap the step with the step before or after it.
 - *Make steps of the slide before* renames the pages of the slide as the last steps of the slide above it, as a drop in the right half below that slide does.
 - *Split into a new slide here…* asks the name of a new slide, and the step and the later steps of its slide take that name with the steps 1, 2 and so on.
+  A hidden page of the slide name of the slide after the step takes the new name with its step and its `-hide`.
   The dialog stays open while the name is the slide name of the step.
-- *Delete slide*, *Delete step* and *Delete hidden slide* remove the pages, and they are disabled when the pages are every page of the section file.
+- *Delete slide*, *Delete step*, *Delete hidden slide* and *Delete hidden step* remove the pages, and they are disabled when the pages are every page of the section file.
 - *Duplicate step* inserts a copy of the step as the next step, and the later steps of the slide move up by one.
-- *Duplicate hidden slide* inserts a copy of the hidden page after it, hidden under a slide name that no page of the deck has.
+- *Duplicate hidden slide* and *Duplicate hidden step* insert a copy of the pages of the row after them, hidden under a slide name that no page of the deck has.
 - *Hide steps* and *Show steps* hide and show the step rows, as the triangle of the slide does.
 - *Slide tab* holds *Rename…*, *Duplicate* and *Remove*, the items *Rename Page...*, *Duplicate Page* and *Remove Page* of draw.io, which act on the selected page and keep the page names as draw.io gives them.
 - *Open at this slide* opens the section file of a gray row at its page, as a click on the row does.

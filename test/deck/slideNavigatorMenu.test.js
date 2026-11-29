@@ -111,7 +111,10 @@ const STEP_ITEMS = [
 	"Delete step",
 	"Slide tab",
 ];
-const HIDDEN_ITEMS = ["Show slide", "Duplicate hidden slide", "Delete hidden slide", "Slide tab"];
+// The hidden page aside-1-hide of the example deck lies between two steps of plot, so the list
+// indents it as a hidden step.
+const HIDDEN_STEP_ITEMS = ["Show step", "Duplicate hidden step", "Delete hidden step", "Slide tab"];
+const HIDDEN_SLIDE_ITEMS = ["Show slide", "Duplicate hidden slide", "Delete hidden slide", "Slide tab"];
 
 for (const theme of ["kennedy", "simple", "min", "sketch"]) {
 	test(`in the theme ${theme}, a right click on a slide, a step, a hidden page and a gray row shows the items of its kind and selects the page of a row of the drawing`, async (t) => {
@@ -126,7 +129,7 @@ for (const theme of ["kennedy", "simple", "min", "sketch"]) {
 			assert.equal((await state(editorPage)).current, "plot-1");
 			assert.deepEqual(await shown("plot-2"), STEP_ITEMS);
 			assert.equal((await state(editorPage)).current, "plot-2");
-			assert.deepEqual(await shown("aside-1-hide"), HIDDEN_ITEMS);
+			assert.deepEqual(await shown("aside-1-hide"), HIDDEN_STEP_ITEMS);
 			assert.equal((await state(editorPage)).current, "aside-1-hide");
 			assert.deepEqual(await shown("intro-1"), [
 				"Insert slide after",
@@ -261,7 +264,7 @@ const ITEMS = [
 	},
 	{
 		row: "aside-1-hide",
-		labels: ["Show slide"],
+		labels: ["Show step"],
 		warning: ['The name "plot" would start slides', "Show"],
 		ids: NAMES,
 		names: ["intro-1", "plot-1", "plot-2", "aside-1", "plot-1", "table-1", "table-2", "summary-1"],
@@ -269,14 +272,14 @@ const ITEMS = [
 	},
 	{
 		row: "aside-1-hide",
-		labels: ["Duplicate hidden slide"],
+		labels: ["Duplicate hidden step"],
 		ids: ["intro-1", "plot-1", "plot-2", "aside-1-hide", null, "plot-3", "table-1", "table-2", "summary-1"],
 		names: ["intro-1", "plot-1", "plot-2", "aside-1-hide", "aside-new-1-hide", "plot-3", "table-1", "table-2", "summary-1"],
 		current: "aside-new-1-hide",
 	},
 	{
 		row: "aside-1-hide",
-		labels: ["Delete hidden slide"],
+		labels: ["Delete hidden step"],
 		ids: ["intro-1", "plot-1", "plot-2", "plot-3", "table-1", "table-2", "summary-1"],
 		names: ["intro-1", "plot-1", "plot-2", "plot-3", "table-1", "table-2", "summary-1"],
 	},
@@ -356,7 +359,7 @@ test("Delete slide, Delete step and Delete hidden slide are disabled when their 
 
 		await start(editorPage);
 		await openMenuOf(editorPage, "aside-1-hide");
-		await choose(editorPage, "Show slide");
+		await choose(editorPage, "Show step");
 		await pressInDialog(editorPage, "Cancel");
 		assert.deepEqual(await state(editorPage), { pages: NAMES, current: "aside-1-hide", undos: 0, redos: 0 });
 	});
@@ -537,6 +540,39 @@ test("Hide steps and Show steps hide and show the steps of the slide, and the su
 	});
 });
 
+test("the row of the first page of a hidden slide offers the items of a hidden slide, which act on every page of the hidden slide, and a page indented under it offers the items of a hidden step", async (t) => {
+	const names = ["intro-1", "aside-1-hide", "aside-2-hide", "summary-1"];
+	await withEditor(
+		t,
+		"kennedy",
+		async (editorPage) => {
+			await openMenuOf(editorPage, "aside-1-hide");
+			assert.deepEqual(await menuItems(editorPage), HIDDEN_SLIDE_ITEMS);
+			await editorPage.keyboard.press("Escape");
+			await openMenuOf(editorPage, "aside-2-hide");
+			assert.deepEqual(await menuItems(editorPage), HIDDEN_STEP_ITEMS);
+			await editorPage.keyboard.press("Escape");
+			await openMenuOf(editorPage, "aside-1-hide");
+			await choose(editorPage, "Show slide");
+			assert.deepEqual((await state(editorPage)).pages, ["intro-1", "aside-1", "aside-2", "summary-1"]);
+		},
+		{ file: drawing(...names.map((name) => page(name, cells(name)))), outline: outlineOf(names) }
+	);
+});
+
+test("the menu of a slide whose only later row is a hidden last step offers Hide steps", async (t) => {
+	const names = ["intro-1", "intro-2-hide", "end-1"];
+	await withEditor(
+		t,
+		"kennedy",
+		async (editorPage) => {
+			await openMenuOf(editorPage, "intro-1");
+			assert.ok((await menuItems(editorPage)).includes("Hide steps"));
+		},
+		{ file: drawing(...names.map((name) => page(name, cells(name)))), outline: outlineOf(names) }
+	);
+});
+
 test("Rename slide is disabled on a step whose slide starts in the section file before", async (t) => {
 	const current = "sections/2-results.drawio.xml";
 	const names = ["plot-2", "plot-3", "table-1"];
@@ -562,8 +598,10 @@ test("Rename slide is disabled on a step whose slide starts in the section file 
 });
 
 for (const theme of ["kennedy", "min"]) {
-	test(`in the theme ${theme}, the dialog of Rename slide on a step of a long slide name holds the warning, the field and the buttons inside its box`, async (t) => {
-		const long = "scalarization-with-sequences-of-weights-guarantees";
+	test(`in the theme ${theme}, the dialog of Rename slide on a step of a long slide name without hyphens breaks the warning inside its box, and holds the field and the buttons`, async (t) => {
+		// A name of 154 letters without hyphens, which breaks only inside a word, and whose warning
+		// takes more lines than a dialog of a fixed height holds.
+		const long = "scalarizationwithsequencesofweightsguaranteesparetooptimalityfortheconvexcase".repeat(2);
 		const names = ["intro-1", `${long}-1`, `${long}-2`, "summary-1"];
 		await withEditor(
 			t,
@@ -577,14 +615,16 @@ for (const theme of ["kennedy", "min"]) {
 						const rect = element.getBoundingClientRect();
 						return rect.top >= box.top && rect.bottom <= box.bottom && rect.right <= box.right;
 					};
+					const note = document.querySelector(".geDialog .slide-nav-dialog-warning");
 					return {
-						warning: inside(document.querySelector(".geDialog .slide-nav-dialog-warning")),
+						wraps: note.scrollWidth <= note.clientWidth,
+						warning: inside(note),
 						field: inside(document.querySelector(".geDialog input")),
 						buttons: Array.from(document.querySelectorAll(".geDialog button")).map(inside),
 					};
 				});
 				assert.ok(boxes.buttons.length >= 2);
-				assert.deepEqual(boxes, { warning: true, field: true, buttons: boxes.buttons.map(() => true) });
+				assert.deepEqual(boxes, { wraps: true, warning: true, field: true, buttons: boxes.buttons.map(() => true) });
 			},
 			{ file: drawing(...names.map((name) => page(name, cells(name)))), outline: outlineOf(names) }
 		);

@@ -170,6 +170,26 @@ test("a slide row carries the hidden pages of its slide name after its last step
 	assert.deepEqual(names(moves.moveSlideDown(deck, "intro-1")), ["plot-1", "plot-2", "plot-3-hide", "intro-1", "summary-1"]);
 	assert.deepEqual(names(moves.moveSlideDown(deck, "plot-1")), ["intro-1", "summary-1", "plot-1", "plot-2", "plot-3-hide"]);
 	assert.deepEqual(names(dropAt(deck, "plot-1", 5, "left")), ["intro-1", "summary-1", "plot-1", "plot-2", "plot-3-hide"]);
+	// The operations that give the shown pages of the slide another slide name give it to the hidden
+	// last step as well, which keeps its step and its -hide, as Rename slide does.
+	const below = deckOf([["1-a", ["intro-1", "table-1", "table-2", "plot-1", "plot-2", "plot-3-hide", "summary-1"]]]);
+	const joined = ["intro-1", "table-1", "table-2", "table-3", "table-4", "table-3-hide", "summary-1"];
+	assert.deepEqual(names(moves.makeStepsOfSlideBefore(below, "plot-1")), joined);
+	assert.deepEqual(names(dropAt(below, "plot-1", 3, "right")), joined);
+	assert.deepEqual(names(moves.splitSlide(below, "plot-2", "graph")), ["intro-1", "table-1", "table-2", "plot-1", "graph-1", "graph-3-hide", "summary-1"]);
+	// A split gives the new slide name to the hidden pages of the slide name between the later steps
+	// as well, and a hidden page of another slide name keeps its name.
+	const split = deckOf([["1-a", ["plot-1", "plot-2", "plot-2-hide", "aside-1-hide", "plot-3", "plot-4-hide", "end-1"]]]);
+	assert.deepEqual(names(moves.splitSlide(split, "plot-2", "graph")), ["plot-1", "graph-1", "graph-2-hide", "aside-1-hide", "graph-2", "graph-4-hide", "end-1"]);
+	// The gap between the last shown step and the hidden last step lies inside the slide, so both
+	// halves drop a row there as a step, and the gap after the hidden last step gives a slide on the left.
+	const tail = deckOf([["1-a", ["intro-1", "plot-1", "plot-2", "plot-3-hide", "table-1", "summary-1"]]]);
+	for (const side of ["left", "right"]) {
+		const place = moves.placeAt(tail, "summary-1", 3, side);
+		assert.deepEqual([place.level, place.label], ["step", "step 3 of Plot"], side);
+		assert.deepEqual(names(dropAt(tail, "summary-1", 3, side)), ["intro-1", "plot-1", "plot-2", "plot-3", "plot-3-hide", "table-1"], side);
+	}
+	assert.deepEqual([moves.placeAt(tail, "summary-1", 4, "left").level, moves.placeAt(tail, "summary-1", 4, "left").label], ["slide", "slide after Plot"]);
 	// A hidden page of another slide name after the last step stays a row of its own.
 	const other = deckOf([["1-a", ["plot-1", "plot-2", "aside-1-hide", "summary-1"]]]);
 	assert.equal(moves.blockOf(other, "plot-1").end, 1);
@@ -478,7 +498,7 @@ test("the items of the menu of a step and of a hidden page give their pages and 
 	}
 });
 
-test("Hide step followed by Show slide gives the names back", () => {
+test("Hide step followed by Show step, and Hide slide followed by Show slide on its first page, give the names back", () => {
 	const deck = deckOf([["1-a", ["plot-1", "plot-2", "plot-3"]]]);
 	const hiddenStep = moves.hideStep(deck, "plot-2");
 	assert.deepEqual(outcome(hiddenStep).names, ["plot-1", "plot-2-hide", "plot-2"]);
@@ -488,6 +508,33 @@ test("Hide step followed by Show slide gives the names back", () => {
 		renames: ["plot-2-hide>plot-2", "plot-2>plot-3"],
 		warnings: [],
 	});
+	const slides = deckOf([["1-a", ["intro-1", "plot-1", "plot-2", "plot-3", "end-1"]]]);
+	const hiddenSlide = moves.hideSlide(slides, "plot-1");
+	const afterHideSlide = { ...slides, sections: [{ ...slides.sections[0], pages: hiddenSlide.pages }] };
+	assert.deepEqual(outcome(moves.showPage(afterHideSlide, "plot-1")).names, ["intro-1", "plot-1", "plot-2", "plot-3", "end-1"]);
+});
+
+test("the row of the first page of a hidden slide carries the hidden pages of its slide name right after it, which the list indents under it, through Show slide, Duplicate hidden slide, Delete hidden slide and a drop", () => {
+	const deck = deckOf([["1-a", ["intro-1", "plot-1", "plot-2", "plot-3-hide", "aside-1-hide", "aside-2-hide", "summary-1"]]]);
+	const names = (change) => outcome(change).names;
+	assert.deepEqual(moves.blockOf(deck, "aside-1-hide"), { kind: "hidden", start: 4, end: 5, slideName: "aside" });
+	// A hidden page that the list indents, a hidden last step or a later page of a hidden slide,
+	// carries its own page.
+	assert.deepEqual(moves.blockOf(deck, "aside-2-hide"), { kind: "hidden", start: 5, end: 5, slideName: "aside" });
+	assert.deepEqual(moves.blockOf(deck, "plot-3-hide"), { kind: "hidden", start: 3, end: 3, slideName: "plot" });
+	assert.deepEqual(names(moves.showPage(deck, "aside-1-hide")), ["intro-1", "plot-1", "plot-2", "plot-3-hide", "aside-1", "aside-2", "summary-1"]);
+	assert.deepEqual(names(moves.showPage(deck, "plot-3-hide")), ["intro-1", "plot-1", "plot-2", "plot-3", "aside-1-hide", "aside-2-hide", "summary-1"]);
+	const copy = moves.duplicatePage(deck, "aside-1-hide");
+	assert.deepEqual(copy.copies, [
+		{ index: 6, name: "aside-new-1-hide", copyOf: "aside-1-hide" },
+		{ index: 7, name: "aside-new-2-hide", copyOf: "aside-2-hide" },
+	]);
+	assert.deepEqual(copy.select, { index: 6 });
+	assert.deepEqual(names(moves.deletePage(deck, "aside-1-hide")), ["intro-1", "plot-1", "plot-2", "plot-3-hide", "summary-1"]);
+	assert.deepEqual(names(dropAt(deck, "aside-1-hide", 1, "left")), ["intro-1", "aside-1-hide", "aside-2-hide", "plot-1", "plot-2", "plot-3-hide", "summary-1"]);
+	// A hidden page between two steps, whose next shown page is a step, is indented and carries its own page.
+	const between = deckOf([["1-a", ["plot-1", "aside-1-hide", "aside-2-hide", "plot-2"]]]);
+	assert.equal(moves.blockOf(between, "aside-1-hide").end, 1);
 });
 
 test("Rename slide renames the hidden pages of the slide name of the slide and keeps the others", () => {

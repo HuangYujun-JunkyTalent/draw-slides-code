@@ -3,13 +3,19 @@
 // that the change would give, for the VS Code extension yujunhuang.drawslidescode.
 //
 // A slide is a run of pages under one slide name, as slide-name-rules.js reads the names, and its
-// row in the Slides list carries its first page, its later steps, the hidden pages between them
-// and the hidden pages of its slide name after its last step.  A change gives the moved pages the slide name of their new place, and renames each shown
-// page of a slide whose pages or whose order of pages it changes to <slide name>-<step>, with the
-// place of the page among the shown pages of its slide as the step.  A page keeps its name when
-// the name already gives that slide name and that step, such as plot for step 1 of plot.  A hidden
-// page keeps its name, so it stays out of the deck wherever it goes.  The pages of the other
-// section files keep their names, because a change writes the section file of the drawing alone.
+// row in the Slides list carries its first page, its later steps, the hidden pages between them and
+// the hidden pages of its slide name after its last step.  The row of the first page of a hidden
+// slide carries the hidden pages of its slide name right after it, which the list indents under it,
+// and the row of another hidden page carries its own page.  A change gives the moved pages the
+// slide name of their new place, and renames each shown page of a slide whose pages or whose order
+// of pages it changes to <slide name>-<step>, with the place of the page among the shown pages of
+// its slide as the step.  A page keeps its name when the name already gives that slide name and
+// that step, such as plot for step 1 of plot.  A hidden page keeps its -hide, so it stays out of
+// the deck wherever it goes.  It keeps its name as well, apart from a hidden page of the slide name
+// of a slide whose shown pages take another slide name, which takes that slide name with its step
+// and its -hide, as plot-3-hide gives graph-3-hide, so that it stays with the slide.  The pages of
+// the other section files keep their names, because a change writes the section file of the drawing
+// alone.
 //
 // The script numbers the deck before and after the change with numberDeck of slide-name-rules.js,
 // and warns when the change makes a slide name disappear, joins two slides of one name, adds a
@@ -168,9 +174,11 @@ function slideMoves(nameRules) {
 
   // What the row of a page of the drawing moves: a slide carries its first page through its last
   // step in the drawing, the hidden pages between them included, and the hidden pages of its slide
-  // name right after its last step, which the Slides list indents under it.  A step or a hidden
-  // page carries its own page.  The result holds the kind of the row, slide, step or hidden, the
-  // first and the last index of its pages, and its slide name.
+  // name right after its last step, which the Slides list indents under it.  The first page of a
+  // hidden slide, a hidden page that the list does not indent, carries the hidden pages of its
+  // slide name right after it, which the list indents under it.  A step or another hidden page
+  // carries its own page.  The result holds the kind of the row, slide, step or hidden, the first
+  // and the last index of its pages, and its slide name.
   function blockOf(deck, id) {
     var pages = drawingPages(deck);
     var index = indexOfId(pages, id);
@@ -194,7 +202,9 @@ function slideMoves(nameRules) {
           block.end = otherIndex;
         }
       });
+    }
 
+    if (block.kind == 'slide' || (block.kind == 'hidden' && !isIndentedHidden(view, index))) {
       while (block.end + 1 < view.drawing.length && view.drawing[block.end + 1].hidden &&
           view.drawing[block.end + 1].slideName == entry.slideName) {
         block.end++;
@@ -202,6 +212,25 @@ function slideMoves(nameRules) {
     }
 
     return block;
+  }
+
+  // Whether the Slides list indents the hidden page of the index of the drawing as a step, as
+  // rowGroups of slide-navigator.plugin.js does: after a page of its slide name, or before a shown
+  // step of a slide.
+  function isIndentedHidden(view, index) {
+    var entry = view.drawing[index];
+
+    if (index > 0 && view.drawing[index - 1].slideName == entry.slideName) {
+      return true;
+    }
+
+    for (var next = view.all.indexOf(entry) + 1; next < view.all.length; next++) {
+      if (!view.all[next].hidden) {
+        return !view.all[next].starts;
+      }
+    }
+
+    return false;
   }
 
   // The shown page of the drawing nearest before the index, or null.
@@ -667,10 +696,18 @@ function slideMoves(nameRules) {
     var below = shownFrom(view, gap);
     var target = null;
 
+    // A gap before the hidden pages of the slide name of the slide above, which the slide carries
+    // after its last step, lies inside that slide, so both halves drop the row as a step there.
+    var isInsideSlide = above != null && gap < view.drawing.length;
+
+    for (var inside = view.drawing.indexOf(above) + 1; isInsideSlide && inside <= gap; inside++) {
+      isInsideSlide = view.drawing[inside].hidden && view.drawing[inside].slideName == above.slideName;
+    }
+
     if (!deck.plain) {
       if (below != null && !below.starts) {
         target = below;
-      } else if (above != null && side == 'right') {
+      } else if (above != null && (side == 'right' || isInsideSlide)) {
         target = above;
       }
     }
@@ -741,7 +778,9 @@ function slideMoves(nameRules) {
 
   // The change of a drop of the row of the page at a place of placeAt.  A slide or a step at a
   // step place takes the slide name of that slide, a step at a slide place takes the name given,
-  // with the step 1, and a slide at a slide place and a hidden page keep their names.  The slide
+  // with the step 1, and a slide at a slide place and a hidden page keep their names.  The hidden
+  // pages of the slide name of a slide at a step place take the slide name of that slide, keeping
+  // their step and their -hide, as Rename slide gives them.  The slide
   // names of exempt, such as the name that an item of the menu renames on purpose, give no warning
   // when they disappear.
   function drop(deck, id, place, name, exempt) {
@@ -771,6 +810,9 @@ function slideMoves(nameRules) {
 
       if (!entry.hidden && (asStep || asNewSlide) && entry.slideName != slideName) {
         proposed[index + offset].name = slideName + '-1';
+      } else if (entry.hidden && asStep && block.kind == 'slide' &&
+          entry.slideName == block.slideName && block.slideName != slideName) {
+        proposed[index + offset].name = withSlideName(pages[block.start + offset].name, slideName);
       }
     }
 
@@ -1101,8 +1143,9 @@ function slideMoves(nameRules) {
   }
 
   // Split into a new slide here: the step and the later steps of its slide in the drawing take the
-  // new slide name, with the steps 1, 2 and so on, and the hidden pages between them keep their
-  // names.
+  // new slide name, with the steps 1, 2 and so on.  Each hidden page of the slide name of the slide
+  // after the step, between the later steps or after the last step, which the slide carries, takes
+  // the new slide name, keeping its step and its -hide, and the other hidden pages keep their names.
   function splitSlide(deck, id, name) {
     var block = blockOfKind(deck, id, 'step');
 
@@ -1116,12 +1159,22 @@ function slideMoves(nameRules) {
     var proposed = copied(pages);
     var own = [];
 
+    var last = block.start;
+
     view.drawing.forEach(function (entry, index) {
       if (index >= block.start && !entry.hidden && entry.number == number) {
         proposed[index].name = name + '-1';
         own.push(entry.id);
+        last = index;
       }
     });
+
+    for (var index = block.start + 1; index < pages.length && (index <= last ||
+        (view.drawing[index].hidden && view.drawing[index].slideName == block.slideName)); index++) {
+      if (view.drawing[index].hidden && view.drawing[index].slideName == block.slideName) {
+        proposed[index].name = withSlideName(pages[index].name, name);
+      }
+    }
 
     return settle(deck, proposed, {own: own});
   }
@@ -1141,8 +1194,9 @@ function slideMoves(nameRules) {
     return block == null ? null : removal(deck, block, [block.slideName]);
   }
 
-  // Show page: the name of the hidden page without -hide, which renumbers the shown pages of the
-  // slide that the page joins, so that Hide step followed by Show page gives the names back.
+  // Show slide or Show step: the names of the pages of the hidden row without -hide, which
+  // renumbers the shown pages of the slide that the pages join, so that Hide step followed by Show
+  // step, and Hide slide followed by Show slide, give the names back.
   function showPage(deck, id) {
     var block = blockOfKind(deck, id, 'hidden');
 
@@ -1153,13 +1207,15 @@ function slideMoves(nameRules) {
     var pages = drawingPages(deck);
     var proposed = copied(pages);
 
-    proposed[block.start].name = rules.shownName(pages[block.start].name);
+    for (var index = block.start; index <= block.end; index++) {
+      proposed[index].name = rules.shownName(pages[index].name);
+    }
 
     return settle(deck, proposed, {});
   }
 
-  // Duplicate page: a copy of the hidden page after it, hidden under a slide name that no page of
-  // the deck has.
+  // Duplicate hidden slide or Duplicate hidden step: a copy of the pages of the hidden row after
+  // them, hidden under one slide name that no page of the deck has.
   function duplicatePage(deck, id) {
     var block = blockOfKind(deck, id, 'hidden');
 
@@ -1168,15 +1224,16 @@ function slideMoves(nameRules) {
     }
 
     var pages = drawingPages(deck);
-    var inserted = withCopies(deck, block.start + 1, [{
-      name: withSlideName(pages[block.start].name, newSlideName(deck, block.slideName)),
-      copyOf: pages[block.start].id
-    }]);
+    var base = newSlideName(deck, block.slideName);
+    var copies = pages.slice(block.start, block.end + 1).map(function (page) {
+      return {name: withSlideName(page.name, base), copyOf: page.id};
+    });
+    var inserted = withCopies(deck, block.end + 1, copies);
 
-    return settle(deck, inserted.pages, {select: {index: block.start + 1}});
+    return settle(deck, inserted.pages, {select: {index: block.end + 1}});
   }
 
-  // Delete page: the removal of the hidden page.
+  // Delete hidden slide or Delete hidden step: the removal of the pages of the hidden row.
   function deletePage(deck, id) {
     return removal(deck, blockOfKind(deck, id, 'hidden'), []);
   }
