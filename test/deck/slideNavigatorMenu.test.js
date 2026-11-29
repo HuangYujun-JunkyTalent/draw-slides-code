@@ -178,7 +178,7 @@ const ITEMS = [
 		row: "plot-3",
 		labels: ["Rename slide…"],
 		name: ["plot", "plots"],
-		warning: 'This renames the main slide "plot" and all its steps, not only this step.',
+		warning: 'This renames the main slide "plot" and all its steps.',
 		ids: NAMES,
 		names: ["intro-1", "plots-1", "plots-2", "aside-1-hide", "plots-3", "table-1", "table-2", "summary-1"],
 		current: "plots-3",
@@ -536,6 +536,60 @@ test("Hide steps and Show steps hide and show the steps of the slide, and the su
 		assert.equal(after.pages[3], "Copy of plot-2");
 	});
 });
+
+test("Rename slide is disabled on a step whose slide starts in the section file before", async (t) => {
+	const current = "sections/2-results.drawio.xml";
+	const names = ["plot-2", "plot-3", "table-1"];
+	await withEditor(
+		t,
+		"kennedy",
+		async (editorPage) => {
+			await openMenuOf(editorPage, "plot-2");
+			assert.ok((await menuItems(editorPage)).includes("-Rename slide…"));
+		},
+		{
+			file: drawing(...names.map((name) => page(name, cells(name)))),
+			outline: {
+				currentFile: current,
+				unsaved: [],
+				sections: [
+					{ file: "sections/1-opening.drawio.xml", number: 1, name: "opening", pages: ["title-1", "plot-1"].map((id) => ({ id, name: id })) },
+					{ file: current, number: 2, name: "results", pages: names.map((id) => ({ id, name: id })) },
+				],
+			},
+		}
+	);
+});
+
+for (const theme of ["kennedy", "min"]) {
+	test(`in the theme ${theme}, the dialog of Rename slide on a step of a long slide name holds the warning, the field and the buttons inside its box`, async (t) => {
+		const long = "scalarization-with-sequences-of-weights-guarantees";
+		const names = ["intro-1", `${long}-1`, `${long}-2`, "summary-1"];
+		await withEditor(
+			t,
+			theme,
+			async (editorPage) => {
+				await openMenuOf(editorPage, `${long}-2`);
+				await choose(editorPage, "Rename slide…");
+				const boxes = await editorPage.evaluate(() => {
+					const box = document.querySelector(".geDialog").getBoundingClientRect();
+					const inside = (element) => {
+						const rect = element.getBoundingClientRect();
+						return rect.top >= box.top && rect.bottom <= box.bottom && rect.right <= box.right;
+					};
+					return {
+						warning: inside(document.querySelector(".geDialog .slide-nav-dialog-warning")),
+						field: inside(document.querySelector(".geDialog input")),
+						buttons: Array.from(document.querySelectorAll(".geDialog button")).map(inside),
+					};
+				});
+				assert.ok(boxes.buttons.length >= 2);
+				assert.deepEqual(boxes, { warning: true, field: true, buttons: boxes.buttons.map(() => true) });
+			},
+			{ file: drawing(...names.map((name) => page(name, cells(name)))), outline: outlineOf(names) }
+		);
+	});
+}
 
 test("in a drawing without an outline, the menu leaves out the items that rename pages", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {

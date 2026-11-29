@@ -470,6 +470,20 @@ test("a hidden page of the drawing shows its preview faded under its gray title"
 			};
 		});
 		assert.deepEqual(hidden, { title: "Aside (hidden)", drawn: true, opacity: "0.4", border: "dashed" });
+
+		// A title too long for the row takes the ellipsis, and the suffix stays whole inside the row.
+		const long = "first-order-method-cones-of-the-feasible-set-1-hide";
+		await load(editorPage, drawing(page("first-1", cells("first-1")), page(long, cells(long))));
+		const fits = await editorPage.evaluate((id) => {
+			const title = document.querySelector(`.slide-nav-row[data-page-id="${id}"] .slide-nav-title`);
+			const name = title.querySelector(".slide-nav-hidden-name");
+			const suffix = title.querySelector(".slide-nav-hidden-suffix").getBoundingClientRect();
+			return {
+				cut: name.scrollWidth > name.clientWidth,
+				suffix: suffix.right <= title.getBoundingClientRect().right + 0.5,
+			};
+		}, long);
+		assert.deepEqual(fits, { cut: true, suffix: true });
 	});
 });
 

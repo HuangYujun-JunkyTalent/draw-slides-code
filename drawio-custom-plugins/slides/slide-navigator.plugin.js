@@ -211,7 +211,10 @@ Draw.loadPlugin(function (ui) {
       // files show the previews of their saved pages under gray titles.
       '.slide-nav-hidden { color: gray; }',
       '.slide-nav-hidden .slide-nav-preview { opacity: 0.4; border-style: dashed; }',
-      '.slide-nav-hidden .slide-nav-title { font-size: 11px; }',
+      '.slide-nav-hidden .slide-nav-title { font-size: 11px; display: flex; }',
+      // The title of a hidden page takes the ellipsis, so that the suffix (hidden) stays whole.
+      '.slide-nav-hidden-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }',
+      '.slide-nav-hidden-suffix { flex: none; white-space: pre; }',
       '.slide-nav-other { color: gray; }',
       // While a drag runs, a dashed line down the middle of the list parts the half that drops as
       // a slide from the half that drops as a step, a bar above the list names the two halves and
@@ -583,8 +586,16 @@ Draw.loadPlugin(function (ui) {
 
       var hiddenTitle = document.createElement('div');
 
+      var hiddenName = document.createElement('span');
+      var hiddenSuffix = document.createElement('span');
+
       hiddenTitle.className = 'slide-nav-title';
-      mxUtils.write(hiddenTitle, entry.title + ' (hidden)');
+      hiddenName.className = 'slide-nav-hidden-name';
+      hiddenSuffix.className = 'slide-nav-hidden-suffix';
+      mxUtils.write(hiddenName, entry.title);
+      mxUtils.write(hiddenSuffix, ' (hidden)');
+      hiddenTitle.appendChild(hiddenName);
+      hiddenTitle.appendChild(hiddenSuffix);
 
       if (hasPreview) {
         var hiddenPreview = document.createElement('div');
@@ -1326,19 +1337,29 @@ Draw.loadPlugin(function (ui) {
     }, title, function (name) {
       return name.trim().length > 0 && (gives == null || gives(name.trim()));
     });
+    var width = 340;
     var height = 80;
 
-    // A warning above the field says what the change reaches beyond the row.
+    // A warning above the field says what the change reaches beyond the row, and the dialog grows by
+    // its height, measured in a hidden dialog of the same width, so a long slide name that wraps the
+    // warning keeps the field and the buttons inside the dialog.
     if (warning != null) {
       var note = document.createElement('div');
       note.className = 'slide-nav-dialog-warning';
-      note.style.cssText = 'padding:3px 3px 8px 3px;white-space:normal;line-height:1.4;';
+      note.style.cssText = 'padding:3px 3px 8px 3px;white-space:normal;line-height:1.4;' +
+        'overflow-wrap:anywhere;';
       mxUtils.write(note, warning);
+
+      var measure = ui.createDiv('geDialog');
+      measure.style.cssText += 'visibility:hidden;left:-10000px;top:0;width:' + (width + 48) + 'px;';
+      measure.appendChild(note);
+      document.body.appendChild(measure);
+      height += note.offsetHeight;
+      document.body.removeChild(measure);
       dialog.container.insertBefore(note, dialog.container.firstChild);
-      height += 44;
     }
 
-    ui.showDialog(dialog.container, 340, height, true, true);
+    ui.showDialog(dialog.container, width, height, true, true);
     dialog.init();
   }
 
@@ -1354,7 +1375,7 @@ Draw.loadPlugin(function (ui) {
       },
       warning: function (deck, block) {
         return block.kind == 'step' ? 'This renames the main slide "' + block.slideName +
-          '" and all its steps, not only this step.' : null;
+          '" and all its steps.' : null;
       },
       run: function (deck, id, name) {
         return moves.renameSlide(deck, id, name);
