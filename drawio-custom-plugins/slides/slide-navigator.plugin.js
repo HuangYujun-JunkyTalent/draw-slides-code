@@ -1247,14 +1247,25 @@ Draw.loadPlugin(function (ui) {
   // Asks a slide name in a dialog of the title, with the name given as its default and a button of
   // the label, and calls done with the name.  The dialog stays open while the name is empty or
   // while gives, when given, returns false for the name.
-  function askSlideName(title, label, defaultName, done, gives) {
+  function askSlideName(title, label, defaultName, done, gives, warning) {
     var dialog = new FilenameDialog(ui, defaultName, label, function (name) {
       done(name.trim());
     }, title, function (name) {
       return name.trim().length > 0 && (gives == null || gives(name.trim()));
     });
+    var height = 80;
 
-    ui.showDialog(dialog.container, 340, 80, true, true);
+    // A warning above the field says what the change reaches beyond the row.
+    if (warning != null) {
+      var note = document.createElement('div');
+      note.className = 'slide-nav-dialog-warning';
+      note.style.cssText = 'padding:3px 3px 8px 3px;white-space:normal;line-height:1.4;';
+      mxUtils.write(note, warning);
+      dialog.container.insertBefore(note, dialog.container.firstChild);
+      height += 44;
+    }
+
+    ui.showDialog(dialog.container, 340, height, true, true);
     dialog.init();
   }
 
@@ -1267,6 +1278,10 @@ Draw.loadPlugin(function (ui) {
       title: 'New name of the slide',
       initial: function (deck, block) {
         return block.slideName;
+      },
+      warning: function (deck, block) {
+        return block.kind == 'step' ? 'This renames the main slide "' + block.slideName +
+          '" and all its steps, not only this step.' : null;
       },
       run: function (deck, id, name) {
         return moves.renameSlide(deck, id, name);
@@ -1303,7 +1318,7 @@ Draw.loadPlugin(function (ui) {
       }, expected, label);
     }, named.checksName ? function (name) {
       return named.run(currentDeck(), id, name) != null;
-    } : null);
+    } : null, (named.warning != null) ? named.warning(deck, block) : null);
   }
 
   // The drop of the row of the page at the place, after the dialog of the name of a new slide when

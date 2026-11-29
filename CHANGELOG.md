@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A right click on a row of the Slides list opens a menu of the operations on its slide, its step or its page, and the key ContextMenu and Shift+F10 open the menu of the current row.
   The menu closes as the menus of the systems close: at a press outside it, at Escape, when the focus leaves the editor, when the window changes size, at a turn of the wheel, and when its row leaves the list.
   A slide offers *Insert slide after*, *Duplicate slide*, *Rename slide…*, *Hide slide*, *Move up*, *Move down*, *Make steps of the slide before*, *Delete slide*, and *Hide steps* or *Show steps* for a slide with steps.
-  A step offers *Duplicate step*, *Rename slide…*, which renames its slide, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step* and *Delete step*, and a hidden page offers *Show page*, *Duplicate page* and *Delete page*.
+  A step offers *Duplicate step*, *Rename slide…*, which renames its slide after a warning in its dialog, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step* and *Delete step*, and a hidden page offers *Show page*, *Duplicate page* and *Delete page*.
   These rows keep the page items of draw.io in a submenu *Page*, and a gray row of another section file offers *Open at this slide*.
   Each item renames the pages as a drop does, asks first when it gives a warning or removes or hides a page that a link leads to, and is one edit of the undo history.
 - While a label is edited, the tab Text of the Format panel holds the sections Deck colors and Deck styles right after the section Font.

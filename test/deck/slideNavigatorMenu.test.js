@@ -178,6 +178,7 @@ const ITEMS = [
 		row: "plot-3",
 		labels: ["Rename slide…"],
 		name: ["plot", "plots"],
+		warning: 'This renames the main slide "plot" and all its steps, not only this step.',
 		ids: NAMES,
 		names: ["intro-1", "plots-1", "plots-2", "aside-1-hide", "plots-3", "table-1", "table-2", "summary-1"],
 		current: "plots-3",
@@ -290,6 +291,8 @@ test("in the theme kennedy, each item that changes the drawing gives the pages a
 			await choose(editorPage, ...item.labels);
 			if (item.name !== undefined) {
 				assert.equal(await dialog(editorPage).locator("input").inputValue(), item.name[0], message);
+				const warning = dialog(editorPage).locator(".slide-nav-dialog-warning");
+				assert.deepEqual(await warning.allTextContents(), item.warning === undefined ? [] : [item.warning], message);
 				await dialog(editorPage).locator("input").fill(item.name[1]);
 				await pressInDialog(editorPage, item.labels[0].startsWith("Rename") ? "Rename" : "Split");
 			} else if (item.warning !== undefined) {

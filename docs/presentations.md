@@ -287,7 +287,8 @@ An item acts on every page of the slide, its steps and the hidden pages between 
   A hidden page of another slide name between the steps takes a slide name that no page of the deck has, as *Duplicate page* gives it.
   A link between two pages of the slide leads between their copies in the copy.
 - *Rename slide…* asks the new slide name, and each page of the slide keeps its step and its `-hide`.
-  On a step it renames the slide of the step, and it is disabled for a slide that starts in the section file before.
+  On a step it renames the slide of the step, and its dialog warns that the main slide and all its steps take the new name.
+  It is disabled for a slide that starts in the section file before.
   A hidden page of another slide name between the steps keeps its name.
 - *Hide slide* and *Hide step* append `-hide` to the pages, and *Show page* removes it.
 - *Move up* and *Move down* move the slide past the whole slide above or below it in the section file, and *Move step up* and *Move step down* swap the step with the step before or after it.
