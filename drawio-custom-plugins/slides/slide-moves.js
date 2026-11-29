@@ -1145,7 +1145,7 @@ function slideMoves(nameRules) {
   // Split into a new slide here: the step and the later steps of its slide in the drawing take the
   // new slide name, with the steps 1, 2 and so on.  Each hidden page of the slide name of the slide
   // after the step, between the later steps or after the last step, which the slide carries, takes
-  // the new slide name, keeping its step and its -hide, and the other hidden pages keep their names.
+  // the new slide name, keeping its step and its -hide.  The other hidden pages keep their names.
   function splitSlide(deck, id, name) {
     var block = blockOfKind(deck, id, 'step');
 

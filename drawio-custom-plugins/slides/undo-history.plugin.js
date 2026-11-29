@@ -349,8 +349,8 @@ Draw.loadPlugin(function (ui) {
   // pretty text of the file.  The file holds the stored text of the page whenever the model of the
   // page reads as that form, so an edit writes the page in the form of the editor and its undo
   // gives the stored text back.  A load gives new pages, and a merge that gives a page a new text
-  // drops its stored text, while a merge that leaves the text of the page as its node holds it, such
-  // as a change of another page, keeps it.
+  // drops its stored text, while a merge that leaves the text of the page as its node holds it,
+  // such as a change of another page, keeps it.
   var storedTexts = new WeakMap();
   // The page that the last write of the file or the last switch of pages showed, which the next
   // write settles when the current page is another.

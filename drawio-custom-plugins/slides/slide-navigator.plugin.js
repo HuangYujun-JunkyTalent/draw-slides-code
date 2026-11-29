@@ -12,21 +12,21 @@
 // such as View, shows and hides the list.
 //
 // A row of a page that starts a slide holds the slide number, a preview and the title, which
-// titleOf of slide-name-rules.js reads from the page name, as the build names the slide.  The
-// later steps of the slide are indented under it and shown, and the triangle before the slide
-// collapses them.  The steps of a slide that runs on from the section file before sit under its
-// row there, as the build numbers them.  A page whose name ends in -hide shows its preview faded
-// under a gray title, and the pages of a hidden slide after its first one, a hidden page between
-// two steps of a slide and a hidden page of its slide name after its last step are indented as
-// steps.  The section of the drawing heads its slides, a backup section included.  The numbers
-// come from deckNumbering() of deck-numbering.js, the numbering of the deck as saved on disk, so a
-// page that the saved section file lacks shows no number.  A slide row of the drawing shows its number while
+// titleOf of slide-name-rules.js reads from the page name, as the build names the slide.  The later
+// steps of the slide are indented under it and shown, and the triangle before the slide collapses
+// them.  The steps of a slide that runs on from the section file before sit under its row there, as
+// the build numbers them.  A page whose name ends in -hide shows its preview faded under a gray
+// title, and the pages of a hidden slide after its first one, a hidden page between two steps of a
+// slide and a hidden page of its slide name after its last step are indented as steps.  The section
+// of the drawing heads its slides, a backup section included.  The numbers come from
+// deckNumbering() of deck-numbering.js, the numbering of the deck as saved on disk, so a page that
+// the saved section file lacks shows no number.  A slide row of the drawing shows its number while
 // its page starts a slide in the saved deck and its saved number keeps the order of the most rows,
-// so a slide moved since the save shows no number.  A drawing that receives no outline,
-// such as a template, shows its rows alone, with neither numbers nor a section.  The header of
-// the list warns while a section file of the deck has unsaved changes, because the numbers then
-// leave those changes out, and while a section file is not in the form that the editor writes,
-// because the first edit of one of its pages then writes that page in that form.
+// so a slide moved since the save shows no number.  A drawing that receives no outline, such as a
+// template, shows its rows alone, with neither numbers nor a section.  The header of the list warns
+// while a section file of the deck has unsaved changes, because the numbers then leave those
+// changes out, and while a section file is not in the form that the editor writes, because the
+// first edit of one of its pages then writes that page in that form.
 //
 // A click on a row selects its page, as a click on its page tab does, and the list follows the
 // current page.  The keys up and down select the page of the row above or below while the list
@@ -53,17 +53,19 @@
 // drawSlidesCodeAddSlideMenu, and Duplicate slide, Rename slide, Hide slide, Move up, Move down,
 // Make steps of the slide before, Delete slide and Hide steps or Show steps.  A step offers
 // Duplicate step, Rename slide, Move step up, Move step down, Split into a new slide here, Hide
-// step and Delete step, and a hidden page offers Show slide, Duplicate hidden slide and Delete
-// hidden slide.  Each of these rows also offers the submenu Slide tab with Rename, Duplicate and
-// Remove, which are Rename Page, Duplicate Page and Remove Page of draw.io, because every text of
-// the list and its menus calls a page a slide.  A gray row offers Open at this slide.  slideMoves() gives the pages and the names after each operation,
-// and an item is disabled where it gives no change.  An operation that gives a warning, such as a
-// link to a page that it removes or hides, asks first in a dialog, and each operation is one edit
-// of the undo history.  In a drawing without an outline, the items that rename pages are left out.
-// The links of the other section files come from the outline, as linkedPages of each saved page.
-// The menu opens only when slide-moves.js has loaded.  It closes as the menus of the systems
-// close: at a press outside it, at Escape, at a blur or a resize of the window, at a turn of the
-// wheel and when its row leaves the list.
+// step and Delete step.  A hidden slide offers Show slide, Duplicate hidden slide and Delete hidden
+// slide, which act on its pages, and a hidden step, a hidden row that the list indents, offers Show
+// step, Duplicate hidden step and Delete hidden step.  Each of these rows also offers the submenu
+// Slide tab with Rename, Duplicate and Remove, which are Rename Page, Duplicate Page and Remove
+// Page of draw.io, because every text of the list and its menus calls a page a slide.  A gray row
+// offers Open at this slide.  slideMoves() gives the pages and the names after each operation, and
+// an item is disabled where it gives no change.  An operation that gives a warning, such as a link
+// to a page that it removes or hides, asks first in a dialog, and each operation is one edit of the
+// undo history.  In a drawing without an outline, the items that rename pages are left out.  The
+// links of the other section files come from the outline, as linkedPages of each saved page.  The
+// menu opens only when slide-moves.js has loaded.  It closes as the menus of the systems close: at
+// a press outside it, at Escape, at a blur or a resize of the window, at a turn of the wheel and
+// when its row leaves the list.
 //
 // The slides of the other section files of the deck show in gray, in the order of the sections, as
 // the outline gives them from the files saved on disk.  Their previews draw their saved pages,
@@ -493,9 +495,8 @@ Draw.loadPlugin(function (ui) {
     if (numbered.outOfForm.length > 0) {
       lines.push('⚠ ' + numbered.outOfForm.map(fileName).join(', ') +
         (numbered.outOfForm.length == 1 ? ' is' : ' are') + ' not in the form that the editor ' +
-        'writes, so the first edit of a slide writes that slide in that form. DrawSlidesCode: ' +
-        'Normalize Section Files ' +
-        'writes the form.');
+        'writes, so the first edit of a slide writes that slide in that form. ' +
+        'DrawSlidesCode: Normalize Section Files writes the form.');
       titles = titles.concat(numbered.outOfForm);
     }
 
@@ -2452,8 +2453,8 @@ Draw.loadPlugin(function (ui) {
   // shows the current page.  The previews are compared again, because their numbers may change.
   if (typeof onDeckNumbering == 'function') {
     onDeckNumbering(function () {
-      // A new outline may follow a save of another section file, so its saved pages are asked again,
-      // and a preview is drawn again only when its page changed.
+      // A new outline drops the saved pages that the list holds, and the list asks again for a row
+      // whose file holds pages of another revision or whose numbers changed.
       otherPages = {};
       otherAsked = {};
       checkEveryPreview();
