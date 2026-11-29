@@ -279,7 +279,7 @@ The items depend on the kind of the row.
 
 | row | items |
 |---|---|
-| a slide | *Insert slide after*, *Duplicate slide*, *Rename slide…*, *Hide slide*, *Move up*, *Move down*, *Make steps of the slide before*, *Delete slide*, *Hide steps* or *Show steps* for a slide with steps, *Slide tab* |
+| a slide | *Insert slide after*, *Duplicate slide*, *Rename slide…*, *Hide slide*, *Move up*, *Move down*, *Make steps of the slide before*, *Delete slide*, *Collapse steps* or *Expand steps* for a slide with steps, *Slide tab* |
 | a step | *Duplicate step*, *Rename slide…*, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step*, *Delete step*, *Slide tab* |
 | a hidden slide, a hidden page that is not indented | *Show slide*, *Duplicate hidden slide*, *Delete hidden slide*, *Slide tab* |
 | a hidden step, an indented hidden page | *Show step*, *Duplicate hidden step*, *Delete hidden step*, *Slide tab* |
@@ -305,7 +305,8 @@ An item of a hidden slide acts on its first page and the pages of the hidden sli
 - *Delete slide*, *Delete step*, *Delete hidden slide* and *Delete hidden step* remove the pages, and they are disabled when the pages are every page of the section file.
 - *Duplicate step* inserts a copy of the step as the next step, and the later steps of the slide move up by one.
 - *Duplicate hidden slide* and *Duplicate hidden step* insert a copy of the pages of the row after them, hidden under a slide name that no page of the deck has.
-- *Hide steps* and *Show steps* hide and show the step rows, as the triangle of the slide does.
+- *Collapse steps* and *Expand steps* fold and unfold the step rows in the list, as the triangle of the slide does, and change no page.
+  The pages stay in the deck, unlike after *Hide step*, which leaves its page out of the deck.
 - *Slide tab* holds *Rename…*, *Duplicate* and *Remove*, the items *Rename Page...*, *Duplicate Page* and *Remove Page* of draw.io, which act on the selected page and keep the page names as draw.io gives them.
 - *Open at this slide* opens the section file of a gray row at its page, as a click on the row does.
 

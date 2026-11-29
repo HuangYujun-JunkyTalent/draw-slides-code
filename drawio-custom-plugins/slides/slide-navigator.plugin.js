@@ -51,7 +51,7 @@
 // menu of the current row while the list has the focus.  A slide offers Insert slide after, with
 // the layouts of the templates that insert-slide.plugin.js gives through its global function
 // drawSlidesCodeAddSlideMenu, and Duplicate slide, Rename slide, Hide slide, Move up, Move down,
-// Make steps of the slide before, Delete slide and Hide steps or Show steps.  A step offers
+// Make steps of the slide before, Delete slide and Collapse steps or Expand steps.  A step offers
 // Duplicate step, Rename slide, Move step up, Move step down, Split into a new slide here, Hide
 // step and Delete step.  A hidden slide offers Show slide, Duplicate hidden slide and Delete hidden
 // slide, which act on its pages, and a hidden step, a hidden row that the list indents, offers Show
@@ -1688,7 +1688,7 @@ Draw.loadPlugin(function (ui) {
 
     if (block.kind == 'slide' && entry.indented.length > 0) {
       menu.addSeparator();
-      menu.addItem(collapsed[entry.key] ? 'Show steps' : 'Hide steps', null, function () {
+      menu.addItem(collapsed[entry.key] ? 'Expand steps' : 'Collapse steps', null, function () {
         collapsed[entry.key] = !collapsed[entry.key];
         renderRows();
       });

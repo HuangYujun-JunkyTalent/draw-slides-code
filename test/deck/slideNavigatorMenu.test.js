@@ -98,7 +98,7 @@ const SLIDE_ITEMS = [
 	"Move down",
 	"Make steps of the slide before",
 	"Delete slide",
-	"Hide steps",
+	"Collapse steps",
 	"Slide tab",
 ];
 const STEP_ITEMS = [
@@ -515,14 +515,14 @@ test("a press in the diagram closes the menu, a right click on a heading opens n
 	});
 });
 
-test("Hide steps and Show steps hide and show the steps of the slide, and the submenu Page holds the page items of draw.io", async (t) => {
+test("Collapse steps and Expand steps fold and unfold the step rows of the slide, and the submenu Slide tab holds the page items of draw.io", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		await openMenuOf(editorPage, "plot-1");
-		await choose(editorPage, "Hide steps");
+		await choose(editorPage, "Collapse steps");
 		assert.equal(await rowOf(editorPage, "plot-2").count(), 0);
 		await openMenuOf(editorPage, "plot-1");
-		assert.ok((await menuItems(editorPage)).includes("Show steps"));
-		await choose(editorPage, "Show steps");
+		assert.ok((await menuItems(editorPage)).includes("Expand steps"));
+		await choose(editorPage, "Expand steps");
 		assert.equal(await rowOf(editorPage, "plot-2").count(), 1);
 
 		await openMenuOf(editorPage, "plot-2");
@@ -560,14 +560,14 @@ test("the row of the first page of a hidden slide offers the items of a hidden s
 	);
 });
 
-test("the menu of a slide whose only later row is a hidden last step offers Hide steps", async (t) => {
+test("the menu of a slide whose only later row is a hidden last step offers Collapse steps", async (t) => {
 	const names = ["intro-1", "intro-2-hide", "end-1"];
 	await withEditor(
 		t,
 		"kennedy",
 		async (editorPage) => {
 			await openMenuOf(editorPage, "intro-1");
-			assert.ok((await menuItems(editorPage)).includes("Hide steps"));
+			assert.ok((await menuItems(editorPage)).includes("Collapse steps"));
 		},
 		{ file: drawing(...names.map((name) => page(name, cells(name)))), outline: outlineOf(names) }
 	);
@@ -643,7 +643,7 @@ test("in a drawing without an outline, the menu leaves out the items that rename
 			"Move up",
 			"Move down",
 			"Delete slide",
-			"Hide steps",
+			"Collapse steps",
 			"Slide tab",
 		]);
 	}, { outline: null });
