@@ -672,18 +672,47 @@ test("the rows of the other section files ask the extension for their saved page
 		assert.equal((await asked()).length, 2);
 
 		// With the revisions of the saved pages in the outline, a new outline asks again only for the
-		// rows of a file whose pages changed on disk.
+		// rows of a file whose pages changed on disk.  The answers give each title a new mark, so that
+		// each preview is drawn again, and the wait for the four new images ends after the list has
+		// kept what each preview shows, which it keeps before it shows the image.
 		const withRevisions = (version, revisions) => ({
 			...WIDE_DECK,
 			version,
 			sections: WIDE_DECK.sections.map((section, index) => ({ ...section, revision: revisions[index] })),
 		});
-		const answerAll = async () => {
-			await answer("sections/1-opening.drawio.xml", ["title-1", "intro-1", "note-1-hide"]);
-			await answer("sections/3-backup-slides.drawio.xml", ["proof-1"]);
-			await editorPage.waitForTimeout(1500);
+		const OTHER_IDS = ["title-1", "intro-1", "note-1-hide", "proof-1"];
+		const sources = () =>
+			editorPage.evaluate(
+				(ids) =>
+					ids.map(
+						(id) =>
+							document
+								.querySelector(`.slide-nav-other[data-page-id="${id}"] .slide-nav-preview img`)
+								?.getAttribute("src") ?? ""
+					),
+				OTHER_IDS
+			);
+		const answerMarked = async (mark) => {
+			const before = await sources();
+			const marked = (file, names) =>
+				editorPage.evaluate(
+					([sentFile, pages]) => window.toEditor({ action: "drawSlidesCodeSectionPages", file: sentFile, pages }),
+					[file, names.map((name) => ({ id: name, diagram: page(name, cells(name).replace(`value="${name} `, `value="${name} ${mark} `)) }))]
+				);
+			await marked("sections/1-opening.drawio.xml", ["title-1", "intro-1", "note-1-hide"]);
+			await marked("sections/3-backup-slides.drawio.xml", ["proof-1"]);
+			await editorPage.waitForFunction(
+				([ids, old]) =>
+					ids.every((id, index) => {
+						const src =
+							document.querySelector(`.slide-nav-other[data-page-id="${id}"] .slide-nav-preview img`)?.getAttribute("src") ?? "";
+						return src.startsWith("data:image/png") && src !== old[index];
+					}),
+				[OTHER_IDS, before],
+				{ timeout: 30000 }
+			);
 		};
-		await answerAll();
+		await answerMarked("v2");
 		await editorPage.evaluate(() => {
 			window.sent = [];
 		});
@@ -691,13 +720,14 @@ test("the rows of the other section files ask the extension for their saved page
 		await editorPage.waitForFunction(
 			() => window.sent.filter((sent) => sent.event === "drawSlidesCodeSectionPages").length >= 2
 		);
-		await answerAll();
+		await answerMarked("v3");
 		await editorPage.evaluate(() => {
 			window.sent = [];
 		});
+		// An outline of the same revisions asks for nothing, and the next outline, which changes the
+		// revision of the third file alone, asks for its row alone, so the requests after both name
+		// that row once.
 		await sendOutline(editorPage, withRevisions(4, ["aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc"]));
-		await editorPage.waitForTimeout(1500);
-		assert.deepEqual(await asked(), []);
 		await sendOutline(editorPage, withRevisions(5, ["aaaaaaaaaaaa", "bbbbbbbbbbbb", "dddddddddddd"]));
 		await editorPage.waitForFunction(() => window.sent.some((sent) => sent.event === "drawSlidesCodeSectionPages"));
 		await editorPage.waitForTimeout(500);

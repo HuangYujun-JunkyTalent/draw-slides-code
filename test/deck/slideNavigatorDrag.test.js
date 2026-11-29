@@ -426,6 +426,14 @@ test("a slide carries its hidden last step in a drag, and the gap below a slide 
 	);
 });
 
+test("the gap below a collapsed slide with a hidden page between its steps comes after its last step", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await editorPage.locator('.slide-nav-row[data-page-id="plot-1"] .slide-nav-collapse').click();
+		await dragRow(editorPage, "intro-1", "plot-1", "lower", "left");
+		assert.deepEqual((await state(editorPage)).pages, ["plot-1", "plot-2", "aside-1-hide", "plot-3", "intro-1", "table-1", "table-2", "summary-1"]);
+	});
+});
+
 test("Cancel and Escape in the dialog of the warning and Cancel in the dialog of the name leave the pages and the file as they were", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		const data = await editorPage.evaluate(() => window.testUi.getFileData(true));

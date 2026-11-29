@@ -12,12 +12,22 @@ useBrowser();
 
 const CURRENT = "sections/2-results.drawio.xml";
 
-/** The outline of the sections, each a file, a number, a name and the ids of its pages, which are also their names. */
+/**
+ * The outline of the sections, each a file, a number, a name and the ids of its pages, which are
+ * also their names, with a revision of the saved pages of each file, as the extension sends it,
+ * which stays while the pages of the file stay.
+ */
 function outline(sections) {
 	return {
 		currentFile: CURRENT,
 		unsaved: [],
-		sections: sections.map(([file, number, name, pages]) => ({ file, number, name, pages: pages.map((id) => ({ id, name: id })) })),
+		sections: sections.map(([file, number, name, pages]) => ({
+			file,
+			number,
+			name,
+			revision: pages.join(","),
+			pages: pages.map((id) => ({ id, name: id })),
+		})),
 	};
 }
 
@@ -81,7 +91,8 @@ test("a new outline that renumbers the pages of another section file draws their
 				{ timeout: 30000 }
 			);
 			const before = await previewOf(editorPage, "proof-1");
-			// A slide added to the first file moves proof-1 from slide 4 to slide 5, with the same saved text.
+			// A slide added to the first file moves proof-1 from slide 4 to slide 5, with the same saved
+			// text, so the third file keeps its revision and the numbers alone draw its preview again.
 			await sendOutline(
 				editorPage,
 				outline([
