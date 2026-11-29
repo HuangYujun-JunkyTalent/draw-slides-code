@@ -360,9 +360,11 @@ Draw.loadPlugin(function (ui) {
   // shows its place among the steps of its slide.  Each entry holds the page of the drawing, or
   // null for a page of another section file, with that file, the id, the name, the numbered page
   // of the saved deck, its slide, its level and the key under which the triangle of its slide
-  // keeps its state.  A hidden page between two steps of one slide sits among the steps, as the
+  // keeps its state, and a slide holds its shown steps and every row indented under it, which the
+  // triangle hides.  A hidden page between two steps of one slide sits among the steps, as the
   // build counts it, and so does a hidden page of the slide name of the row before it, so the pages
-  // of a hidden slide after its first one are indented as steps.
+  // of a hidden slide after its first one and a hidden last step are indented as steps.  The pages
+  // of a hidden slide have no shown slide above them, so no triangle hides them.
   function rowGroups(numbered) {
     var current = pageItems(numbered);
     var groups = (numbered != null && numbered.currentSection != null) ?
@@ -397,6 +399,7 @@ Draw.loadPlugin(function (ui) {
           saved: item.saved,
           slide: null,
           steps: [],
+          indented: [],
           level: 0
         };
 
@@ -406,6 +409,7 @@ Draw.loadPlugin(function (ui) {
           } else {
             entry.level = 1;
             slide.steps.push(entry);
+            slide.indented.push(entry);
           }
 
           entry.slide = slide;
@@ -428,11 +432,7 @@ Draw.loadPlugin(function (ui) {
           before.slideName == entry.slideName) {
         entry.slide = before.slide;
         entry.level = 1;
-
-        return;
-      }
-
-      if (entry.hidden) {
+      } else if (entry.hidden) {
         for (var next = index + 1; next < all.length; next++) {
           if (!all[next].hidden) {
             if (all[next].level == 1) {
@@ -443,6 +443,10 @@ Draw.loadPlugin(function (ui) {
             break;
           }
         }
+      }
+
+      if (entry.hidden && entry.level == 1 && entry.slide != null) {
+        entry.slide.indented.push(entry);
       }
     });
 
@@ -592,7 +596,7 @@ Draw.loadPlugin(function (ui) {
         mxUtils.write(number, String(entry.number));
       }
 
-      if (entry.level == 0 && entry.steps.length > 0) {
+      if (entry.level == 0 && entry.indented.length > 0) {
         toggle.className += ' slide-nav-collapse';
         toggle.setAttribute('role', 'button');
         toggle.setAttribute('title', collapsed[entry.key] ? 'Show the steps' : 'Hide the steps');
@@ -926,15 +930,15 @@ Draw.loadPlugin(function (ui) {
     return id != null && rowsById[id] == row ? entryById(id) : null;
   }
 
-  // The index of the last page of the drawing that the row shows: the last step in the drawing of
-  // a slide whose steps are hidden, and otherwise the page of the row.
+  // The index of the last page of the drawing that the row shows: the last page in the drawing of
+  // the rows indented under a slide whose steps are hidden, and otherwise the page of the row.
   function lastIndexOfRow(entry) {
     var last = entry.index;
 
     if (entry.level == 0 && collapsed[entry.key]) {
-      entry.steps.forEach(function (step) {
+      entry.indented.forEach(function (step) {
         if (step.page != null) {
-          last = step.index;
+          last = Math.max(last, step.index);
         }
       });
     }
@@ -1641,7 +1645,7 @@ Draw.loadPlugin(function (ui) {
       }, null, null, isEnabled && moves[item.change](deck, entry.id) != null);
     });
 
-    if (block.kind == 'slide' && entry.steps.length > 0) {
+    if (block.kind == 'slide' && entry.indented.length > 0) {
       menu.addSeparator();
       menu.addItem(collapsed[entry.key] ? 'Show steps' : 'Hide steps', null, function () {
         collapsed[entry.key] = !collapsed[entry.key];

@@ -3,8 +3,8 @@
 // that the change would give, for the VS Code extension yujunhuang.drawslidescode.
 //
 // A slide is a run of pages under one slide name, as slide-name-rules.js reads the names, and its
-// row in the Slides list carries its first page, its later steps and the hidden pages between
-// them.  A change gives the moved pages the slide name of their new place, and renames each shown
+// row in the Slides list carries its first page, its later steps, the hidden pages between them
+// and the hidden pages of its slide name after its last step.  A change gives the moved pages the slide name of their new place, and renames each shown
 // page of a slide whose pages or whose order of pages it changes to <slide name>-<step>, with the
 // place of the page among the shown pages of its slide as the step.  A page keeps its name when
 // the name already gives that slide name and that step, such as plot for step 1 of plot.  A hidden
@@ -169,9 +169,10 @@ function slideMoves(nameRules) {
   }
 
   // What the row of a page of the drawing moves: a slide carries its first page through its last
-  // step in the drawing, the hidden pages between them included, and a step or a hidden page
-  // carries its own page.  The result holds the kind of the row, slide, step or hidden, the first
-  // and the last index of its pages, and its slide name.
+  // step in the drawing, the hidden pages between them included, and the hidden pages of its slide
+  // name right after its last step, which the Slides list indents under it.  A step or a hidden
+  // page carries its own page.  The result holds the kind of the row, slide, step or hidden, the
+  // first and the last index of its pages, and its slide name.
   function blockOf(deck, id) {
     var pages = drawingPages(deck);
     var index = indexOfId(pages, id);
@@ -195,6 +196,11 @@ function slideMoves(nameRules) {
           block.end = otherIndex;
         }
       });
+
+      while (block.end + 1 < view.drawing.length && view.drawing[block.end + 1].hidden &&
+          view.drawing[block.end + 1].slideName == entry.slideName) {
+        block.end++;
+      }
     }
 
     return block;
@@ -875,9 +881,6 @@ function slideMoves(nameRules) {
     return settle(deck, inserted.pages, {select: {index: block.end + 1}, own: inserted.ids});
   }
 
-  // Rename slide: each shown page of the slide, and each hidden page between them of the slide
-  // name of the slide, takes the new slide name, keeping its step and its -hide.  A hidden page of
-  // another slide name keeps its name.
   // The id of the first page of the slide of the shown page of the id, in the drawing, or null for a
   // slide that starts in the section file before or for a hidden page.
   function slideStartOf(deck, id) {
@@ -906,7 +909,10 @@ function slideMoves(nameRules) {
     return null;
   }
 
-  // Renames the slide of the page of the id, the first page of the slide or one of its steps.
+  // Rename slide: the slide of the page of the id, the first page of the slide or one of its steps.
+  // Each shown page of the slide, and each hidden page of the slide name of the slide between them
+  // or after its last step, takes the new slide name, keeping its step and its -hide.  A hidden page
+  // of another slide name keeps its name.
   function renameSlide(deck, id, name) {
     var block = blockOfKind(deck, slideStartOf(deck, id), 'slide');
 
@@ -979,8 +985,8 @@ function slideMoves(nameRules) {
     });
   }
 
-  // Move down: the slide after the slide below it in the drawing, without renames, or null at the
-  // last slide of the drawing.
+  // Move down: the slide after the slide below it in the drawing, its hidden last steps included,
+  // without renames, or null at the last slide of the drawing.
   function moveSlideDown(deck, id) {
     var block = blockOfKind(deck, id, 'slide');
 
@@ -1003,6 +1009,10 @@ function slideMoves(nameRules) {
         last = index;
       }
     });
+
+    if (below.starts) {
+      last = blockOf(deck, below.id).end;
+    }
 
     var index = last - (block.end - block.start);
 

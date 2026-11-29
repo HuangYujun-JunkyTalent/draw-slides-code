@@ -149,6 +149,32 @@ test("a slide row carries its later steps and the hidden pages between them, als
 	assert.deepEqual(dropAt(EXAMPLE, "plot-1", 7, "left").moves, [{ start: 1, end: 4, index: 3 }]);
 });
 
+test("a slide row carries the hidden pages of its slide name after its last step, which the list indents under it, through every operation of a slide", () => {
+	const deck = deckOf([["1-a", ["intro-1", "plot-1", "plot-2", "plot-3-hide", "summary-1"]]]);
+	const names = (change) => outcome(change).names;
+	assert.deepEqual(moves.blockOf(deck, "plot-1"), { kind: "slide", start: 1, end: 3, slideName: "plot" });
+	assert.deepEqual(names(moves.renameSlide(deck, "plot-2", "graph")), ["intro-1", "graph-1", "graph-2", "graph-3-hide", "summary-1"]);
+	assert.deepEqual(names(moves.deleteSlide(deck, "plot-1")), ["intro-1", "summary-1"]);
+	assert.deepEqual(names(moves.hideSlide(deck, "plot-1")), ["intro-1", "plot-1-hide", "plot-2-hide", "plot-3-hide", "summary-1"]);
+	assert.deepEqual(names(moves.duplicateSlide(deck, "plot-1")), [
+		"intro-1",
+		"plot-1",
+		"plot-2",
+		"plot-3-hide",
+		"plot-new-1",
+		"plot-new-2",
+		"plot-new-3-hide",
+		"summary-1",
+	]);
+	assert.deepEqual(names(moves.moveSlideUp(deck, "plot-1")), ["plot-1", "plot-2", "plot-3-hide", "intro-1", "summary-1"]);
+	assert.deepEqual(names(moves.moveSlideDown(deck, "intro-1")), ["plot-1", "plot-2", "plot-3-hide", "intro-1", "summary-1"]);
+	assert.deepEqual(names(moves.moveSlideDown(deck, "plot-1")), ["intro-1", "summary-1", "plot-1", "plot-2", "plot-3-hide"]);
+	assert.deepEqual(names(dropAt(deck, "plot-1", 5, "left")), ["intro-1", "summary-1", "plot-1", "plot-2", "plot-3-hide"]);
+	// A hidden page of another slide name after the last step stays a row of its own.
+	const other = deckOf([["1-a", ["plot-1", "plot-2", "aside-1-hide", "summary-1"]]]);
+	assert.equal(moves.blockOf(other, "plot-1").end, 1);
+});
+
 test("a slide that joins its neighbour of the same name, and two slides that join when the slide between them leaves, ask first", () => {
 	const neighbour = deckOf([["1-a", ["a-1", "x-1", "b-1", "x2=x-1"]]]);
 	assert.deepEqual(outcome(dropAt(neighbour, "x2", 2, "left")), {

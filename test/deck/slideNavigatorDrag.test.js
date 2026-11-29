@@ -409,6 +409,23 @@ test("in the theme min, a drag near the bottom edge of the list scrolls the list
 	});
 });
 
+test("a slide carries its hidden last step in a drag, and the gap below a slide whose steps the list hides comes after that hidden step", async (t) => {
+	const names = ["intro-1", "plot-1", "plot-2", "plot-3-hide", "summary-1"];
+	await withEditor(
+		t,
+		"kennedy",
+		async (editorPage) => {
+			await dragRow(editorPage, "plot-1", "summary-1", "lower", "left");
+			assert.deepEqual((await state(editorPage)).pages, ["intro-1", "summary-1", "plot-1", "plot-2", "plot-3-hide"]);
+			await editorPage.evaluate(() => window.testUi.actions.get("undo").funct());
+			await editorPage.locator('.slide-nav-row[data-page-id="plot-1"] .slide-nav-collapse').click();
+			await dragRow(editorPage, "intro-1", "plot-1", "lower", "left");
+			assert.deepEqual((await state(editorPage)).pages, ["plot-1", "plot-2", "plot-3-hide", "intro-1", "summary-1"]);
+		},
+		{ file: drawing(...names.map((name) => page(name, cells(name)))), outline: outlineOf(names) }
+	);
+});
+
 test("Cancel and Escape in the dialog of the warning and Cancel in the dialog of the name leave the pages and the file as they were", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		const data = await editorPage.evaluate(() => window.testUi.getFileData(true));

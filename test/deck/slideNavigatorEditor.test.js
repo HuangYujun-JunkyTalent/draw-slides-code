@@ -439,6 +439,19 @@ test("the pages of a hidden slide after its first one and a hidden last step are
 			"aside-1-hide",
 			"end-1",
 		]);
+		// The triangle of a slide hides its hidden last step with its steps, and a slide whose only
+		// later row is a hidden step has a triangle too.
+		await editorPage.locator('.slide-nav-row[data-page-id="plot-1"] .slide-nav-collapse').click();
+		const collapsed = await editorPage.evaluate(() =>
+			Array.from(document.querySelectorAll(".slide-nav-row")).map((row) => row.getAttribute("data-page-id"))
+		);
+		assert.deepEqual(collapsed, ["intro-1", "table-1-hide", "table-2-hide", "plot-1", "aside-1-hide", "end-1"]);
+		await load(editorPage, drawing(...["intro-1", "intro-2-hide", "end-1"].map((name) => page(name, cells(name)))));
+		await editorPage.locator('.slide-nav-row[data-page-id="intro-1"] .slide-nav-collapse').click();
+		const alone = await editorPage.evaluate(() =>
+			Array.from(document.querySelectorAll(".slide-nav-row")).map((row) => row.getAttribute("data-page-id"))
+		);
+		assert.deepEqual(alone, ["intro-1", "end-1"]);
 	});
 });
 

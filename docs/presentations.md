@@ -223,7 +223,8 @@ The outline of the HTML file and the bookmarks of the PDF give the slide the sam
 The later steps of a slide sit indented under its row as `step 2`, `step 3` and so on, and the triangle before the slide hides and shows them.
 A slide whose steps run on from the section file before keeps them under its row in that file, as the build numbers them.
 A page whose name ends in `-hide` is a row without a number whose preview is faded under a gray title, such as `Reset metrics example (hidden)`.
-The pages of a hidden slide after its first one, and a hidden page between or after the steps of a slide, are indented as steps.
+The pages of a hidden slide after its first one, a hidden page between two steps of a slide, and a hidden page of its slide name after its last step, such as `plot-3-hide` after `plot-2`, are indented as steps.
+The triangle of the slide hides them with its steps.
 A backup section heads its slides as the other sections do, and its slides carry the numbers past the total.
 
 The rows of the section file in the editor follow its page tabs.
@@ -237,8 +238,8 @@ Drawing a preview changes nothing in the section file.
 A new outline of the deck, such as after a save, keeps the place of a list that the user has scrolled.
 
 A row of the section file in the editor drags to another place among the rows of that file, and its pages move there.
-A slide carries its steps and the hidden pages between them, and a step or a hidden page carries its own page.
-The height of the pointer picks the gap above or below the row under it, and the gap below a slide whose steps are hidden comes after its last step.
+A slide carries its steps, the hidden pages between them and the hidden pages of its slide name after its last step, and a step or a hidden page carries its own page.
+The height of the pointer picks the gap above or below the row under it, and the gap below a slide whose steps are hidden comes after the last row indented under it.
 The left half of the list drops the row as a slide, and the right half drops it as a step of the slide above the gap.
 Between two steps of one slide, and before the steps of a slide that runs on from the section file before, both halves drop the row as a step of that slide.
 While the drag runs, a dashed line parts the two halves, and a bar over the top of the list names them, *Drop as a slide* and *Drop as a step*, and lights the one that the place gives.
@@ -281,7 +282,7 @@ The items depend on the kind of the row.
 | a hidden page | *Show page*, *Duplicate page*, *Delete page*, *Page* |
 | a gray row of another section file | *Open at this slide* |
 
-An item acts on every page of the slide, its steps and the hidden pages between them, or on the page of a step or of a hidden page.
+An item acts on every page of the slide, its steps, the hidden pages between them and the hidden pages of its slide name after its last step, or on the page of a step or of a hidden page.
 
 - *Insert slide after* offers the layouts of the templates, as *Insert slide* of the menu *Insert* does, and inserts the copy after the last step of the slide.
 - *Duplicate slide* inserts a copy of the slide after its last step, under the slide name followed by `-new`, or `-new2` and the next free number when the deck already has that name.
