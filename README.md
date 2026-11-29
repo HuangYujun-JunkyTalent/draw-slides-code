@@ -31,6 +31,8 @@ A click on a slide of another section file in the list opens that file at the sl
 A row of the section file in the editor drags to another place in the list, as a slide or as a step of another slide, and the pages take the names of the new order.
 A right click on a row opens a menu of the operations on its slide, its step or its page, such as *Duplicate slide*, *Rename slide…*, *Hide slide* and *Delete slide*.
 A switch of pages is no step of the undo history, and Undo first shows the page of the edit that it takes back.
+The text of the file changes only at an edit, so VS Code marks the file as having unsaved changes from an edit on, never after a look at a page, and clears the mark after an undo back to the file on disk.
+The letter M of git compares the saved file with its commit, so only a save changes it, as the guide says.
 The plugins draw `%slide%` and `%slides%` as the numbers of the deck saved on disk, and the status bar shows the number of the current slide.
 Their headers say what each one does.
 The fork tells them the folder of the deck, the nearest folder above the drawing that holds a `package.json`.
@@ -57,13 +59,14 @@ VS Code shows a swatch before each value of `drawSlidesCode.colors` in `settings
 After a new value there, while a drawing of the deck is open, a message asks whether to write it into the shapes, the lines and the texts linked to the color in the drawing files of the deck.
 
 The section Deck colors of the Format panel lists the colors of `drawSlidesCode.colors` in the editor of a drawing, each with its swatch and its name.
-It sits in the Style tab, after the swatches and before Fill, in the Style tab of the diagram while nothing is selected, where it edits the list alone, and in the tab Text while a label is edited.
+It sits in the Style tab, after the swatches and before Fill, in the Style tab of the diagram while nothing is selected, where it edits the list alone, and in the tab Text right after the section Font while a label is edited.
 A click on a swatch gives each selected shape the color by its kind: a text shape takes it as font color, an edge and a shape whose fill draw.io does not draw as line color, and any other shape as fill color.
 A selected group gives the color to the shapes in it.
 The buttons Fill, Line and Font of the row give the selected shapes the color as fill, line or font color alone.
 A click on a swatch, on Fill, on Line or on Font sets the style keys of the color options of draw.io, in one step of the undo history.
 While a label of formatted text is edited, a click on a swatch or on Font gives the selected text the color, as the option Font Color of draw.io does.
 While a label of plain text is edited, the click gives the whole label the color.
+While a label is edited, Fill and Line give the cell of the label the color, and the edit goes on.
 With an empty selection, a click on a swatch leaves the drawing as it is.
 The tooltip of a swatch says what a click on it does for the selection at hand.
 A shape takes the value `#RRGGBB` of the color and a link to the name of the color beside the value.
@@ -82,7 +85,7 @@ The extension refuses a name that another color has, a name of other characters 
 The extension also refuses a change while the settings file has unsaved changes.
 A message in VS Code then gives the reason, and the section shows the colors as they were.
 
-The section Deck styles of the Format panel follows the section Deck colors in the Style tab.
+The section Deck styles of the Format panel follows the section Deck colors in the Style tab, and in the tab Text while a label is edited, where a style reaches the cell of the label without ending the edit.
 It lists the styles of `drawSlidesCode.deckStyles` of the kinds of the selected cells, as the Format sidebar of Keynote lists the styles of the kind of object selected.
 The kind of an edge is wire, and the kind of a vertex is the shape that draw.io draws for it, such as rectangle or ellipse.
 Each style is a tile with a preview, its name under it and the buttons ✎ and × under the name, in one grid per kind.
