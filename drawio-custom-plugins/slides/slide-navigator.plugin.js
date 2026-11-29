@@ -69,7 +69,9 @@
 // the outline gives them from the files saved on disk.  Their previews draw their saved pages,
 // which the plugin asks the extension for with the event drawSlidesCodeSectionPages, the rows in
 // view of each file at once, and the extension answers with the action of the same name and the
-// text of the <diagram> of each page.  A new outline asks again.  A click on such a row
+// text of the <diagram> of each page.  The list keeps a saved page until its preview is drawn, and
+// a new outline asks again for a row whose file holds pages of another revision or whose numbers
+// changed.  A click on such a row
 // sends the extension the event drawSlidesCodeOpenSlide with the file and the page, and the
 // extension reveals or opens the editor of that file and sends it the action
 // drawSlidesCodeSelectPage.  The plugin keeps that selection until the editor has loaded its file,
@@ -1860,7 +1862,9 @@ Draw.loadPlugin(function (ui) {
   // hooks of the slide plugins, which read the id of the page, applied before the graph takes the
   // cells, so that the page is drawn once and with the hooks.  createPageGraph creates the graph of
   // the page first, and then the graph of a background page of the file, which stays without the
-  // hooks, as in the editor.
+  // hooks, as in the editor.  createPageGraph finds the background page by its id among the pages
+  // of the drawing, so the preview of a page of another section file draws the background page of
+  // that id in the drawing, or none.
   function previewGraph(copy, entry) {
     var createTemporaryGraph = ui.createTemporaryGraph;
     var isHooked = false;
@@ -1870,7 +1874,7 @@ Draw.loadPlugin(function (ui) {
 
       if (!isHooked && typeof applySlideGraphHooks == 'function') {
         isHooked = true;
-        applySlideGraphHooks(temporary, entry.id);
+        applySlideGraphHooks(temporary, entry.id, entry.page == null ? entry.file : null);
       }
 
       return temporary;
@@ -1943,6 +1947,36 @@ Draw.loadPlugin(function (ui) {
     return saved != null && saved.labels != null ? saved.labels.slide + '/' + saved.labels.slides : '';
   }
 
+  // What the preview of a row of another section file shows, read from the outline alone: the
+  // revision of the saved pages of its file, its id, the settings and its numbers, or null when the
+  // outline gives the file no revision.
+  function savedDigest(entry) {
+    var numbered = numbering();
+    var revision = null;
+
+    (numbered != null ? numbered.sections : []).forEach(function (section) {
+      if (section.file == entry.file && typeof section.revision == 'string') {
+        revision = section.revision;
+      }
+    });
+
+    return revision != null ?
+      [revision, entry.id, settingsVersion, previewLabels(entry)].join('\u0000') : null;
+  }
+
+  // Keeps what the preview of a row of another section file shows, and drops its saved page, which
+  // the list asks for again only when the outline gives the row another digest.
+  function settleOtherPreview(entry, key) {
+    if (entry.page == null) {
+      if (previews[key] != null) {
+        previews[key].saved = savedDigest(entry);
+      }
+
+      delete otherPages[entry.key];
+      delete otherAsked[entry.key];
+    }
+  }
+
   // Draws the preview of the entry when its page changed since its preview, and calls done.
   function drawPreview(entry, done) {
     var key = previewKey(entry);
@@ -1954,6 +1988,7 @@ Draw.loadPlugin(function (ui) {
     delete unchecked[key];
 
     if (known != null && known.digest == digest) {
+      settleOtherPreview(entry, key);
       done();
 
       return;
@@ -1983,6 +2018,7 @@ Draw.loadPlugin(function (ui) {
     ui.editor.convertImages(svg, function (converted) {
       rasterize(converted, function (url) {
         previews[key] = {digest: digest, url: url};
+        settleOtherPreview(entry, key);
         showPreview(entry);
         done();
       });
@@ -2010,6 +2046,14 @@ Draw.loadPlugin(function (ui) {
 
       if (found != null || !otherInView[other.key] || otherRowsByKey[other.key] == null ||
         (previews[key] != null && !unchecked[key])) {
+        return;
+      }
+
+      // A preview whose file, numbers and settings stay as at its drawing needs no saved page.
+      if (previews[key] != null && previews[key].saved != null &&
+          previews[key].saved == savedDigest(other)) {
+        delete unchecked[key];
+
         return;
       }
 

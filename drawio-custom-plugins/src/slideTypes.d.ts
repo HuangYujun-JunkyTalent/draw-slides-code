@@ -157,6 +157,11 @@ declare interface DeckOutlineSection {
     number: number;
     name: string;
     /**
+     * The first 12 hexadecimal digits of the SHA-1 of the texts of the `<diagram>` elements of the
+     * pages as saved, joined by newlines, which changes with any change of a page on disk.
+     */
+    revision: string;
+    /**
      * Each page with the id of its `<diagram>`, which a page without one lacks, its name, and the
      * ids of the pages that its links lead to, left out when there is none.
      */

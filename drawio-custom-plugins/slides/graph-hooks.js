@@ -11,10 +11,12 @@
 //
 // The extension loads this file before the plugins that use it, as SLIDE_PLUGIN_USERS of
 // src/DrawioClient/deckSession.ts lists them, and the script defines two global functions.
-// addSlideGraphHook(hook) adds a hook to the list, and applySlideGraphHooks(graph, pageId) calls
-// each hook of the list with the graph and the id of the page that the graph draws, in the order
-// of registration.  A hook that depends on the page, such as the slide number of
-// slide-numbers.plugin.js, reads the id.
+// addSlideGraphHook(hook) adds a hook to the list, and applySlideGraphHooks(graph, pageId, file)
+// calls each hook of the list with the graph, the id of the page that the graph draws, and the
+// section file of a saved page of another section file or null for a page of the drawing, in the
+// order of registration.  A hook that depends on the page, such as the slide number of
+// slide-numbers.plugin.js, reads the id and the file, because two section files may hold pages of
+// one id.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.
@@ -28,10 +30,10 @@ var applySlideGraphHooks;
     hooks.push(hook);
   };
 
-  applySlideGraphHooks = function (graph, pageId) {
+  applySlideGraphHooks = function (graph, pageId, file) {
     hooks.forEach(function (hook) {
       try {
-        hook(graph, pageId);
+        hook(graph, pageId, file == null ? null : file);
       } catch (error) {
         console.error('graph-hooks.js: a hook failed on a graph', error);
       }

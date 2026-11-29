@@ -313,7 +313,8 @@ Each item is one edit of the undo history, which one Undo takes back.
 In a drawing outside the section files of a deck, the items that rename pages are left out.
 
 The rows of the other section files of the deck are gray, and they show those files as saved on disk, each page with a preview of its saved text and its saved number.
-The list asks the extension for the saved pages of the rows in view, and asks again after a save of a section file.
+The list asks the extension for the saved pages of the rows in view, and asks again for the rows of a section file after a change of its pages on disk, such as a save, an edit as text or a checkout of git, and for a row whose number changes.
+A preview of such a page draws the numbers of that page in its own file, also when a page of another file has its id, and it draws no background page of its own file.
 A page without an `id` shows its title alone.
 A click on a gray row opens its section file in the editor of the extension, or brings the editor of the file to the front when the file is open, and selects the page of the row there.
 The up and down arrow keys stay among the rows of the section file in the editor.

@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The pages of a hidden slide after its first one and a hidden last step of the slide name of its slide are indented as steps.
   The triangle of the slide hides such a step, and the drag and the items of the slide carry it with the slide.
 - The gray rows of the other section files of a deck show previews of their saved pages, with their saved numbers, where they showed titles alone.
+  A change of the pages of such a file on disk, such as by an agent or by git, draws its previews again.
 - The text of a section file changes only at an edit, so VS Code marks the file modified from an edit on and never after a look.
   Showing a page, a move or a new name of pages, the load and a merged change of the text keep the text of each page that is not in the form of the editor, such as a page that an agent wrote, where the first look at such a page marked the file modified.
   An edit writes its page alone in the form of the editor, and its undo gives the page its text back.

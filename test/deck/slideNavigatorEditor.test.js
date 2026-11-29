@@ -637,7 +637,7 @@ test("the rows of the other section files ask the extension for their saved page
 			await editorPage.evaluate(() => {
 				const graph = new Graph(document.createElement("div"));
 				const cell = graph.insertVertex(graph.getDefaultParent(), null, "%slide%/%slides%", 0, 0, 10, 10);
-				window.applySlideGraphHooks(graph, "proof-1");
+				window.applySlideGraphHooks(graph, "proof-1", "sections/3-backup-slides.drawio.xml");
 				const label = graph.cellRenderer.getLabelValue(graph.view.getState(cell));
 				graph.destroy();
 				return [label];
@@ -656,6 +656,59 @@ test("the rows of the other section files ask the extension for their saved page
 			() => window.sent.filter((sent) => sent.event === "drawSlidesCodeSectionPages").length >= 2
 		);
 		assert.equal((await asked()).length, 2);
+
+		// With the revisions of the saved pages in the outline, a new outline asks again only for the
+		// rows of a file whose pages changed on disk.
+		const withRevisions = (version, revisions) => ({
+			...WIDE_DECK,
+			version,
+			sections: WIDE_DECK.sections.map((section, index) => ({ ...section, revision: revisions[index] })),
+		});
+		const answerAll = async () => {
+			await answer("sections/1-opening.drawio.xml", ["title-1", "intro-1", "note-1-hide"]);
+			await answer("sections/3-backup-slides.drawio.xml", ["proof-1"]);
+			await editorPage.waitForTimeout(1500);
+		};
+		await answerAll();
+		await editorPage.evaluate(() => {
+			window.sent = [];
+		});
+		await sendOutline(editorPage, withRevisions(3, ["aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc"]));
+		await editorPage.waitForFunction(
+			() => window.sent.filter((sent) => sent.event === "drawSlidesCodeSectionPages").length >= 2
+		);
+		await answerAll();
+		await editorPage.evaluate(() => {
+			window.sent = [];
+		});
+		await sendOutline(editorPage, withRevisions(4, ["aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc"]));
+		await editorPage.waitForTimeout(1500);
+		assert.deepEqual(await asked(), []);
+		await sendOutline(editorPage, withRevisions(5, ["aaaaaaaaaaaa", "bbbbbbbbbbbb", "dddddddddddd"]));
+		await editorPage.waitForFunction(() => window.sent.some((sent) => sent.event === "drawSlidesCodeSectionPages"));
+		await editorPage.waitForTimeout(500);
+		assert.deepEqual(await asked(), [["sections/3-backup-slides.drawio.xml", ["proof-1"]]]);
+
+		// The numbers of a saved page come from the section file of the preview, so a page of
+		// another file draws its own numbers also when a page of the drawing has its id.
+		assert.deepEqual(
+			await editorPage.evaluate((shared) => {
+				const labelOf = (id, file) => {
+					const graph = new Graph(document.createElement("div"));
+					const cell = graph.insertVertex(graph.getDefaultParent(), null, "%slide%/%slides%", 0, 0, 10, 10);
+					window.applySlideGraphHooks(graph, id, file);
+					const label = graph.cellRenderer.getLabelValue(graph.view.getState(cell));
+					graph.destroy();
+					return label;
+				};
+				return [
+					labelOf("proof-1", "sections/3-backup-slides.drawio.xml"),
+					labelOf("proof-1", "sections/1-opening.drawio.xml"),
+					labelOf(shared, null) === labelOf(shared, "sections/3-backup-slides.drawio.xml"),
+				];
+			}, SAVED_RESULTS[0]),
+			["5/4-5", "%slide%/%slides%", false]
+		);
 	});
 });
 

@@ -20,8 +20,8 @@
 // The numbering holds the outline, total and everything, the totals without and with the backup
 // slides, unsaved, outOfForm and problem as the outline gives them, the sections, the section of
 // the drawing as currentSection, and the pages of that section by their ids as pagesById.  Each
-// section holds file, number, name, title, backup, current and its numbered pages, as numberDeck
-// gives them.
+// section holds file, number, name, title, backup, current, the revision of its saved pages and
+// its numbered pages, as numberDeck gives them.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.
@@ -53,6 +53,7 @@ var onDrawSlidesCodeAction;
           title: rules.titleOf(section.name),
           backup: numbered.sections[index].backup,
           current: section.file == outline.currentFile,
+          revision: section.revision,
           pages: numbered.sections[index].pages
         };
       }),

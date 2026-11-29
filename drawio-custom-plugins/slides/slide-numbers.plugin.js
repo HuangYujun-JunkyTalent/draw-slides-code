@@ -84,13 +84,18 @@ Draw.loadPlugin(function (ui) {
     return drawn == 'nothing' ? '' : rules.fillNumbers(value, labels);
   };
 
-  // The numbered page of the id in the saved deck: in the section of the drawing, or else in another
-  // section file, whose saved page a preview of the Slides list draws.
-  function savedPageOf(numbering, pageId) {
-    var found = numbering.pagesById[pageId] || null;
+  // The numbered page of the id in the saved deck: in the section of the drawing, or, for a saved
+  // page of another section file that a preview of the Slides list draws, in the section of that
+  // file.
+  function savedPageOf(numbering, pageId, file) {
+    if (file == null) {
+      return numbering.pagesById[pageId] || null;
+    }
+
+    var found = null;
 
     numbering.sections.forEach(function (section) {
-      if (found == null && !section.current) {
+      if (section.file == file) {
         section.pages.forEach(function (page) {
           if (found == null && page.id == pageId) {
             found = page;
@@ -105,9 +110,9 @@ Draw.loadPlugin(function (ui) {
   // A page drawn in a temporary graph, such as a preview of the Slides list, draws the numbers of
   // the page of its id in the saved deck, as the page draws them in the editor.
   if (typeof addSlideGraphHook == 'function') {
-    addSlideGraphHook(function (other, pageId) {
+    addSlideGraphHook(function (other, pageId, file) {
       var numbering = deckNumbering();
-      var entry = numbering != null && pageId != null ? savedPageOf(numbering, pageId) : null;
+      var entry = numbering != null && pageId != null ? savedPageOf(numbering, pageId, file) : null;
 
       if (other == graph || entry == null || entry.labels == null) {
         return;

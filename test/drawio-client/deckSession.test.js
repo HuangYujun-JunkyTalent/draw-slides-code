@@ -137,6 +137,15 @@ test("each editor of a section file receives the saved deck at its init, in the 
 			pages: [{ id: "thanks-1", name: "thanks-1" }],
 		},
 	];
+	for (const section of results.client.received[0].sections) {
+		assert.match(section.revision, /^[0-9a-f]{12}$/);
+	}
+	const withoutRevisions = (outline) => ({
+		...outline,
+		sections: outline.sections.map(({ revision, ...section }) => section),
+	});
+	results.client.received = results.client.received.map(withoutRevisions);
+	end.client.received = end.client.received.map(withoutRevisions);
 	assert.deepEqual(results.client.received, [
 		{ version: 1, sections, unsaved: [], currentFile: "sections/2-results.drawio.xml" },
 	]);
@@ -192,11 +201,48 @@ test("the outline holds the disk and names a section file with unsaved changes, 
 		["plot-1", "plot-2"]
 	);
 
-	// A change of the file outside VS Code that keeps the pages sends nothing.
+	// A change of the file outside VS Code that keeps the text of the pages sends nothing.
 	fs.appendFileSync(file, "\n");
 	standIn.state().watchers[0].fire("change", document.uri);
 	await settled();
 	assert.equal(client.received.length, 3);
+
+	// A change of the cells of a page outside VS Code, such as by an agent or by git, keeps the
+	// names and gives the section a new revision, so that the Slides list asks for its pages again.
+	fs.writeFileSync(
+		file,
+		fs.readFileSync(file, "utf8").replace('<mxCell id="1" parent="0" /></root>', '<mxCell id="1" parent="0" /><mxCell id="2" value="Changed" vertex="1" parent="1" /></root>')
+	);
+	standIn.state().watchers[0].fire("change", document.uri);
+	await settled();
+	assert.equal(client.received.length, 4);
+	assert.deepEqual(client.received[3].sections[1].pages, client.received[2].sections[1].pages);
+	assert.match(client.received[3].sections[1].revision, /^[0-9a-f]{12}$/);
+	assert.notEqual(client.received[3].sections[1].revision, client.received[2].sections[1].revision);
+	assert.equal(client.received[3].sections[0].revision, client.received[2].sections[0].revision);
+});
+
+test("a request of the Slides list for more than 100 pages of another section file receives the first 100 ids asked, and the log names the rest", () => {
+	standIn.resetState();
+	const names = Array.from({ length: 150 }, (_, index) => `slide${index}-1`);
+	const deck = folderWith({
+		"package.json": "{}",
+		"sections/1-opening.drawio.xml": drawing(page("title-1")),
+		"sections/2-many.drawio.xml": drawing(...names.map((name) => page(name))),
+	});
+	const lines = [];
+	const sessions = new DeckSessions((line) => lines.push(line), 0);
+	const { client } = openEditor(sessions, deck, "sections/1-opening.drawio.xml");
+	client.init();
+	client.askPages("sections/2-many.drawio.xml", names);
+	assert.deepEqual(
+		client.pages[0].pages.map((each) => each.id),
+		names.slice(0, 100)
+	);
+	assert.ok(lines.some((line) => /asked for 150 pages of .*2-many\.drawio\.xml, and receives the first 100/.test(line)), lines.join("\n"));
+	client.askPages("sections/2-many.drawio.xml", "slide0-1");
+	assert.equal(client.pages.length, 1);
+	assert.ok(lines.some((line) => /with the ids "slide0-1", which are no list/.test(line)), lines.join("\n"));
 });
 
 test("an editor that starts while the deck has changed gives the new outline to every editor of the deck", async () => {
@@ -383,7 +429,7 @@ test("a deck of one multi-page file is section 1", () => {
 	const sessions = new DeckSessions(() => {}, 0);
 	const { client } = openEditor(sessions, deck, "slides.drawio.xml");
 	client.init();
-	assert.deepEqual(client.received[0].sections, [
+	assert.deepEqual(client.received[0].sections.map(({ revision, ...section }) => section), [
 		{
 			file: "slides.drawio.xml",
 			number: 1,

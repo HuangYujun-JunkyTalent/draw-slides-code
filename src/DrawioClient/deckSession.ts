@@ -27,6 +27,7 @@
  * opens one, and selects the page there. An editor that has not sent the event init yet, such as
  * one just opened, receives the selection at that event, within a time limit.
  */
+import { createHash } from "crypto";
 import * as path from "path";
 import {
 	commands,
@@ -211,6 +212,15 @@ export interface SavedDeck {
 const linkedPagesOf: (text: string) => string[] =
 	require("../../drawio-custom-plugins/slides/page-links.js").pageLinkTargets;
 
+/**
+ * The revision of the pages of a section file: the first 12 hexadecimal digits of the SHA-1 of the
+ * texts of their `<diagram>` elements, so that a change of a page on disk gives a new outline and a
+ * change outside the pages, such as a final newline, gives none.
+ */
+function pagesRevision(diagrams: string[]): string {
+	return createHash("sha1").update(diagrams.join("\n")).digest("hex").slice(0, 12);
+}
+
 /** A path relative to the deck folder, with "/". */
 function relativeToDeck(deckFolder: string, file: string): string {
 	return path.relative(deckFolder, file).split(path.sep).join("/");
@@ -238,6 +248,7 @@ export function readSavedDeck(deckFolder: string): SavedDeck {
 				file: relativeToDeck(deckFolder, found.file),
 				number: found.section,
 				name: found.sectionName,
+				revision: pagesRevision(found.pages.map((page) => page.diagram)),
 				pages: found.pages.map((page) => {
 					const linkedPages = linkedPagesOf(page.diagram);
 					return {
@@ -409,7 +420,7 @@ export class DeckSessions {
 	): void {
 		const target =
 			typeof file === "string" ? watch.sectionFile(file) : undefined;
-		if (target === undefined || !Array.isArray(pageIds)) {
+		if (target === undefined) {
 			this.log(
 				`The Slides list asked for pages of ${String(
 					file
@@ -417,11 +428,23 @@ export class DeckSessions {
 			);
 			return;
 		}
-		const ids = new Set(
-			pageIds
-				.filter((id): id is string => typeof id === "string")
-				.slice(0, SECTION_PAGES_LIMIT)
+		if (!Array.isArray(pageIds)) {
+			this.log(
+				`The Slides list asked for pages of ${target} with the ids ${JSON.stringify(
+					pageIds
+				)}, which are no list.`
+			);
+			return;
+		}
+		const asked = pageIds.filter(
+			(id): id is string => typeof id === "string"
 		);
+		if (asked.length > SECTION_PAGES_LIMIT) {
+			this.log(
+				`The Slides list asked for ${asked.length} pages of ${target}, and receives the first ${SECTION_PAGES_LIMIT}.`
+			);
+		}
+		const ids = new Set(asked.slice(0, SECTION_PAGES_LIMIT));
 		let text: string;
 		try {
 			text = readTextFile(target);
