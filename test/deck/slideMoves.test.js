@@ -112,7 +112,7 @@ test("the place of a drop is a step over the steps of a slide in both halves, an
 	assert.deepEqual(moves.placeAt(EXAMPLE, "table-1", 1, "right").slideIds, ["intro-1"]);
 	assert.equal(moves.placeAt(EXAMPLE, "table-1", 1, "left").slideIds, undefined);
 	assert.deepEqual(at("plot-2", 7, "left"), ["slide", null, true, "new slide after Table"]);
-	assert.deepEqual(at("aside-1-hide", 1, "left"), ["slide", null, false, "hidden page after Intro"]);
+	assert.deepEqual(at("aside-1-hide", 1, "left"), ["slide", null, false, "hidden slide after Intro"]);
 
 	// A gap inside the block, and a gap next to it at the level that the block has, are no place.
 	assert.equal(at("plot-1", 2, "left"), null);
@@ -232,7 +232,7 @@ test("a step that leaves a slide which runs on into the next section file names 
 	});
 	assert.equal(
 		change.warnings[1].text,
-		'The pages plot-3 and plot-4 of 2-results.drawio.xml keep the slide name "plot".'
+		'The slides plot-3 and plot-4 of 2-results.drawio.xml keep the slide name "plot".'
 	);
 
 	// Rename slide and Delete slide on the part of the slide in the drawing leave the pages of the
@@ -274,7 +274,7 @@ test("a change of the steps of a slide that runs on from the section file before
 	);
 	assert.equal(
 		moves.deleteSlide(before, "plot-1").warnings.find((warning) => warning.kind === "runsOn").text,
-		'The page plot-3 of 2-b.drawio.xml keeps the slide name "plot".'
+		'The slide plot-3 of 2-b.drawio.xml keeps the slide name "plot".'
 	);
 });
 
@@ -478,7 +478,7 @@ test("the items of the menu of a step and of a hidden page give their pages and 
 	}
 });
 
-test("Hide step followed by Show page gives the names back", () => {
+test("Hide step followed by Show slide gives the names back", () => {
 	const deck = deckOf([["1-a", ["plot-1", "plot-2", "plot-3"]]]);
 	const hiddenStep = moves.hideStep(deck, "plot-2");
 	assert.deepEqual(outcome(hiddenStep).names, ["plot-1", "plot-2-hide", "plot-2"]);
@@ -528,18 +528,18 @@ test("Rename slide, Hide slide and Delete slide leave out the name of their own 
 	assert.equal(deleted.asks, true);
 	assert.equal(
 		deleted.warnings[0].text,
-		'The page "thanks-1" of 2-end.drawio.xml links to the page "table-1", which the deck would no longer show.'
+		'The slide "thanks-1" of 2-end.drawio.xml links to the slide "table-1", which the deck would no longer show.'
 	);
 	assert.equal(
 		deleted.warnings[1].text,
-		'The page "summary-1" links to the page "table-2", which the deck would no longer show.'
+		'The slide "summary-1" links to the slide "table-2", which the deck would no longer show.'
 	);
 	// The link of table-1 to table-2 leaves with both pages, so only a hide of table-2 names it.
 	assert.deepEqual(
 		moves.hideStep(linked, "table-2").warnings.map((warning) => warning.text),
 		[
-			'The page "summary-1" links to the page "table-2", which the deck would no longer show.',
-			'The page "table-1" links to the page "table-2", which the deck would no longer show.',
+			'The slide "summary-1" links to the slide "table-2", which the deck would no longer show.',
+			'The slide "table-1" links to the slide "table-2", which the deck would no longer show.',
 		]
 	);
 	assert.deepEqual(outcome(moves.deleteSlide(linked, "plot-1")).warnings, []);
@@ -547,8 +547,8 @@ test("Rename slide, Hide slide and Delete slide leave out the name of their own 
 	assert.deepEqual(
 		moves.hideSlide(linked, "table-1").warnings.map((warning) => warning.text),
 		[
-			'The page "thanks-1" of 2-end.drawio.xml links to the page "table-1", which the deck would no longer show.',
-			'The page "summary-1" links to the page "table-2", which the deck would no longer show.',
+			'The slide "thanks-1" of 2-end.drawio.xml links to the slide "table-1", which the deck would no longer show.',
+			'The slide "summary-1" links to the slide "table-2", which the deck would no longer show.',
 		]
 	);
 });

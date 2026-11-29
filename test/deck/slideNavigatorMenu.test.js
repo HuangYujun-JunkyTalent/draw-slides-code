@@ -99,7 +99,7 @@ const SLIDE_ITEMS = [
 	"Make steps of the slide before",
 	"Delete slide",
 	"Hide steps",
-	"Page",
+	"Slide tab",
 ];
 const STEP_ITEMS = [
 	"Duplicate step",
@@ -109,9 +109,9 @@ const STEP_ITEMS = [
 	"Split into a new slide here…",
 	"Hide step",
 	"Delete step",
-	"Page",
+	"Slide tab",
 ];
-const HIDDEN_ITEMS = ["Show page", "Duplicate page", "Delete page", "Page"];
+const HIDDEN_ITEMS = ["Show slide", "Duplicate hidden slide", "Delete hidden slide", "Slide tab"];
 
 for (const theme of ["kennedy", "simple", "min", "sketch"]) {
 	test(`in the theme ${theme}, a right click on a slide, a step, a hidden page and a gray row shows the items of its kind and selects the page of a row of the drawing`, async (t) => {
@@ -137,7 +137,7 @@ for (const theme of ["kennedy", "simple", "min", "sketch"]) {
 				"Move down",
 				"-Make steps of the slide before",
 				"Delete slide",
-				"Page",
+				"Slide tab",
 			]);
 			assert.deepEqual(await shown("results-1"), ["Open at this slide"]);
 			assert.equal((await state(editorPage)).current, "intro-1");
@@ -261,7 +261,7 @@ const ITEMS = [
 	},
 	{
 		row: "aside-1-hide",
-		labels: ["Show page"],
+		labels: ["Show slide"],
 		warning: ['The name "plot" would start slides', "Show"],
 		ids: NAMES,
 		names: ["intro-1", "plot-1", "plot-2", "aside-1", "plot-1", "table-1", "table-2", "summary-1"],
@@ -269,14 +269,14 @@ const ITEMS = [
 	},
 	{
 		row: "aside-1-hide",
-		labels: ["Duplicate page"],
+		labels: ["Duplicate hidden slide"],
 		ids: ["intro-1", "plot-1", "plot-2", "aside-1-hide", null, "plot-3", "table-1", "table-2", "summary-1"],
 		names: ["intro-1", "plot-1", "plot-2", "aside-1-hide", "aside-new-1-hide", "plot-3", "table-1", "table-2", "summary-1"],
 		current: "aside-new-1-hide",
 	},
 	{
 		row: "aside-1-hide",
-		labels: ["Delete page"],
+		labels: ["Delete hidden slide"],
 		ids: ["intro-1", "plot-1", "plot-2", "plot-3", "table-1", "table-2", "summary-1"],
 		names: ["intro-1", "plot-1", "plot-2", "plot-3", "table-1", "table-2", "summary-1"],
 	},
@@ -339,7 +339,7 @@ test("Insert slide after inserts the layout after the last step of the slide, an
 	});
 });
 
-test("Delete slide, Delete step and Delete page are disabled when their pages are every page of the file, and Cancel in a warning leaves the pages", async (t) => {
+test("Delete slide, Delete step and Delete hidden slide are disabled when their pages are every page of the file, and Cancel in a warning leaves the pages", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		await start(editorPage, drawing(page("plot-1", cells("plot-1")), page("plot-2", cells("plot-2"))), outlineOf(["plot-1", "plot-2"]));
 		await openMenuOf(editorPage, "plot-1");
@@ -351,12 +351,12 @@ test("Delete slide, Delete step and Delete page are disabled when their pages ar
 
 		await start(editorPage, drawing(page("aside-1-hide", cells("aside-1-hide"))), outlineOf(["aside-1-hide"]));
 		await openMenuOf(editorPage, "aside-1-hide");
-		assert.ok((await menuItems(editorPage)).includes("-Delete page"));
+		assert.ok((await menuItems(editorPage)).includes("-Delete hidden slide"));
 		await editorPage.keyboard.press("Escape");
 
 		await start(editorPage);
 		await openMenuOf(editorPage, "aside-1-hide");
-		await choose(editorPage, "Show page");
+		await choose(editorPage, "Show slide");
 		await pressInDialog(editorPage, "Cancel");
 		assert.deepEqual(await state(editorPage), { pages: NAMES, current: "aside-1-hide", undos: 0, redos: 0 });
 	});
@@ -377,18 +377,18 @@ test("Delete slide and Hide slide name the links of the drawing and of the other
 		await openMenuOf(editorPage, "table-1");
 		await choose(editorPage, "Delete slide");
 		const text = await dialog(editorPage).textContent();
-		assert.match(text, /The page "results-1" of 2-results\.drawio\.xml links to the page "table-1", which the deck would no longer show\./);
-		assert.match(text, /The page "summary-1" links to the page "table-2", which the deck would no longer show\./);
+		assert.match(text, /The slide "results-1" of 2-results\.drawio\.xml links to the slide "table-1", which the deck would no longer show\./);
+		assert.match(text, /The slide "summary-1" links to the slide "table-2", which the deck would no longer show\./);
 		assert.doesNotMatch(text, /appendix/);
-		assert.doesNotMatch(text, /The page "table-1" links/);
+		assert.doesNotMatch(text, /The slide "table-1" links/);
 		await pressInDialog(editorPage, "Cancel");
 		assert.deepEqual((await state(editorPage)).pages, NAMES);
 
 		await openMenuOf(editorPage, "table-1");
 		await choose(editorPage, "Hide slide");
 		const hideText = await dialog(editorPage).textContent();
-		assert.match(hideText, /The page "summary-1" links to the page "table-2"/);
-		assert.doesNotMatch(hideText, /The page "table-1" links/);
+		assert.match(hideText, /The slide "summary-1" links to the slide "table-2"/);
+		assert.doesNotMatch(hideText, /The slide "table-1" links/);
 		await pressInDialog(editorPage, "Hide");
 		assert.deepEqual((await state(editorPage)).pages.slice(5, 7), ["table-1-hide", "table-2-hide"]);
 	});
@@ -523,14 +523,14 @@ test("Hide steps and Show steps hide and show the steps of the slide, and the su
 		assert.equal(await rowOf(editorPage, "plot-2").count(), 1);
 
 		await openMenuOf(editorPage, "plot-2");
-		await itemOf(editorPage, "Page").hover();
+		await itemOf(editorPage, "Slide tab").hover();
 		const submenu = await editorPage.evaluate(() =>
 			[...document.querySelectorAll("div.mxPopupMenu")]
 				.map((div) => [...div.querySelectorAll("tr[role=menuitem]")].map((row) => row.cells[1].textContent))
-				.find((labels) => !labels.includes("Page"))
+				.find((labels) => !labels.includes("Slide tab"))
 		);
-		assert.equal(submenu.length, 3);
-		await choose(editorPage, "Page", submenu.find((label) => label.startsWith("Duplicate")));
+		assert.deepEqual(submenu, ["Rename…", "Duplicate", "Remove"]);
+		await choose(editorPage, "Slide tab", "Duplicate");
 		const after = await state(editorPage);
 		assert.equal(after.pages.length, NAMES.length + 1);
 		assert.equal(after.pages[3], "Copy of plot-2");
@@ -540,7 +540,7 @@ test("Hide steps and Show steps hide and show the steps of the slide, and the su
 test("in a drawing without an outline, the menu leaves out the items that rename pages", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		await openMenuOf(editorPage, "plot-2");
-		assert.deepEqual(await menuItems(editorPage), ["Delete step", "Page"]);
+		assert.deepEqual(await menuItems(editorPage), ["Delete step", "Slide tab"]);
 		await editorPage.keyboard.press("Escape");
 		await openMenuOf(editorPage, "table-1");
 		assert.deepEqual(await menuItems(editorPage), [
@@ -550,7 +550,7 @@ test("in a drawing without an outline, the menu leaves out the items that rename
 			"Move down",
 			"Delete slide",
 			"Hide steps",
-			"Page",
+			"Slide tab",
 		]);
 	}, { outline: null });
 });

@@ -761,7 +761,7 @@ test("the rows of the other section files are gray with a box for the preview of
 		assert.match(headerText, /Unsaved changes in 1-opening/);
 		assert.match(
 			headerText,
-			/2-results\.drawio\.xml is not in the form that the editor writes, so a click on a page changes the file\. DrawSlidesCode: Normalize Section Files writes the form\./
+			/2-results\.drawio\.xml is not in the form that the editor writes, so the first edit of a slide writes that slide in that form\. DrawSlidesCode: Normalize Section Files writes the form\./
 		);
 		assert.equal(await editorPage.evaluate(() => document.querySelector(".slide-nav-list").scrollTop), 0);
 

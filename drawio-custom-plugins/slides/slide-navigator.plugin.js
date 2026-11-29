@@ -52,10 +52,11 @@
 // the layouts of the templates that insert-slide.plugin.js gives through its global function
 // drawSlidesCodeAddSlideMenu, and Duplicate slide, Rename slide, Hide slide, Move up, Move down,
 // Make steps of the slide before, Delete slide and Hide steps or Show steps.  A step offers
-// Duplicate step, Move step up, Move step down, Split into a new slide here, Hide step and Delete
-// step, and a hidden page offers Show page, Duplicate page and Delete page.  Each of these rows
-// also offers the submenu Page with Rename Page, Duplicate Page and Remove Page of draw.io.  A gray
-// row offers Open at this slide.  slideMoves() gives the pages and the names after each operation,
+// Duplicate step, Rename slide, Move step up, Move step down, Split into a new slide here, Hide
+// step and Delete step, and a hidden page offers Show slide, Duplicate hidden slide and Delete
+// hidden slide.  Each of these rows also offers the submenu Slide tab with Rename, Duplicate and
+// Remove, which are Rename Page, Duplicate Page and Remove Page of draw.io, because every text of
+// the list and its menus calls a page a slide.  A gray row offers Open at this slide.  slideMoves() gives the pages and the names after each operation,
 // and an item is disabled where it gives no change.  An operation that gives a warning, such as a
 // link to a page that it removes or hides, asks first in a dialog, and each operation is one edit
 // of the undo history.  In a drawing without an outline, the items that rename pages are left out.
@@ -487,7 +488,8 @@ Draw.loadPlugin(function (ui) {
     if (numbered.outOfForm.length > 0) {
       lines.push('⚠ ' + numbered.outOfForm.map(fileName).join(', ') +
         (numbered.outOfForm.length == 1 ? ' is' : ' are') + ' not in the form that the editor ' +
-        'writes, so a click on a page changes the file. DrawSlidesCode: Normalize Section Files ' +
+        'writes, so the first edit of a slide writes that slide in that form. DrawSlidesCode: ' +
+        'Normalize Section Files ' +
         'writes the form.');
       titles = titles.concat(numbered.outOfForm);
     }
@@ -554,7 +556,7 @@ Draw.loadPlugin(function (ui) {
       row.classList.add('slide-nav-other');
       row.setAttribute('data-file', entry.file);
       row.setAttribute('title', entry.name + '\nIn ' + fileName(entry.file) +
-        ', as saved. A click opens the file at this page.');
+        ', as saved. A click opens the file at this slide.');
     } else {
       row.setAttribute('title', entry.name + (numbering() != null && saved == null ?
         '\nNot in the saved section file' : ''));
@@ -1263,7 +1265,7 @@ Draw.loadPlugin(function (ui) {
     markCurrent(true);
   }
 
-  var CHANGED_PAGES = 'The pages of the drawing changed in the meantime, so nothing changed.';
+  var CHANGED_PAGES = 'The slides of the drawing changed in the meantime, so nothing changed.';
 
   // Runs the change that compute gives for the deck of now, once the pages of the drawing still
   // have the signature expected.  A change with a warning that asks waits for the dialog of its
@@ -1503,8 +1505,13 @@ Draw.loadPlugin(function (ui) {
   // A right click on a row, or a key of the menu, opens the menu of the operations on its slide,
   // its step or its page.
 
-  // The items of draw.io that act on the current page alone, in the submenu Page.
-  var PAGE_ITEMS = ['renamePage', 'duplicatePage', 'removePage'];
+  // The items of draw.io that act on the current page alone, in the submenu Slide tab, each under a
+  // label that calls the page a slide tab.
+  var PAGE_ITEMS = [
+    {key: 'renamePage', label: 'Rename…'},
+    {key: 'duplicatePage', label: 'Duplicate'},
+    {key: 'removePage', label: 'Remove'}
+  ];
 
   // The ids of the pages that the text links to, each once, as pageLinkTargets of page-links.js
   // reads them, or none without that script.
@@ -1574,9 +1581,9 @@ Draw.loadPlugin(function (ui) {
       {label: 'Delete step', change: 'deleteStep', button: 'Delete', linked: true}
     ],
     hidden: [
-      {label: 'Show page', change: 'showPage', button: 'Show', renames: true},
-      {label: 'Duplicate page', change: 'duplicatePage', button: 'Duplicate'},
-      {label: 'Delete page', change: 'deletePage', button: 'Delete'}
+      {label: 'Show slide', change: 'showPage', button: 'Show', renames: true},
+      {label: 'Duplicate hidden slide', change: 'duplicatePage', button: 'Duplicate'},
+      {label: 'Delete hidden slide', change: 'deletePage', button: 'Delete'}
     ]
   };
 
@@ -1654,9 +1661,11 @@ Draw.loadPlugin(function (ui) {
     }
 
     menu.addSeparator();
-    var pageMenu = menu.addItem('Page', null, null, null, null, isEnabled);
+    var pageMenu = menu.addItem('Slide tab', null, null, null, null, isEnabled);
 
-    ui.menus.addMenuItems(menu, PAGE_ITEMS, pageMenu);
+    PAGE_ITEMS.forEach(function (item) {
+      ui.menus.addMenuItem(menu, item.key, pageMenu, null, null, item.label);
+    });
   }
 
   // The menu of a row that shows, as {menu, key, close}, or null.

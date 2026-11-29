@@ -386,7 +386,7 @@ function slideMoves(nameRules) {
     }).map(function (problem) {
       return warning('steps', problemKey(problem), 'Slide ' + problem.number + ', ' +
         quoted(problem.name) + ', would have the steps ' + listed(problem.steps.map(String)) +
-        ' in page order, where 1 to ' + problem.steps.length + ' is expected.');
+        ' in the order of the list, where 1 to ' + problem.steps.length + ' is expected.');
     });
   }
 
@@ -453,7 +453,7 @@ function slideMoves(nameRules) {
         var several = bySection[section].length > 1;
 
         found.push(warning('runsOn', section + '\u0000' + number, 'The ' +
-          (several ? 'pages ' : 'page ') + listed(bySection[section]) + ' of ' +
+          (several ? 'slides ' : 'slide ') + listed(bySection[section]) + ' of ' +
           fileName(deck.sections[section]) + (several ? ' keep' : ' keeps') + ' the slide name ' +
           quoted(entries[0].slideName) + '.'));
       });
@@ -476,9 +476,9 @@ function slideMoves(nameRules) {
     return (deck.links || []).filter(function (link) {
       return link.target in gone && (link.file != null || shownAfter[link.pageId]);
     }).map(function (link) {
-      return warning('links', link.target + '\u0000' + link.file + '\u0000' + link.page, 'The page ' +
+      return warning('links', link.target + '\u0000' + link.file + '\u0000' + link.page, 'The slide ' +
         quoted(link.page) + (link.file != null ? ' of ' + String(link.file).split('/').pop() : '') +
-        ' links to the page ' + quoted(gone[link.target]) + ', which the deck would no longer show.');
+        ' links to the slide ' + quoted(gone[link.target]) + ', which the deck would no longer show.');
     });
   }
 
@@ -697,7 +697,7 @@ function slideMoves(nameRules) {
     }
 
     if (block.kind == 'hidden') {
-      place.label = afterTitle != null ? 'hidden page after ' + afterTitle : 'hidden page first';
+      place.label = afterTitle != null ? 'hidden slide after ' + afterTitle : 'hidden slide first';
     } else if (target == null) {
       place.label = (place.needsName ? 'new slide' : 'slide') +
         (afterTitle != null ? ' after ' + afterTitle : ', first');

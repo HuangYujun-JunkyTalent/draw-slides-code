@@ -277,31 +277,31 @@ The items depend on the kind of the row.
 
 | row | items |
 |---|---|
-| a slide | *Insert slide after*, *Duplicate slide*, *Rename slide…*, *Hide slide*, *Move up*, *Move down*, *Make steps of the slide before*, *Delete slide*, *Hide steps* or *Show steps* for a slide with steps, *Page* |
-| a step | *Duplicate step*, *Rename slide…*, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step*, *Delete step*, *Page* |
-| a hidden page | *Show page*, *Duplicate page*, *Delete page*, *Page* |
+| a slide | *Insert slide after*, *Duplicate slide*, *Rename slide…*, *Hide slide*, *Move up*, *Move down*, *Make steps of the slide before*, *Delete slide*, *Hide steps* or *Show steps* for a slide with steps, *Slide tab* |
+| a step | *Duplicate step*, *Rename slide…*, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step*, *Delete step*, *Slide tab* |
+| a hidden page | *Show slide*, *Duplicate hidden slide*, *Delete hidden slide*, *Slide tab* |
 | a gray row of another section file | *Open at this slide* |
 
 An item acts on every page of the slide, its steps, the hidden pages between them and the hidden pages of its slide name after its last step, or on the page of a step or of a hidden page.
 
 - *Insert slide after* offers the layouts of the templates, as *Insert slide* of the menu *Insert* does, and inserts the copy after the last step of the slide.
 - *Duplicate slide* inserts a copy of the slide after its last step, under the slide name followed by `-new`, or `-new2` and the next free number when the deck already has that name.
-  A hidden page of another slide name between the steps takes a slide name that no page of the deck has, as *Duplicate page* gives it.
+  A hidden page of another slide name between the steps takes a slide name that no page of the deck has, as *Duplicate hidden slide* gives it.
   A link between two pages of the slide leads between their copies in the copy.
 - *Rename slide…* asks the new slide name, and each page of the slide keeps its step and its `-hide`.
   On a step it renames the slide of the step, and its dialog warns that the main slide and all its steps take the new name.
   It is disabled for a slide that starts in the section file before.
   A hidden page of another slide name between the steps keeps its name.
-- *Hide slide* and *Hide step* append `-hide` to the pages, and *Show page* removes it.
+- *Hide slide* and *Hide step* append `-hide` to the pages, and *Show slide* removes it.
 - *Move up* and *Move down* move the slide past the whole slide above or below it in the section file, and *Move step up* and *Move step down* swap the step with the step before or after it.
 - *Make steps of the slide before* renames the pages of the slide as the last steps of the slide above it, as a drop in the right half below that slide does.
 - *Split into a new slide here…* asks the name of a new slide, and the step and the later steps of its slide take that name with the steps 1, 2 and so on.
   The dialog stays open while the name is the slide name of the step.
-- *Delete slide*, *Delete step* and *Delete page* remove the pages, and they are disabled when the pages are every page of the section file.
+- *Delete slide*, *Delete step* and *Delete hidden slide* remove the pages, and they are disabled when the pages are every page of the section file.
 - *Duplicate step* inserts a copy of the step as the next step, and the later steps of the slide move up by one.
-- *Duplicate page* inserts a copy of the hidden page after it, hidden under a slide name that no page of the deck has.
+- *Duplicate hidden slide* inserts a copy of the hidden page after it, hidden under a slide name that no page of the deck has.
 - *Hide steps* and *Show steps* hide and show the step rows, as the triangle of the slide does.
-- *Page* holds *Rename Page...*, *Duplicate Page* and *Remove Page* of draw.io, which act on the selected page and keep the page names as draw.io gives them.
+- *Slide tab* holds *Rename…*, *Duplicate* and *Remove*, the items *Rename Page...*, *Duplicate Page* and *Remove Page* of draw.io, which act on the selected page and keep the page names as draw.io gives them.
 - *Open at this slide* opens the section file of a gray row at its page, as a click on the row does.
 
 An item renames the pages of each slide whose pages or order it changes to `<slide name>-<step>`, as a drop does.
@@ -322,7 +322,8 @@ The list numbers the deck as saved on disk, as the section on the slide number b
 A slide row shows its number while its saved number keeps the order of the most rows, so a slide moved since the last save shows no number, and the slides that it passed keep theirs.
 While a section file of the deck has unsaved changes, the header of the list names the file, such as `⚠ Unsaved changes in 1-opening.drawio.xml. The numbers count the saved section files.`
 A deck that the build cannot read, such as one with two section files of one number, shows the reason in the header and the rows of the section file in the editor alone.
-While the last build found a section file out of the form that the editor writes, the header names the file and the command *Normalize Section Files*, because a click on a page of that file changes the file, as the section on that command below says.
+While the last build found a section file out of the form that the editor writes, the header names the file and the command *Normalize Section Files*, because the first edit of a page of that file writes the page in that form, as the section on that command below says.
+The header then reads `⚠ 2-results.drawio.xml is not in the form that the editor writes, so the first edit of a slide writes that slide in that form. DrawSlidesCode: Normalize Section Files writes the form.`
 A drawing outside the section files of a deck, such as a template, shows its pages in the list, with neither numbers nor sections.
 
 ## The undo history holds the edits of a drawing, and a switch of pages is no step of it
