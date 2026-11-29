@@ -272,6 +272,9 @@ test("over the steps that run on from the section file before, both halves of th
 	// The steps that run on are step rows of the drawing.
 	assert.equal(moves.blockOf(deck, "plot-3").kind, "step");
 	assert.equal(moves.moveStepUp(deck, "plot-3"), null);
+	// Their slide starts in the file before, so Rename slide on them would split it between files.
+	assert.equal(moves.slideStartOf(deck, "plot-3"), null);
+	assert.equal(moves.renameSlide(deck, "plot-4", "curve"), null);
 });
 
 test("a new slide takes a name that no page of the deck has, and a name that ends in digits stays the slide name", () => {
@@ -325,6 +328,9 @@ test("the items of the menu of a slide row give their pages, names and warnings"
 		warnings: [],
 	});
 	assert.equal(moves.renameSlide(EXAMPLE, "plot-1", "plot"), null);
+	// On a step, Rename slide renames the slide of the step, and a hidden page has no slide to rename.
+	assert.deepEqual(outcome(moves.renameSlide(EXAMPLE, "plot-3", "curve")), outcome(moves.renameSlide(EXAMPLE, "plot-1", "curve")));
+	assert.equal(moves.renameSlide(EXAMPLE, "aside-1-hide", "curve"), null);
 	assert.deepEqual(outcome(moves.renameSlide(EXAMPLE, "plot-1", "intro")).warnings, ["joins"]);
 
 	assert.deepEqual(outcome(moves.hideSlide(EXAMPLE, "table-1")), {
@@ -368,7 +374,8 @@ test("the items of the menu of a slide row give their pages, names and warnings"
 		assert.equal(moves[item](EXAMPLE, "aside-1-hide"), null, item);
 	}
 	assert.equal(moves.insertSlide(EXAMPLE, "plot-2", "title-1"), null);
-	assert.equal(moves.renameSlide(EXAMPLE, "plot-2", "curve"), null);
+	// Rename slide, which a step row offers as well, renames the slide of the step.
+	assert.equal(moves.renameSlide(EXAMPLE, "plot-2", "curve").pages[1].name, "curve-1");
 });
 
 test("the items of the menu of a step and of a hidden page give their pages and names", () => {

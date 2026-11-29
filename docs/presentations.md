@@ -276,7 +276,7 @@ The items depend on the kind of the row.
 | row | items |
 |---|---|
 | a slide | *Insert slide after*, *Duplicate slide*, *Rename slide…*, *Hide slide*, *Move up*, *Move down*, *Make steps of the slide before*, *Delete slide*, *Hide steps* or *Show steps* for a slide with steps, *Page* |
-| a step | *Duplicate step*, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step*, *Delete step*, *Page* |
+| a step | *Duplicate step*, *Rename slide…*, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step*, *Delete step*, *Page* |
 | a hidden page | *Show page*, *Duplicate page*, *Delete page*, *Page* |
 | a gray row of another section file | *Open at this slide* |
 
@@ -287,6 +287,7 @@ An item acts on every page of the slide, its steps and the hidden pages between 
   A hidden page of another slide name between the steps takes a slide name that no page of the deck has, as *Duplicate page* gives it.
   A link between two pages of the slide leads between their copies in the copy.
 - *Rename slide…* asks the new slide name, and each page of the slide keeps its step and its `-hide`.
+  On a step it renames the slide of the step, and it is disabled for a slide that starts in the section file before.
   A hidden page of another slide name between the steps keeps its name.
 - *Hide slide* and *Hide step* append `-hide` to the pages, and *Show page* removes it.
 - *Move up* and *Move down* move the slide past the whole slide above or below it in the section file, and *Move step up* and *Move step down* swap the step with the step before or after it.

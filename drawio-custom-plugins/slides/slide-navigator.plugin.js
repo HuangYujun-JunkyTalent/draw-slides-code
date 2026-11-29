@@ -1482,6 +1482,7 @@ Draw.loadPlugin(function (ui) {
     ],
     step: [
       {label: 'Duplicate step', change: 'duplicateStep', button: 'Duplicate', renames: true},
+      {label: 'Rename slide…', named: 'renameSlide', button: 'Rename', renames: true},
       {label: 'Move step up', change: 'moveStepUp', button: 'Move', renames: true},
       {label: 'Move step down', change: 'moveStepDown', button: 'Move', renames: true},
       {label: 'Split into a new slide here…', named: 'splitSlide', button: 'Split', renames: true},

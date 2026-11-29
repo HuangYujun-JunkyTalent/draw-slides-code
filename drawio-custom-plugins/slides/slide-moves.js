@@ -878,8 +878,37 @@ function slideMoves(nameRules) {
   // Rename slide: each shown page of the slide, and each hidden page between them of the slide
   // name of the slide, takes the new slide name, keeping its step and its -hide.  A hidden page of
   // another slide name keeps its name.
+  // The id of the first page of the slide of the shown page of the id, in the drawing, or null for a
+  // slide that starts in the section file before or for a hidden page.
+  function slideStartOf(deck, id) {
+    var pages = drawingPages(deck);
+    var index = indexOfId(pages, id);
+
+    if (index < 0) {
+      return null;
+    }
+
+    var view = survey(deck, pages);
+    var entry = view.drawing[index];
+
+    if (entry.hidden) {
+      return null;
+    }
+
+    for (var before = index; before >= 0; before--) {
+      var other = view.drawing[before];
+
+      if (!other.hidden && other.number == entry.number && other.starts) {
+        return pages[before].id;
+      }
+    }
+
+    return null;
+  }
+
+  // Renames the slide of the page of the id, the first page of the slide or one of its steps.
   function renameSlide(deck, id, name) {
-    var block = blockOfKind(deck, id, 'slide');
+    var block = blockOfKind(deck, slideStartOf(deck, id), 'slide');
 
     if (block == null || deck.plain || name == null || name === '' || name == block.slideName) {
       return null;
@@ -1160,6 +1189,7 @@ function slideMoves(nameRules) {
     insertSlide: insertSlide,
     duplicateSlide: duplicateSlide,
     renameSlide: renameSlide,
+    slideStartOf: slideStartOf,
     hideSlide: hideSlide,
     moveSlideUp: moveSlideUp,
     moveSlideDown: moveSlideDown,

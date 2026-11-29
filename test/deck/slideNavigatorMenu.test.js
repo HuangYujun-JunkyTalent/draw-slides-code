@@ -103,6 +103,7 @@ const SLIDE_ITEMS = [
 ];
 const STEP_ITEMS = [
 	"Duplicate step",
+	"Rename slide…",
 	"Move step up",
 	"Move step down",
 	"Split into a new slide here…",
@@ -172,6 +173,14 @@ const ITEMS = [
 		ids: NAMES,
 		names: ["intro-1", "plot-1", "plot-2", "aside-1-hide", "plot-3", "tables-1", "tables-2", "summary-1"],
 		current: "tables-1",
+	},
+	{
+		row: "plot-3",
+		labels: ["Rename slide…"],
+		name: ["plot", "plots"],
+		ids: NAMES,
+		names: ["intro-1", "plots-1", "plots-2", "aside-1-hide", "plots-3", "table-1", "table-2", "summary-1"],
+		current: "plots-3",
 	},
 	{
 		row: "table-1",
