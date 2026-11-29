@@ -266,7 +266,7 @@ Cancel leaves the file as it was.
 The drop is one edit of the undo history, so one Undo takes back the move and the new names, and it shows the moved slide.
 A link to a page leads to the page by its id, so it still leads there after a drop.
 A drop changes the order and the names of the pages and no other text of a section file in the form of the editor.
-In a file out of that form, the save writes the other pages in that form as well, as after any edit, and the dialog of a drop with a warning says so.
+In a file out of that form, the other pages keep their text as well.
 In a drawing outside the section files of a deck, such as a template, and in a deck whose outline holds a problem, a drop moves the pages without new names, and both halves drop the row as a slide.
 
 A right click on a row opens a menu of the operations on its slide, its step or its page, and first selects the page of a row of the section file in the editor.

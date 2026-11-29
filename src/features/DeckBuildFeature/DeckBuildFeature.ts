@@ -735,7 +735,7 @@ export class DeckBuildFeature {
 					modal: true,
 					detail: `${fileList(
 						writable
-					)}. The editor would write this form at the first selection of a page or the first save. The cells, their geometry and their text stay as they are.`,
+					)}. The editor would write this form for each page at its first edit. The cells, their geometry and their text stay as they are.`,
 				},
 				writeButton
 			);

@@ -522,7 +522,8 @@ test("an outline that arrives during a drag builds the rows once the drag ends",
 
 test("a drop changes no page of the text of the file apart from the order and the names, and its undo gives back the text byte for byte", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
-		// Each page shown once and an edit give the text in the form of the editor.
+		// Each page shown once and an edit of the first page, which writes that page alone in the form of
+		// the editor, so that the drop runs on a file whose other pages keep their stored text.
 		await editorPage.evaluate(() => {
 			const ui = window.testUi;
 			for (const each of ui.pages.slice()) {

@@ -15,16 +15,18 @@
 // titleOf of slide-name-rules.js reads from the page name, as the build names the slide.  The
 // later steps of the slide are indented under it and shown, and the triangle before the slide
 // collapses them.  The steps of a slide that runs on from the section file before sit under its
-// row there, as the build numbers them.  A page whose name ends in -hide is a short gray row.  The
-// section of the drawing heads its slides, a backup section included.  The numbers come from
-// deckNumbering() of deck-numbering.js, the numbering of the deck as saved on disk, so a page that
-// the saved section file lacks shows no number.  A slide row of the drawing shows its number while
+// row there, as the build numbers them.  A page whose name ends in -hide shows its preview faded
+// under a gray title, and the pages of a hidden slide after its first one, a hidden page between
+// two steps of a slide and a hidden page of its slide name after its last step are indented as
+// steps.  The section of the drawing heads its slides, a backup section included.  The numbers
+// come from deckNumbering() of deck-numbering.js, the numbering of the deck as saved on disk, so a
+// page that the saved section file lacks shows no number.  A slide row of the drawing shows its number while
 // its page starts a slide in the saved deck and its saved number keeps the order of the most rows,
 // so a slide moved since the save shows no number.  A drawing that receives no outline,
 // such as a template, shows its rows alone, with neither numbers nor a section.  The header of
 // the list warns while a section file of the deck has unsaved changes, because the numbers then
 // leave those changes out, and while a section file is not in the form that the editor writes,
-// because a click on one of its pages then changes the file.
+// because the first edit of one of its pages then writes that page in that form.
 //
 // A click on a row selects its page, as a click on its page tab does, and the list follows the
 // current page.  The keys up and down select the page of the row above or below while the list
@@ -891,8 +893,7 @@ Draw.loadPlugin(function (ui) {
     var section = numbered != null && numbered.problem == null ? numbered.currentSection : null;
 
     if (section == null) {
-      return {sections: [{name: '', file: null, pages: pages}], current: 0, plain: true,
-        outOfForm: false, links: []};
+      return {sections: [{name: '', file: null, pages: pages}], current: 0, plain: true, links: []};
     }
 
     return {
@@ -907,7 +908,6 @@ Draw.loadPlugin(function (ui) {
       }),
       current: numbered.sections.indexOf(section),
       plain: false,
-      outOfForm: numbered.outOfForm.indexOf(section.file) >= 0,
       links: []
     };
   }

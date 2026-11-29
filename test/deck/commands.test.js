@@ -433,7 +433,7 @@ test("the command Normalize Section Files writes the section files out of the fo
 	);
 	assert.match(
 		question.detail,
-		/^sections.1-start\.drawio\.xml, sections.2-more\.drawio\.xml\. The editor would write this form/
+		/^sections.1-start\.drawio\.xml, sections.2-more\.drawio\.xml\. The editor would write this form for each page at its first edit/
 	);
 	assert.deepEqual(question.buttons, ["Write"]);
 	assert.equal(fs.readFileSync(first, "utf8"), firstText);

@@ -34,7 +34,6 @@
 //   current    the index of the section of the drawing
 //   plain      true in a drawing without an outline or whose outline holds a problem, which is one
 //              section of the pages of the drawing
-//   outOfForm  true while the section file of the drawing is out of the form of the editor
 //   links      the links to the pages of the drawing, each with target, the id of the page it
 //              leads to, page, the name of the page that holds it, file, the file of that page or
 //              null for a page of the drawing, and pageId, the id of that page of the drawing
@@ -53,9 +52,8 @@
 //   renames    the pages of the drawing whose name changes, each with its id, from and name
 //   select     the page to show after the change, as {id} for a page of the drawing or {index} for
 //              a new page, or null
-//   warnings   the warnings, each with kind, text and asks, which is false for a line that only
-//              accompanies the others, such as the one on a file out of form
-//   asks       whether a warning asks, so that the change waits for a dialog
+//   warnings   the warnings, each with kind and text
+//   asks       whether the change gives a warning, so that the change waits for a dialog
 //
 // The VS Code extension yujunhuang.drawslidescode loads this file from its own folder
 // drawio-custom-plugins/slides/ after slide-name-rules.js and before slide-navigator.plugin.js, as
@@ -502,15 +500,9 @@ function slideMoves(nameRules) {
     found.concat(linkWarnings(deck, before, shownAfter)).forEach(function (each) {
       if (!seen[each.kind + '\u0000' + each.key]) {
         seen[each.kind + '\u0000' + each.key] = true;
-        warnings.push({kind: each.kind, text: each.text, asks: true});
+        warnings.push({kind: each.kind, text: each.text});
       }
     });
-
-    if (deck.outOfForm && warnings.length > 0) {
-      warnings.push({kind: 'outOfForm', text: 'The section file is out of the form that the ' +
-        'editor writes, so the save writes its other pages in that form too, and an undo leaves ' +
-        'them so.', asks: false});
-    }
 
     return warnings;
   }
@@ -634,9 +626,7 @@ function slideMoves(nameRules) {
       renames: edits.renames,
       select: options.select || null,
       warnings: warnings,
-      asks: warnings.some(function (each) {
-        return each.asks;
-      })
+      asks: warnings.length > 0
     };
   }
 

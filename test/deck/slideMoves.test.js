@@ -553,12 +553,11 @@ test("Rename slide, Hide slide and Delete slide leave out the name of their own 
 	);
 });
 
-test("a change in a file out of the form of the editor says so beside the warnings that ask, and asks for no change alone", () => {
-	const outOfForm = { ...EXAMPLE, outOfForm: true };
-	const warned = dropAt(outOfForm, "table-1", 5, "right");
-	assert.deepEqual(outcome(warned).warnings, ["disappears", "outOfForm"]);
-	assert.equal(warned.warnings[1].asks, false);
-	assert.deepEqual(dropAt(outOfForm, "table-1", 1, "left").warnings, []);
+test("a change asks exactly when it gives a warning", () => {
+	const warned = dropAt(EXAMPLE, "table-1", 5, "right");
+	assert.deepEqual(outcome(warned).warnings, ["disappears"]);
+	assert.equal(warned.asks, true);
+	assert.equal(dropAt(EXAMPLE, "table-1", 1, "left").asks, false);
 });
 
 test("in a drawing without an outline a drop moves pages without renames, the right half gives no step, and the items that rename give nothing", () => {
