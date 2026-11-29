@@ -414,6 +414,34 @@ test("the previews of a drawing that opens start at once, because a load is no e
 	});
 });
 
+test("the pages of a hidden slide after its first one and a hidden last step are indented as steps", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await load(
+			editorPage,
+			drawing(
+				...["intro-1", "table-1-hide", "table-2-hide", "plot-1", "plot-2", "plot-3-hide", "aside-1-hide", "end-1"].map(
+					(name) => page(name, cells(name))
+				)
+			)
+		);
+		const levels = await editorPage.evaluate(() =>
+			Array.from(document.querySelectorAll(".slide-nav-row")).map(
+				(row) => row.getAttribute("data-page-id") + (row.classList.contains("slide-nav-step") ? " step" : "")
+			)
+		);
+		assert.deepEqual(levels, [
+			"intro-1",
+			"table-1-hide",
+			"table-2-hide step",
+			"plot-1",
+			"plot-2 step",
+			"plot-3-hide step",
+			"aside-1-hide",
+			"end-1",
+		]);
+	});
+});
+
 test("a hidden page of the drawing shows its preview faded under its gray title", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		await load(editorPage, drawing(page("first-1", cells("first-1")), page("aside-1-hide", cells("aside-1-hide"))));

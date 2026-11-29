@@ -356,7 +356,8 @@ Draw.loadPlugin(function (ui) {
   // null for a page of another section file, with that file, the id, the name, the numbered page
   // of the saved deck, its slide, its level and the key under which the triangle of its slide
   // keeps its state.  A hidden page between two steps of one slide sits among the steps, as the
-  // build counts it.
+  // build counts it, and so does a hidden page of the slide name of the row before it, so the pages
+  // of a hidden slide after its first one are indented as steps.
   function rowGroups(numbered) {
     var current = pageItems(numbered);
     var groups = (numbered != null && numbered.currentSection != null) ?
@@ -378,6 +379,7 @@ Draw.loadPlugin(function (ui) {
       group.entries = group.items.map(function (item, index) {
         var numberedPage = live.sections[groupIndex].pages[index];
         var entry = {
+          slideName: numberedPage.slideName,
           page: item.page,
           file: item.file,
           id: item.id,
@@ -413,6 +415,18 @@ Draw.loadPlugin(function (ui) {
     numberRows(all);
 
     all.forEach(function (entry, index) {
+      var before = (index > 0) ? all[index - 1] : null;
+
+      // A hidden page of the slide name of the row before it, such as the second page of a hidden
+      // slide or a hidden last step, is a step of the same slide.
+      if (entry.hidden && before != null && before.file == entry.file &&
+          before.slideName == entry.slideName) {
+        entry.slide = before.slide;
+        entry.level = 1;
+
+        return;
+      }
+
       if (entry.hidden) {
         for (var next = index + 1; next < all.length; next++) {
           if (!all[next].hidden) {

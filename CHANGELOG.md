@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - A hidden page of the section file in the editor shows its preview in the Slides list, faded, under its gray title, where its row held the title alone.
+  The pages of a hidden slide after its first one and a hidden last step are indented as steps.
 - The text of a section file changes only at an edit, so VS Code marks the file modified from an edit on and never after a look.
   Showing a page, a move or a new name of pages, the load and a merged change of the text keep the text of each page that is not in the form of the editor, such as a page that an agent wrote, where the first look at such a page marked the file modified.
   An edit writes its page alone in the form of the editor.
