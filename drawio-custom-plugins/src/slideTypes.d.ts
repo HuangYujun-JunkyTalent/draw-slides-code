@@ -9,7 +9,8 @@ declare type DrawSlidesCodeAction =
     | StyleUseAction
     | DeckOutlineAction
     | ExportNumbersAction
-    | SelectPageAction;
+    | SelectPageAction
+    | SectionPagesAction;
 
 /** The events that the slide plugins send the extension. */
 declare type DrawSlidesCodeEvent =
@@ -17,7 +18,8 @@ declare type DrawSlidesCodeEvent =
     | DeckStyleEditEvent
     | SlidePositionEvent
     | ExportNumbersEvent
-    | OpenSlideEvent;
+    | OpenSlideEvent
+    | SectionPagesEvent;
 
 /** The pages of the templates of a deck, for insert-slide.plugin.js. */
 declare interface SlideTemplatesAction {
@@ -232,6 +234,27 @@ declare type OpenSlideEvent = {
     /** The section file, relative to the deck folder, with "/", as the outline names it. */
     file: string;
 } & SlidePageTarget;
+
+/**
+ * The request of `slide-navigator.plugin.js` for the saved pages of rows of another section file
+ * that show in the Slides list, whose previews it draws from them.
+ */
+declare interface SectionPagesEvent {
+    event: "drawSlidesCodeSectionPages";
+    /** The section file, relative to the deck folder, with "/", as the outline names it. */
+    file: string;
+    pageIds: string[];
+}
+
+/**
+ * The saved pages of a section file that `slide-navigator.plugin.js` asked for, each with the text
+ * of its `<diagram>` in the file, leaving out the ids that the file does not hold.
+ */
+declare interface SectionPagesAction {
+    action: "drawSlidesCodeSectionPages";
+    file: string;
+    pages: { id: string; diagram: string }[];
+}
 
 /**
  * The page that the editor of a section file selects after a click on its row in the Slides list

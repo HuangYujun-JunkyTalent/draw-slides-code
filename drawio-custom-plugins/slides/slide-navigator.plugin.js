@@ -62,8 +62,11 @@
 // close: at a press outside it, at Escape, at a blur or a resize of the window, at a turn of the
 // wheel and when its row leaves the list.
 //
-// The slides of the other section files of the deck show in gray, without previews, in the order
-// of the sections, as the outline gives them from the files saved on disk.  A click on such a row
+// The slides of the other section files of the deck show in gray, in the order of the sections, as
+// the outline gives them from the files saved on disk.  Their previews draw their saved pages,
+// which the plugin asks the extension for with the event drawSlidesCodeSectionPages, the rows in
+// view of each file at once, and the extension answers with the action of the same name and the
+// text of the <diagram> of each page.  A new outline asks again.  A click on such a row
 // sends the extension the event drawSlidesCodeOpenSlide with the file and the page, and the
 // extension reveals or opens the editor of that file and sends it the action
 // drawSlidesCodeSelectPage.  The plugin keeps that selection until the editor has loaded its file,
@@ -115,6 +118,14 @@ Draw.loadPlugin(function (ui) {
   // The pages whose previews are compared with their pages again before they show.
   var unchecked = {};
   var inView = {};
+  // The rows of the other section files that show a preview, their entries and those in view, by
+  // the key of the row, and the text of the <diagram> of each saved page that the extension sent,
+  // with the keys asked for and not yet answered.
+  var otherRowsByKey = {};
+  var otherEntries = [];
+  var otherInView = {};
+  var otherPages = {};
+  var otherAsked = {};
   var imageCache = {};
   var settingsVersion = 0;
   var lastChange = 0;
@@ -191,18 +202,12 @@ Draw.loadPlugin(function (ui) {
         ' border: 1px solid light-dark(var(--border-color), var(--dark-border-color)); box-sizing: border-box; }',
       '.slide-nav-preview > img { display: block; width: 100%; height: 100%; }',
       '.slide-nav-title { padding-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
-      // A hidden page of the drawing shows its preview faded under a gray title, and a hidden page of
-      // another section file, which has no preview, is a short gray row.
+      // A hidden page shows its preview faded under a gray title.  The rows of the other section
+      // files show the previews of their saved pages under gray titles.
       '.slide-nav-hidden { color: gray; }',
       '.slide-nav-hidden .slide-nav-preview { opacity: 0.4; border-style: dashed; }',
       '.slide-nav-hidden .slide-nav-title { font-size: 11px; }',
-      '.slide-nav-hidden.slide-nav-other { align-items: center; height: 20px; padding-top: 0; padding-bottom: 0;' +
-        ' font-size: 11px; }',
-      '.slide-nav-hidden.slide-nav-other .slide-nav-body { overflow: hidden; text-overflow: ellipsis;' +
-        ' white-space: nowrap; }',
       '.slide-nav-other { color: gray; }',
-      '.slide-nav-row.slide-nav-other { align-items: center; }',
-      '.slide-nav-other .slide-nav-title { padding-top: 0; }',
       // While a drag runs, a dashed line down the middle of the list parts the half that drops as
       // a slide from the half that drops as a step, a bar above the list names the two halves and
       // lights the one of the place, and the half of the place is tinted.  A step place outlines
@@ -493,9 +498,15 @@ Draw.loadPlugin(function (ui) {
     }
   }
 
+  // The key of the preview of the entry: the id of a page of the drawing, and for a page of another
+  // section file the key of its row, which holds the file.
+  function previewKey(entry) {
+    return entry.page != null ? entry.id : 'file:' + entry.key;
+  }
+
   function showPreview(entry) {
-    var row = rowsById[entry.id];
-    var known = previews[entry.id];
+    var row = entry.page != null ? rowsById[entry.id] : otherRowsByKey[entry.key];
+    var known = previews[previewKey(entry)];
 
     if (row == null || row.preview == null || known == null || known.url == null) {
       return;
@@ -522,6 +533,8 @@ Draw.loadPlugin(function (ui) {
     var body = document.createElement('div');
     var saved = entry.saved;
     var isOther = entry.page == null;
+    // A page of another section file without an id cannot be asked for, so its row shows its title.
+    var hasPreview = !isOther || entry.id != null;
 
     row.className = 'slide-nav-row';
     row.setAttribute('role', 'option');
@@ -558,19 +571,20 @@ Draw.loadPlugin(function (ui) {
     if (entry.hidden) {
       row.classList.add('slide-nav-hidden');
 
-      if (isOther) {
-        mxUtils.write(body, entry.title + ' (hidden)');
-      } else {
+      var hiddenTitle = document.createElement('div');
+
+      hiddenTitle.className = 'slide-nav-title';
+      mxUtils.write(hiddenTitle, entry.title + ' (hidden)');
+
+      if (hasPreview) {
         var hiddenPreview = document.createElement('div');
-        var hiddenTitle = document.createElement('div');
 
         hiddenPreview.className = 'slide-nav-preview';
-        hiddenTitle.className = 'slide-nav-title';
-        mxUtils.write(hiddenTitle, entry.title + ' (hidden)');
         body.appendChild(hiddenPreview);
-        body.appendChild(hiddenTitle);
         row.preview = hiddenPreview;
       }
+
+      body.appendChild(hiddenTitle);
     } else {
       if (entry.level == 1) {
         mxUtils.write(number, 'step ' + entry.stepIndex);
@@ -595,7 +609,7 @@ Draw.loadPlugin(function (ui) {
       title.className = 'slide-nav-title';
       mxUtils.write(title, entry.title);
 
-      if (!isOther) {
+      if (hasPreview) {
         var preview = document.createElement('div');
 
         preview.className = 'slide-nav-preview';
@@ -627,12 +641,14 @@ Draw.loadPlugin(function (ui) {
 
   var observer = (typeof IntersectionObserver == 'function') ? new IntersectionObserver(function (records) {
     records.forEach(function (record) {
-      var id = record.target.getAttribute('data-page-id');
+      var isOther = record.target.classList.contains('slide-nav-other');
+      var seen = isOther ? otherInView : inView;
+      var id = record.target.getAttribute(isOther ? 'data-key' : 'data-page-id');
 
       if (record.isIntersecting) {
-        inView[id] = true;
+        seen[id] = true;
       } else {
-        delete inView[id];
+        delete seen[id];
       }
     });
     schedulePreviews(0);
@@ -660,6 +676,17 @@ Draw.loadPlugin(function (ui) {
       entriesByKey[entry.key] = entry;
 
       if (entry.page == null) {
+        if (entry.id != null && row.preview != null) {
+          otherRowsByKey[entry.key] = row;
+          showPreview(entry);
+
+          if (observer != null) {
+            observer.observe(row);
+          } else {
+            otherInView[entry.key] = true;
+          }
+        }
+
         return;
       }
 
@@ -692,6 +719,9 @@ Draw.loadPlugin(function (ui) {
     rowsById = {};
     entriesByKey = {};
     inView = {};
+    otherEntries = [];
+    otherRowsByKey = {};
+    otherInView = {};
 
     if (observer != null) {
       observer.disconnect();
@@ -701,6 +731,8 @@ Draw.loadPlugin(function (ui) {
     groups.forEach(function (group) {
       if (group.section == null || group.section.current) {
         entries = group.entries;
+      } else {
+        otherEntries = otherEntries.concat(group.entries);
       }
 
       if (group.section != null) {
@@ -1893,18 +1925,20 @@ Draw.loadPlugin(function (ui) {
   // gives them to a temporary graph.
   function previewLabels(entry) {
     var numbered = numbering();
-    var saved = numbered != null ? numbered.pagesById[entry.id] : null;
+    var saved = (entry.page == null) ? entry.saved : (numbered != null ? numbered.pagesById[entry.id] : null);
 
     return saved != null && saved.labels != null ? saved.labels.slide + '/' + saved.labels.slides : '';
   }
 
   // Draws the preview of the entry when its page changed since its preview, and calls done.
   function drawPreview(entry, done) {
-    var copy = detachedPage(entry.page);
+    var key = previewKey(entry);
+    var copy = (entry.page != null) ? detachedPage(entry.page) :
+      new DiagramPage(mxUtils.parseXml(otherPages[entry.key]).documentElement);
     var digest = hash(mxUtils.getXml(copy.node)) + ':' + settingsVersion + ':' + previewLabels(entry);
-    var known = previews[entry.id];
+    var known = previews[key];
 
-    delete unchecked[entry.id];
+    delete unchecked[key];
 
     if (known != null && known.digest == digest) {
       done();
@@ -1920,7 +1954,7 @@ Draw.loadPlugin(function (ui) {
         typeof Editor.loadMath == 'function') {
         // MathJax loads once, and the preview is drawn after it.
         mathTried = true;
-        unchecked[entry.id] = true;
+        unchecked[key] = true;
         Editor.loadMath(done);
 
         return;
@@ -1935,14 +1969,16 @@ Draw.loadPlugin(function (ui) {
 
     ui.editor.convertImages(svg, function (converted) {
       rasterize(converted, function (url) {
-        previews[entry.id] = {digest: digest, url: url};
+        previews[key] = {digest: digest, url: url};
         showPreview(entry);
         done();
       });
     }, imageCache);
   }
 
-  // The next row in view whose preview is missing or may be stale.
+  // The next row in view whose preview is missing or may be stale.  A row of another section file
+  // waits for its saved page, which the list asks the extension for, the rows in view of each file
+  // in one request.
   function nextEntry() {
     for (var index = 0; index < entries.length; index++) {
       var entry = entries[index];
@@ -1953,7 +1989,46 @@ Draw.loadPlugin(function (ui) {
       }
     }
 
-    return null;
+    var asks = {};
+    var found = null;
+
+    otherEntries.forEach(function (other) {
+      var key = previewKey(other);
+
+      if (found != null || !otherInView[other.key] || otherRowsByKey[other.key] == null ||
+        (previews[key] != null && !unchecked[key])) {
+        return;
+      }
+
+      if (otherPages[other.key] != null) {
+        found = other;
+      } else if (!otherAsked[other.key]) {
+        otherAsked[other.key] = true;
+        (asks[other.file] = asks[other.file] || []).push(other.id);
+      }
+    });
+
+    Object.keys(asks).forEach(function (file) {
+      if (window.opener != null) {
+        window.opener.postMessage(JSON.stringify({event: 'drawSlidesCodeSectionPages', file: file,
+          pageIds: asks[file]}), '*');
+      }
+    });
+
+    return found;
+  }
+
+  // The saved pages of another section file that the list asked for.  A page that the file no
+  // longer holds stays without a preview until the next outline.
+  if (typeof onDrawSlidesCodeAction == 'function') {
+    onDrawSlidesCodeAction('drawSlidesCodeSectionPages', function (data) {
+      (data.pages || []).forEach(function (sent) {
+        if (sent != null && typeof sent.id == 'string' && typeof sent.diagram == 'string') {
+          otherPages[data.file + '\u0000' + sent.id] = sent.diagram;
+        }
+      });
+      schedulePreviews(0);
+    });
   }
 
   function drawNextPreview() {
@@ -1985,8 +2060,8 @@ Draw.loadPlugin(function (ui) {
     try {
       drawPreview(entry, finish);
     } catch (error) {
-      previews[entry.id] = {digest: null, url: null};
-      delete unchecked[entry.id];
+      previews[previewKey(entry)] = {digest: null, url: null};
+      delete unchecked[previewKey(entry)];
       console.error('slide-navigator.plugin.js: the preview of a page failed', error);
       finish();
     }
@@ -2289,6 +2364,10 @@ Draw.loadPlugin(function (ui) {
   // shows the current page.  The previews are compared again, because their numbers may change.
   if (typeof onDeckNumbering == 'function') {
     onDeckNumbering(function () {
+      // A new outline may follow a save of another section file, so its saved pages are asked again,
+      // and a preview is drawn again only when its page changed.
+      otherPages = {};
+      otherAsked = {};
       checkEveryPreview();
       renderRows();
       markCurrent(!isNumbered);

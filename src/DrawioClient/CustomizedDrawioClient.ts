@@ -76,6 +76,16 @@ export class CustomizedDrawioClient extends DrawioClient<
 	 */
 	public readonly onOpenSlide = this.onOpenSlideEmitter.asEvent();
 
+	private readonly onSectionPagesEmitter = new EventEmitter<{
+		file: unknown;
+		pageIds: unknown;
+	}>();
+	/**
+	 * The request of `slide-navigator.plugin.js` for saved pages of another section file, whose
+	 * previews the Slides list draws.
+	 */
+	public readonly onSectionPages = this.onSectionPagesEmitter.asEvent();
+
 	public linkSelectedNodeWithData(linkedData: unknown) {
 		this.sendCustomAction({
 			action: "linkSelectedNodeWithData",
@@ -140,6 +150,18 @@ export class CustomizedDrawioClient extends DrawioClient<
 	/** Gives the slide plugins the outline of the deck as saved on disk. */
 	public updateDeckOutline(outline: DeckOutlineAction["outline"]): void {
 		this.sendCustomAction({ action: "drawSlidesCodeDeckOutline", outline });
+	}
+
+	/** Gives `slide-navigator.plugin.js` the saved pages of a section file that it asked for. */
+	public sendSectionPages(
+		file: string,
+		pages: { id: string; diagram: string }[]
+	): void {
+		this.sendCustomAction({
+			action: "drawSlidesCodeSectionPages",
+			file,
+			pages,
+		});
 	}
 
 	/**
@@ -225,6 +247,11 @@ export class CustomizedDrawioClient extends DrawioClient<
 			this.onDeckStyleEditEmitter.emit({ edit: evt });
 		} else if (evt.event === "drawSlidesCodeSlidePosition") {
 			this.onSlidePositionEmitter.emit({ position: evt.position });
+		} else if (evt.event === "drawSlidesCodeSectionPages") {
+			this.onSectionPagesEmitter.emit({
+				file: evt.file,
+				pageIds: evt.pageIds,
+			});
 		} else if (evt.event === "drawSlidesCodeOpenSlide") {
 			this.onOpenSlideEmitter.emit({
 				file: evt.file,

@@ -84,12 +84,30 @@ Draw.loadPlugin(function (ui) {
     return drawn == 'nothing' ? '' : rules.fillNumbers(value, labels);
   };
 
+  // The numbered page of the id in the saved deck: in the section of the drawing, or else in another
+  // section file, whose saved page a preview of the Slides list draws.
+  function savedPageOf(numbering, pageId) {
+    var found = numbering.pagesById[pageId] || null;
+
+    numbering.sections.forEach(function (section) {
+      if (found == null && !section.current) {
+        section.pages.forEach(function (page) {
+          if (found == null && page.id == pageId) {
+            found = page;
+          }
+        });
+      }
+    });
+
+    return found;
+  }
+
   // A page drawn in a temporary graph, such as a preview of the Slides list, draws the numbers of
   // the page of its id in the saved deck, as the page draws them in the editor.
   if (typeof addSlideGraphHook == 'function') {
     addSlideGraphHook(function (other, pageId) {
       var numbering = deckNumbering();
-      var entry = numbering != null && pageId != null ? numbering.pagesById[pageId] : null;
+      var entry = numbering != null && pageId != null ? savedPageOf(numbering, pageId) : null;
 
       if (other == graph || entry == null || entry.labels == null) {
         return;

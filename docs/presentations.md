@@ -224,7 +224,6 @@ The later steps of a slide sit indented under its row as `step 2`, `step 3` and 
 A slide whose steps run on from the section file before keeps them under its row in that file, as the build numbers them.
 A page whose name ends in `-hide` is a row without a number whose preview is faded under a gray title, such as `Reset metrics example (hidden)`.
 The pages of a hidden slide after its first one, and a hidden page between or after the steps of a slide, are indented as steps.
-A hidden page of another section file is a short gray row with its title alone.
 A backup section heads its slides as the other sections do, and its slides carry the numbers past the total.
 
 The rows of the section file in the editor follow its page tabs.
@@ -312,7 +311,9 @@ A link from a page that the item also removes or hides is left out, because the 
 Each item is one edit of the undo history, which one Undo takes back.
 In a drawing outside the section files of a deck, the items that rename pages are left out.
 
-The rows of the other section files of the deck are gray and have no previews, and they show those files as saved on disk.
+The rows of the other section files of the deck are gray, and they show those files as saved on disk, each page with a preview of its saved text and its saved number.
+The list asks the extension for the saved pages of the rows in view, and asks again after a save of a section file.
+A page without an `id` shows its title alone.
 A click on a gray row opens its section file in the editor of the extension, or brings the editor of the file to the front when the file is open, and selects the page of the row there.
 The up and down arrow keys stay among the rows of the section file in the editor.
 

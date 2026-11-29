@@ -37,6 +37,7 @@ import {
 	workspace,
 } from "vscode";
 import { DeckError } from "../deck/deckError";
+import { readTextFile } from "../deck/textFormats";
 import { filesOutOfForm, FORM_CACHE } from "../deck/slideFileForms";
 import {
 	configSetting,
@@ -44,6 +45,7 @@ import {
 	isSectionFileName,
 	readDeckConfigOrDefaults,
 	readLocationFiles,
+	readPagesOfText,
 	SlidesLocation,
 	SUFFIX,
 } from "../deck/deckFiles";
@@ -143,6 +145,9 @@ const OUTLINE_DELAY = 100;
 /** The time within which an editor opened for a click in the Slides list selects the page of the click. */
 const SELECTION_TIMEOUT = 30_000;
 
+/** The most pages of a section file that one request of the Slides list receives, the rows in view and a margin. */
+const SECTION_PAGES_LIMIT = 100;
+
 /** The custom editor of the extension for the drawings of text formats, which opens a section file. */
 const TEXT_EDITOR = "drawSlidesCode.textEditor";
 
@@ -159,8 +164,18 @@ export interface DeckSessionClient extends SlidePositionSource {
 			dispose(): void;
 		};
 	};
+	/** The request of the Slides list for saved pages of another section file, for their previews. */
+	readonly onSectionPages?: {
+		sub(listener: (event: { file: unknown; pageIds: unknown }) => void): {
+			dispose(): void;
+		};
+	};
 	updateDeckOutline(outline: DeckOutline): void;
 	selectDeckPage(page: SlidePageTarget): void;
+	sendSectionPages?(
+		file: string,
+		pages: { id: string; diagram: string }[]
+	): void;
 }
 
 /** The panel of a drawing, whose disposal ends the part of the drawing in the session of its deck. */
@@ -315,8 +330,12 @@ export class DeckSessions {
 		const subscription = client.onOpenSlide?.sub(({ file, page }) =>
 			this.openSlide(watch, file, page)
 		);
+		const pagesSubscription = client.onSectionPages?.sub(
+			({ file, pageIds }) => this.sendSectionPages(watch, client, file, pageIds)
+		);
 		panel.onDidDispose(() => {
 			subscription?.dispose();
+			pagesSubscription?.dispose();
 			this.editors.delete(editor);
 			untrack();
 			leave();
@@ -375,6 +394,45 @@ export class DeckSessions {
 			this.dropSelection(target);
 			this.log(`The section file ${target} does not open: ${error}`);
 		}
+	}
+
+	/**
+	 * Sends the editor the saved pages of the ids in the section file, each with the text of its
+	 * `<diagram>`, for the previews of the rows of that file in the Slides list. A file that the
+	 * outline last read does not name sends nothing.
+	 */
+	private sendSectionPages(
+		watch: DeckOutlineWatch,
+		client: DeckSessionClient,
+		file: unknown,
+		pageIds: unknown
+	): void {
+		const target =
+			typeof file === "string" ? watch.sectionFile(file) : undefined;
+		if (target === undefined || !Array.isArray(pageIds)) {
+			this.log(
+				`The Slides list asked for pages of ${String(
+					file
+				)}, which is no saved section file of the deck.`
+			);
+			return;
+		}
+		const ids = new Set(
+			pageIds
+				.filter((id): id is string => typeof id === "string")
+				.slice(0, SECTION_PAGES_LIMIT)
+		);
+		let text: string;
+		try {
+			text = readTextFile(target);
+		} catch (error) {
+			this.log(`The section file ${target} does not read: ${error}`);
+			return;
+		}
+		const pages = readPagesOfText(text, 0, "", target)
+			.filter((page) => page.id !== undefined && ids.has(page.id))
+			.map((page) => ({ id: page.id as string, diagram: page.diagram }));
+		client.sendSectionPages?.(file as string, pages);
 	}
 
 	/** Keeps the page for the next event init of the editor of the drawing, within the time limit. */

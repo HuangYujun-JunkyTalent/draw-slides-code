@@ -33,14 +33,21 @@ function clientEvent() {
 function recordingClient() {
 	const onInit = clientEvent();
 	const onOpenSlide = clientEvent();
+	const onSectionPages = clientEvent();
 	return {
 		received: [],
 		selected: [],
 		messages: [],
+		pages: [],
 		onInit,
 		onOpenSlide,
+		onSectionPages,
 		init: () => onInit.fire(),
 		openSlide: (file, page) => onOpenSlide.fire({ file, page }),
+		askPages: (file, pageIds) => onSectionPages.fire({ file, pageIds }),
+		sendSectionPages(file, pages) {
+			this.pages.push({ file, pages });
+		},
 		updateDeckOutline(outline) {
 			this.received.push(JSON.parse(JSON.stringify(outline)));
 			this.messages.push(["outline", outline.version]);
@@ -441,6 +448,35 @@ test("a click on a row of another section file reveals its open editor and selec
 	assert.equal(opening.panel.revealed, 1);
 	assert.deepEqual(opening.client.selected, [{ pageId: "title-1", pageName: "title-1" }]);
 	assert.deepEqual(openedWith(), []);
+});
+
+test("a request of the Slides list for pages of another section file receives their saved diagrams, and a file outside the outline receives nothing", () => {
+	standIn.resetState();
+	const deck = deckWith({
+		"1-opening.drawio.xml": ["title-1"],
+		"2-results.drawio.xml": ["plot-1", "plot-2", "table-1"],
+	});
+	const logged = [];
+	const sessions = new DeckSessions((line) => logged.push(line), 0);
+	const opening = openEditor(sessions, deck, "sections/1-opening.drawio.xml");
+	opening.client.init();
+
+	opening.client.askPages("sections/2-results.drawio.xml", ["table-1", "plot-1", "gone-1", 7]);
+	assert.equal(opening.client.pages.length, 1);
+	const { file, pages } = opening.client.pages[0];
+	assert.equal(file, "sections/2-results.drawio.xml");
+	// The pages come in the order of the file, each as the text of its diagram there.
+	assert.deepEqual(pages.map((each) => each.id), ["plot-1", "table-1"]);
+	const saved = fs.readFileSync(path.join(deck, "sections/2-results.drawio.xml"), "utf8");
+	for (const each of pages) {
+		assert.ok(each.diagram.startsWith(`<diagram`) && each.diagram.endsWith("</diagram>"));
+		assert.ok(saved.includes(each.diagram));
+	}
+
+	opening.client.askPages("../outside.drawio.xml", ["x-1"]);
+	opening.client.askPages("sections/2-results.drawio.xml", "plot-1");
+	assert.equal(opening.client.pages.length, 1);
+	assert.equal(logged.filter((line) => line.startsWith("The Slides list asked for pages")).length, 2);
 });
 
 test("a click on a row of a section file that no editor holds opens the file, which selects the page at its init after the outline, once", async () => {

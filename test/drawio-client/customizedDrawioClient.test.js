@@ -52,6 +52,7 @@ test("each action of the slide plugins starts with the name of the action and ca
 	client.armExportNumbers("placeholders");
 	client.endExportNumbers();
 	const choice = client.chooseExportNumbers();
+	client.sendSectionPages("sections/2-b.drawio.xml", [{ id: "p", diagram: '<diagram id="p"></diagram>' }]);
 
 	const prefixOf = (message) => /^\{"action":("[A-Za-z]+")/.exec(message)?.[1];
 	assert.deepEqual(
@@ -62,6 +63,7 @@ test("each action of the slide plugins starts with the name of the action and ca
 			"drawSlidesCodeExportNumbers",
 			"drawSlidesCodeExportNumbers",
 			"drawSlidesCodeExportNumbers",
+			"drawSlidesCodeSectionPages",
 		]
 	);
 	assert.deepEqual(
@@ -74,20 +76,25 @@ test("each action of the slide plugins starts with the name of the action and ca
 	assert.deepEqual([parsed[2].phase, parsed[2].choice], ["arm", "placeholders"]);
 	assert.equal(parsed[3].phase, "end");
 	assert.equal(parsed[4].phase, "choose");
+	assert.deepEqual([parsed[5].file, parsed[5].pages], ["sections/2-b.drawio.xml", [{ id: "p", diagram: '<diagram id="p"></diagram>' }]]);
 
 	// The plugin answers the phase choose with the action id of the message.
 	receive({ event: "drawSlidesCodeExportNumbers", choice: "nothing", message: { actionId: parsed[4].actionId } });
 	assert.equal(await choice, "nothing");
 });
 
-test("the place of the current page and a click on a row of another section file reach their emitters", () => {
+test("the place of the current page, a click on a row of another section file and a request for its pages reach their emitters", () => {
 	const { client, receive } = clientOnStream();
 	const positions = [];
 	const clicks = [];
 	client.onSlidePosition.sub((event) => positions.push(event));
+	const asked = [];
 	client.onOpenSlide.sub((event) => clicks.push(event));
+	client.onSectionPages.sub((event) => asked.push(event));
 	receive({ event: "drawSlidesCodeSlidePosition", position: { saved: true, slide: "3", slides: "9" } });
 	receive({ event: "drawSlidesCodeOpenSlide", file: "sections/2-b.drawio.xml", pageId: "p", pageName: "plot-1" });
+	receive({ event: "drawSlidesCodeSectionPages", file: "sections/2-b.drawio.xml", pageIds: ["p", "q"] });
 	assert.deepEqual(positions, [{ position: { saved: true, slide: "3", slides: "9" } }]);
 	assert.deepEqual(clicks, [{ file: "sections/2-b.drawio.xml", page: { pageId: "p", pageName: "plot-1" } }]);
+	assert.deepEqual(asked, [{ file: "sections/2-b.drawio.xml", pageIds: ["p", "q"] }]);
 });

@@ -211,7 +211,7 @@ function currentPageName(editorPage) {
 function previewsDrawn(editorPage) {
 	return editorPage.waitForFunction(
 		() => {
-			const previews = Array.from(document.querySelectorAll(".slide-nav-preview"));
+			const previews = Array.from(document.querySelectorAll(".slide-nav-row:not(.slide-nav-other) .slide-nav-preview"));
 			return (
 				previews.length > 0 &&
 				previews.every((preview) =>
@@ -575,7 +575,78 @@ function rowInView(editorPage, pageId) {
 	}, pageId);
 }
 
-test("the rows of the other section files are gray and without previews, a click on one asks the extension for its file and page, and the selection that the extension sends waits for the load and goes by the id and else by the name", async (t) => {
+test("the rows of the other section files ask the extension for their saved pages and show their previews, faded for a hidden page, and a new outline asks again", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await editorPage.setViewportSize({ width: 1400, height: 2000 });
+		await sendOutline(editorPage, WIDE_DECK);
+		await load(editorPage, FILE);
+		const asked = () =>
+			editorPage.evaluate(() =>
+				window.sent
+					.filter((sent) => sent.event === "drawSlidesCodeSectionPages")
+					.map((sent) => [sent.file, [...sent.pageIds].sort()])
+			);
+		await editorPage.waitForFunction(
+			() => window.sent.filter((sent) => sent.event === "drawSlidesCodeSectionPages").length >= 2
+		);
+		// The rows in view of each file in one request, without the page intro-2, which has no id.
+		assert.deepEqual((await asked()).sort(), [
+			["sections/1-opening.drawio.xml", ["intro-1", "note-1-hide", "title-1"]],
+			["sections/3-backup-slides.drawio.xml", ["proof-1"]],
+		]);
+		const answer = (file, names) =>
+			editorPage.evaluate(
+				([sentFile, pages]) => window.toEditor({ action: "drawSlidesCodeSectionPages", file: sentFile, pages }),
+				[file, names.map((name) => ({ id: name, diagram: page(name, cells(name)) }))]
+			);
+		await answer("sections/1-opening.drawio.xml", ["title-1", "intro-1", "note-1-hide"]);
+		await answer("sections/3-backup-slides.drawio.xml", ["proof-1"]);
+		await editorPage.waitForFunction(
+			() =>
+				["title-1", "intro-1", "note-1-hide", "proof-1"].every((id) =>
+					(
+						document
+							.querySelector(`.slide-nav-other[data-page-id="${id}"] .slide-nav-preview img`)
+							?.getAttribute("src") ?? ""
+					).startsWith("data:image/png")
+				),
+			null,
+			{ timeout: 30000 }
+		);
+		assert.equal(
+			await editorPage.evaluate(
+				() => getComputedStyle(document.querySelector('.slide-nav-other[data-page-id="note-1-hide"] .slide-nav-preview')).opacity
+			),
+			"0.4"
+		);
+		// The previews of the other files draw the numbers of their pages in the saved deck.
+		assert.deepEqual(
+			await editorPage.evaluate(() => {
+				const graph = new Graph(document.createElement("div"));
+				const cell = graph.insertVertex(graph.getDefaultParent(), null, "%slide%/%slides%", 0, 0, 10, 10);
+				window.applySlideGraphHooks(graph, "proof-1");
+				const label = graph.cellRenderer.getLabelValue(graph.view.getState(cell));
+				graph.destroy();
+				return [label];
+			}),
+			// A backup slide counts on after the main slides.
+			["5/4-5"]
+		);
+		// No autosave: the previews of other files leave the drawing as it is.
+		assert.equal(await editorPage.evaluate(() => window.autosaves), 0);
+
+		await editorPage.evaluate(() => {
+			window.sent = [];
+		});
+		await sendOutline(editorPage, { ...WIDE_DECK, version: 2 });
+		await editorPage.waitForFunction(
+			() => window.sent.filter((sent) => sent.event === "drawSlidesCodeSectionPages").length >= 2
+		);
+		assert.equal((await asked()).length, 2);
+	});
+});
+
+test("the rows of the other section files are gray with a box for the preview of each page with an id, a click on one asks the extension for its file and page, and the selection that the extension sends waits for the load and goes by the id and else by the name", async (t) => {
 	await withEditor(t, "kennedy", async (firstPage, baseUrl) => {
 		const normal = await normalForm(firstPage, FILE);
 		// A second editor, whose file is not loaded yet.
@@ -611,7 +682,8 @@ test("the rows of the other section files are gray and without previews, a click
 					item.querySelector(".slide-nav-preview") === null,
 				])
 			),
-			Array(7).fill(["rgb(128, 128, 128)", true])
+			// The headings of the files and the page intro-2, which has no id, have no preview.
+			[true, false, false, true, false, true, false].map((isWithout) => ["rgb(128, 128, 128)", isWithout])
 		);
 
 		// The triangle of a slide of another file collapses its steps.
