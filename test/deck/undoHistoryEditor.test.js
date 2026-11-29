@@ -368,6 +368,21 @@ test("a merge that draw.io refuses, such as a text with two pages of one id, lea
 	});
 });
 
+test("a drop that moves and renames the shown page keeps the stored text of every page", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await selectPage(editorPage, "table-1");
+		const before = await editorPage.evaluate(() => window.autosaves);
+		await dropTableIntoPlot(editorPage);
+		assert.equal(await editorPage.evaluate(() => window.autosaves), before + 1);
+		const pages = await autosavedPages(editorPage);
+		assert.equal(Object.keys(pages).length, 8);
+		for (const [id, text] of Object.entries(pages)) {
+			assert.match(text, STORED_MODEL, id);
+		}
+		assert.deepEqual((await state(editorPage)).pages, AFTER_DROP);
+	});
+});
+
 test("each of two edits in a row of one page, and an edit after a switch away and back, reaches the text of the file", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		const values = await editorPage.evaluate(() => {

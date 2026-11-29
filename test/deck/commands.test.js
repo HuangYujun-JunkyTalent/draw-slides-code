@@ -1,7 +1,6 @@
 const assert = require("node:assert/strict");
 const childProcess = require("node:child_process");
 const fs = require("node:fs");
-const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { after, test } = require("node:test");
@@ -136,16 +135,6 @@ async function until(condition, timeoutMs = 60000) {
 		}
 		await settle(100);
 	}
-}
-
-/** A port of localhost on which nothing listens. */
-function closedPort() {
-	return new Promise((resolve) => {
-		const server = net.createServer().listen(0, "localhost", () => {
-			const { port } = server.address();
-			server.close(() => resolve(port));
-		});
-	});
 }
 
 test("the set-up refuses an untrusted workspace and writes nothing", async () => {
@@ -497,7 +486,9 @@ test("a build with a browser path that does not start offers the installation an
 });
 
 test("the check names the refused connections of a LanguageTool server that does not answer", async () => {
-	const port = await closedPort();
+	// No process without root privileges listens on port 1, so no other test or program can take the
+	// port before the check connects, as a port that a server held and closed allows.
+	const port = 1;
 	const folder = smallDeck({
 		".vscode/settings.json": JSON.stringify({
 			"drawSlidesCode.languageTool": `http://localhost:${port}`,

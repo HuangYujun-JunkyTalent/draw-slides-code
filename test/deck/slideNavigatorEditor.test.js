@@ -155,10 +155,10 @@ async function sendOutline(editorPage, given) {
 }
 
 /**
- * The file in the form in which the editor writes it once each page has been shown, so that a
- * selection of a page changes nothing in it.
+ * The text that the editor writes for the file after a load and a look at each page, which keep the
+ * stored text of each page, so that a later selection of a page changes nothing in it.
  */
-async function normalForm(editorPage, file) {
+async function textAfterLooks(editorPage, file) {
 	await load(editorPage, file);
 	return editorPage.evaluate(() => {
 		const ui = window.testUi;
@@ -246,7 +246,7 @@ function menuLabels(editorPage) {
 test("in the theme kennedy, the tab Slides of the pane on the left lists the pages with their numbers, steps and hidden pages, and a click selects a page without a change of the file", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		await sendOutline(editorPage, DECK);
-		const normal = await normalForm(editorPage, FILE);
+		const normal = await textAfterLooks(editorPage, FILE);
 		await load(editorPage, normal);
 		const fileData = () => editorPage.evaluate(() => window.testUi.getFileData(true));
 		const before = await fileData();
@@ -728,7 +728,7 @@ test("the rows of the other section files ask the extension for their saved page
 
 test("the rows of the other section files are gray with a box for the preview of each page with an id, a click on one asks the extension for its file and page, and the selection that the extension sends waits for the load and goes by the id and else by the name", async (t) => {
 	await withEditor(t, "kennedy", async (firstPage, baseUrl) => {
-		const normal = await normalForm(firstPage, FILE);
+		const normal = await textAfterLooks(firstPage, FILE);
 		// A second editor, whose file is not loaded yet.
 		const editorPage = await openEditor(await browserStarts, baseUrl, "kennedy");
 		t.after(() => editorPage.close());
