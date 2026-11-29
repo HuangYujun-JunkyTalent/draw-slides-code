@@ -346,9 +346,11 @@ Draw.loadPlugin(function (ui) {
   // The stored text of each page whose text differs from the form of the editor, such as a page of
   // a file that another program wrote, by the page: copies of the children of its node, and the XML
   // of its model in the form of the editor when it was shown, which getXml gives faster than the
-  // pretty text of the file.  The file holds the stored text of the page whenever the model of the page reads as that form, so an
-  // edit writes the page in the form of the editor and its undo gives the stored text back.  A load
-  // gives new pages, and a merge that gives a page a new text drops its stored text.
+  // pretty text of the file.  The file holds the stored text of the page whenever the model of the
+  // page reads as that form, so an edit writes the page in the form of the editor and its undo
+  // gives the stored text back.  A load gives new pages, and a merge that gives a page a new text
+  // drops its stored text, while a merge that leaves the text of the page as its node holds it, such
+  // as a change of another page, keeps it.
   var storedTexts = new WeakMap();
   // The page that the last write of the file or the last switch of pages showed, which the next
   // write settles when the current page is another.
@@ -463,10 +465,23 @@ Draw.loadPlugin(function (ui) {
     }
   }
 
-  // Whether the node holds copies of the children, compared by their XML.
+  // Whether the node holds copies of the children, compared by their pretty XML, so that the white
+  // space between the elements, in which the pretty text of the document differs from a node that
+  // draw.io wrote from its cells, counts as no difference.
   function holdsChildren(node, children) {
-    return node.childNodes.length == children.length && children.every(function (child, index) {
-      return mxUtils.getXml(child) == mxUtils.getXml(node.childNodes[index]);
+    var held = elementsOf(node.childNodes);
+    var given = elementsOf(children);
+
+    return held.length == given.length && given.every(function (child, index) {
+      return mxUtils.getPrettyXml(child) == mxUtils.getPrettyXml(held[index]);
+    });
+  }
+
+  // The children apart from the text of white space between the elements, which the pretty text of
+  // the file adds and getPrettyXml leaves out.
+  function elementsOf(children) {
+    return Array.prototype.filter.call(children, function (child) {
+      return child.nodeType != mxConstants.NODETYPE_TEXT || child.nodeValue.trim() != '';
     });
   }
 
@@ -496,17 +511,20 @@ Draw.loadPlugin(function (ui) {
         mergedTexts = null;
         // A page whose node differs from its merged text takes the merged text, also when the diff
         // of draw.io finds no change of its cells, such as a new order of the attributes of a cell,
-        // and the merged text replaces its stored text.
+        // and the merged text replaces its stored text.  A page whose node holds its merged text
+        // keeps its stored text, also the page of an edit, which draw.io keeps marked as changed,
+        // so that the undo of the edit gives the stored text back.  Another page whose model the
+        // merge changed takes its merged text in its node as well.
         mergedPages = this.pages.filter(function (each) {
           var children = (each.node != null) ? merged[each.getId()] : null;
-          var isChanged = children != null && ((each.isNodeStale != null && each.isNodeStale()) ||
-            !holdsChildren(each.node, children));
+          var isNewText = children != null && !holdsChildren(each.node, children);
 
-          if (isChanged) {
+          if (isNewText) {
             storedTexts.delete(each);
           }
 
-          return isChanged && each != page;
+          return children != null && each != page &&
+            (isNewText || (each.isNodeStale != null && each.isNodeStale()));
         });
 
         if (merged[page.getId()] != null) {

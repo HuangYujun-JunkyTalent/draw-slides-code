@@ -434,6 +434,67 @@ test("the undo of an edit of a page out of the form of the editor gives the file
 	});
 });
 
+test("a merged change of another page, as a text editor beside the drawing sends it, keeps the stored text of an edited page out of the form of the editor, so the undo of the edit gives the page its text back, also after a switch of pages", async (t) => {
+	for (const switched of [false, true]) {
+		await withEditor(t, "kennedy", async (editorPage) => {
+			const before = await editorPage.evaluate((switchAway) => {
+				const ui = window.testUi;
+				const model = ui.editor.graph.model;
+				const texts = {};
+				for (const each of ui.getFileData(true).split("<diagram ").slice(1)) {
+					texts[each.match(/id="([^"]+)"/)[1]] = each.replace(/<\/mxfile>\s*$/, "");
+				}
+				ui.selectPage(ui.getPageById("plot-2"));
+				model.setValue(model.getCell("title-plot-2"), "Edited");
+				if (switchAway) {
+					ui.selectPage(ui.getPageById("intro-1"));
+				}
+				return texts["plot-2"];
+			}, switched);
+			// The document holds the text that the extension writes, which a change of the title of
+			// another page in a text editor beside the drawing sends back as a merge.
+			await merge(editorPage, (await documentText(editorPage)).replace('value="table-1"', 'value="Merged"'));
+			await editorPage.evaluate(() => window.testUi.actions.get("undo").funct());
+			const pages = await autosavedPages(editorPage);
+			assert.equal(pages["plot-2"], before, `switched: ${switched}`);
+			assert.match(pages["table-1"], /value="Merged"/);
+		});
+	}
+});
+
+test("a merge of the text that the editor writes for every page, as Normalize Section Files sends it for an open file, stays in the file after a switch of pages and an edit, on the pages looked at before and on the page shown", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		// The text of the file in the form of the editor: each page written from its cells.
+		const normal = await editorPage.evaluate(() => {
+			const ui = window.testUi;
+			const file = mxUtils.createXmlDocument().createElement("mxfile");
+			for (const each of ui.pages) {
+				ui.selectPage(each);
+				const node = each.node.cloneNode(false);
+				node.appendChild(ui.editor.getGraphXml(true));
+				file.appendChild(node);
+			}
+			ui.selectPage(ui.getPageById("plot-2"));
+			ui.selectPage(ui.getPageById("intro-1"));
+			return mxUtils.getPrettyXml(file);
+		});
+		const squeezed = (text) => text.replace(/<\/mxfile>\s*$/, "").replace(/\s+/g, " ").trim();
+		const normalPages = {};
+		for (const each of normal.split("<diagram ").slice(1)) {
+			normalPages[each.match(/id="([^"]+)"/)[1]] = squeezed(each);
+		}
+		await merge(editorPage, normal);
+		await selectPage(editorPage, "plot-2");
+		await selectPage(editorPage, "summary-1");
+		await editTitle(editorPage, "summary-1", "Edited");
+		const pages = await autosavedPages(editorPage);
+		for (const id of ["intro-1", "plot-2", "table-1"]) {
+			assert.equal(squeezed(pages[id]), normalPages[id], id);
+			assert.doesNotMatch(pages[id], STORED_MODEL, id);
+		}
+	});
+});
+
 test("a merged text that changes the form of a page alone, such as the order of the attributes of a cell, stays in the file after an edit of another page", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		const before = '<mxCell id="title-plot-2" value="plot-2" style="text;html=1;fontSize=60;" vertex="1" parent="1">';
