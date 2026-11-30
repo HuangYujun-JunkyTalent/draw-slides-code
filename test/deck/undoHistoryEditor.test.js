@@ -119,14 +119,14 @@ for (const theme of ["kennedy", "min"]) {
 		});
 	});
 
-	test(`in the theme ${theme}, Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y in a text field undo the typing and reach no listener on the window, while Ctrl+Z on the canvas undoes in draw.io`, async (t) => {
+	test(`in the theme ${theme}, the undo keys of the system in a text field, Cmd+Z and Cmd+Shift+Z on macOS and Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y elsewhere, undo the typing and reach no listener on the window, while Ctrl+Z on the canvas undoes in draw.io`, async (t) => {
 		await withEditor(t, theme, async (editorPage) => {
 			await editorPage.evaluate(() => {
 				// The stand-in of the listener of the webview of VS Code on the window, which sends the
 				// keys of undo and redo to the workbench.
 				window.reachedWindow = [];
 				window.addEventListener("keydown", (evt) => {
-					if (evt.ctrlKey && /^[zy]$/i.test(evt.key)) {
+					if ((evt.ctrlKey || evt.metaKey) && /^[zy]$/i.test(evt.key)) {
 						window.reachedWindow.push(evt.key);
 					}
 				});
@@ -146,13 +146,17 @@ for (const theme of ["kennedy", "min"]) {
 			await field.click();
 			await field.press("End");
 			await editorPage.keyboard.type("77");
-			await editorPage.keyboard.press("Control+z");
+			// The browser undoes the typing of a field with Cmd on macOS and with Ctrl elsewhere, and
+			// takes Ctrl+Y as redo off macOS alone.
+			await editorPage.keyboard.press("ControlOrMeta+z");
 			assert.equal(await field.inputValue(), "12");
-			await editorPage.keyboard.press("Control+Shift+z");
+			await editorPage.keyboard.press("ControlOrMeta+Shift+z");
 			assert.equal(await field.inputValue(), "1277");
-			await editorPage.keyboard.press("Control+z");
-			await editorPage.keyboard.press("Control+y");
-			assert.equal(await field.inputValue(), "1277");
+			if (process.platform !== "darwin") {
+				await editorPage.keyboard.press("Control+z");
+				await editorPage.keyboard.press("Control+y");
+				assert.equal(await field.inputValue(), "1277");
+			}
 			assert.deepEqual(await editorPage.evaluate(() => window.reachedWindow), []);
 			assert.equal(await titleOf(editorPage, "intro-1"), "Edited");
 
