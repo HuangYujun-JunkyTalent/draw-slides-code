@@ -360,8 +360,8 @@ test("a page left through an edit that changes the pages, such as an inserted pa
 test("a merge that draw.io refuses, such as a text with two pages of one id, leaves none of its text to the next write", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		const refused = FILE.replace('value="plot-2"', 'value="Refused"').replace('id="table-2"', 'id="table-1"');
+		// draw.io answers the merge in the task of the message.
 		await editorPage.evaluate((xml) => window.toEditor({ action: "merge", xml }), refused);
-		await editorPage.waitForTimeout(500);
 		await editorPage.evaluate(() => {
 			const ui = window.testUi;
 			ui.selectPage(ui.getPageById("plot-2"));

@@ -406,13 +406,13 @@ test("the preview of the current page is drawn again when the user leaves the pa
 	});
 });
 
-test("the previews of a drawing that opens start at once, because a load is no edit that the previews wait after", async (t) => {
+test("the previews of a drawing that opens are drawn while the clock of the page stands still, because a load is no edit that the previews wait after", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
-		const started = Date.now();
+		// The previews wait 2 seconds after a change by the clock of the page, so a preview that
+		// waited after the load would never be drawn, at any speed of the machine.
+		await editorPage.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
 		await load(editorPage, drawing(page("first-1", cells("first-1")), page("second-1", cells("second-1"))));
 		await previewsDrawn(editorPage);
-		// The pause after an edit is 2 seconds.
-		assert.ok(Date.now() - started < 1500, `the previews took ${Date.now() - started} ms`);
 	});
 });
 
@@ -783,6 +783,8 @@ test("the rows of the other section files ask the extension for their saved page
 		await sendOutline(editorPage, withRevisions(4, ["aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc"]));
 		await sendOutline(editorPage, withRevisions(5, ["aaaaaaaaaaaa", "bbbbbbbbbbbb", "dddddddddddd"]));
 		await editorPage.waitForFunction(() => window.sent.some((sent) => sent.event === "drawSlidesCodeSectionPages"));
+		// The list posts the requests of one pass over the rows in one task, so the wait is the means
+		// of a check that no later pass asks for more.
 		await editorPage.waitForTimeout(500);
 		assert.deepEqual(await asked(), [["sections/3-backup-slides.drawio.xml", ["proof-1"]]]);
 
@@ -1019,10 +1021,18 @@ function paneState(editorPage) {
 	});
 }
 
+/**
+ * Waits until the pane has slid in or out, over Editor.transitionDelay of draw.io, which clears the
+ * transform of the pane at the end of its transition.
+ */
+function paneSettles(editorPage) {
+	return editorPage.waitForFunction(() => !window.testUi.sidebarContainer.style.transform);
+}
+
 /** Runs the action, which the item of the menus and the shortcut run, and waits for the pane to settle. */
 async function runAction(editorPage, name) {
 	await editorPage.evaluate((key) => window.testUi.actions.get(key).funct(), name);
-	await editorPage.waitForTimeout(400);
+	await paneSettles(editorPage);
 }
 
 test("in the pane, the item Shapes chooses the tab Shapes while the list shows, hides the pane while the shapes show, and shows the pane with the shapes while it is hidden", async (t) => {
@@ -1095,7 +1105,10 @@ test("in a narrow editor, a sideways scroll of the page or of the pane, which th
 				document.scrollingElement.scrollLeft = 100;
 				window.testUi.sidebarContainer.scrollLeft = 100;
 			});
-			await editorPage.waitForTimeout(200);
+			// The scroll event comes at the next frame, and its listener scrolls back.
+			await editorPage.waitForFunction(
+				() => document.scrollingElement.scrollLeft === 0 && window.testUi.sidebarContainer.scrollLeft === 0
+			);
 			assert.deepEqual(
 				await editorPage.evaluate(() => [
 					document.scrollingElement.scrollLeft,
@@ -1113,7 +1126,8 @@ test("in the theme kennedy, the list stays shown when the editor narrows below t
 		await load(editorPage, FILE);
 		await editorPage.setViewportSize({ width: 820, height: 900 });
 		await editorPage.waitForFunction(() => window.testUi.lastWindowWidth === 820);
-		await editorPage.waitForTimeout(400);
+		// A pane that draw.io hid would be out of view once its transition ends.
+		await paneSettles(editorPage);
 		assert.deepEqual(await paneState(editorPage), {
 			open: true,
 			tab: "slides",

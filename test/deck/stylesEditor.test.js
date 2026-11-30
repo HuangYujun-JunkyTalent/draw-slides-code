@@ -347,22 +347,36 @@ test("a rectangle style is listed for a selected rectangle alone, a removal and 
 				}),
 				"*"
 			);
-			return new Promise((resolve) =>
-				setTimeout(() => {
-					const styles = [];
-					const visit = (node) => {
-						if (node == null) {
-							return;
-						}
-						if (typeof node.style === "string" && /deckStyle=/.test(node.style)) {
-							styles.push(node.style);
-						}
-						(node.children || []).forEach(visit);
-					};
-					ui.pages.forEach((each) => visit(each.root));
-					resolve({ styles });
-				}, 200)
-			);
+			// The page handles the message in a later task, so the styles are read until both cells
+			// hold the new name, for 10 seconds at most.
+			const deadline = Date.now() + 10000;
+			const linkedStyles = () => {
+				const styles = [];
+				const visit = (node) => {
+					if (node == null) {
+						return;
+					}
+					if (typeof node.style === "string" && /deckStyle=/.test(node.style)) {
+						styles.push(node.style);
+					}
+					(node.children || []).forEach(visit);
+				};
+				ui.pages.forEach((each) => visit(each.root));
+				return styles;
+			};
+			return new Promise((resolve) => {
+				const read = () => {
+					const styles = linkedStyles();
+					const renamedAll =
+						styles.length === 2 && styles.every((style) => style.endsWith("deckStyle=designProblem;"));
+					if (renamedAll || Date.now() > deadline) {
+						resolve({ styles });
+					} else {
+						setTimeout(read, 20);
+					}
+				};
+				read();
+			});
 		});
 		assert.equal(renamed.styles.length, 2);
 		assert.ok(renamed.styles.every((style) => style.endsWith("deckStyle=designProblem;")));

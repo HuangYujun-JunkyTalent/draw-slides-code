@@ -249,6 +249,8 @@ test("the editor draws the numbers of the saved deck in place of the tokens, whi
 		await sendOutline(editorPage, { ...DECK, version: 3, unsaved: ["sections/1-opening.drawio.xml"] });
 		assert.equal((await numberLabel(editorPage)).drawn, "3/3");
 		assert.equal(await fileData(), before);
+		// draw.io posts an autosave in the task of a change of the model, so the wait is the means
+		// of a check that no change follows in a later task.
 		await new Promise((resolve) => setTimeout(resolve, 300));
 		assert.equal(await editorPage.evaluate(() => window.autosaves), autosaves);
 
@@ -270,11 +272,11 @@ test("the editor draws the numbers of the saved deck in place of the tokens, whi
 		await sendOutline(editorPage, backupDeck);
 		assert.equal((await numberLabel(editorPage)).drawn, "41/40-54");
 
-		// An outline of a lower version changes nothing.
+		// An outline of a lower version changes nothing, and the plugins handle it in the task of the
+		// message.
 		await editorPage.evaluate((value) => {
 			window.toEditor({ action: "drawSlidesCodeDeckOutline", outline: value });
 		}, DECK);
-		await new Promise((resolve) => setTimeout(resolve, 100));
 		assert.equal(await editorPage.evaluate(() => deckNumbering().version), 4);
 		assert.equal((await numberLabel(editorPage)).drawn, "41/40-54");
 
