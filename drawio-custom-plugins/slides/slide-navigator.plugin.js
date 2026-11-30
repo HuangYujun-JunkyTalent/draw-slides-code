@@ -2049,7 +2049,7 @@ Draw.loadPlugin(function (ui) {
     // The SVG, whose formulas MathJax typesets, takes an idle task of its own after the graph, so
     // that an input waits for one part of a preview at most.  The graph holds a copy of the page,
     // and a change of the page meanwhile gives the next check another digest.
-    nextIdleTask(function () {
+    inIdlePeriod(function () {
       var svg = null;
 
       try {
@@ -2075,12 +2075,34 @@ Draw.loadPlugin(function (ui) {
     });
   }
 
-  function nextIdleTask(run) {
-    if (typeof window.requestIdleCallback == 'function') {
-      window.requestIdleCallback(run, {timeout: 2000});
-    } else {
+  // Runs the function in an idle period of 10 ms or more, which ends before the next frame.  An
+  // idle period that ends within 10 ms, such as one just before a frame, leaves the function to a
+  // later idle period, for 2 seconds at most, so that the previews still draw on a page that is
+  // never idle for longer.  The 2 seconds start again only after an idle period of 10 ms or more,
+  // so that such a page waits once and not before each part of each preview.
+  function inIdlePeriod(run) {
+    if (typeof window.requestIdleCallback != 'function') {
       window.setTimeout(run, 0);
+
+      return;
     }
+
+    window.requestIdleCallback(function (deadline) {
+      if (deadline.timeRemaining() < 10) {
+        deferredSince = (deferredSince != null) ? deferredSince : performance.now();
+
+        // A callback asked for in an idle period runs in a later one.
+        if (!deadline.didTimeout && performance.now() - deferredSince < 2000) {
+          inIdlePeriod(run);
+
+          return;
+        }
+      } else {
+        deferredSince = null;
+      }
+
+      run();
+    }, {timeout: 2000});
   }
 
   // The next row in view whose preview is missing or may be stale.  A row of another section file
@@ -2189,31 +2211,10 @@ Draw.loadPlugin(function (ui) {
 
     isScheduled = true;
     window.setTimeout(function () {
-      var run = function (deadline) {
+      inIdlePeriod(function () {
         isScheduled = false;
-
-        // An idle period that ends within 10 ms, such as one just before a frame, leaves the next
-        // preview to a later idle period, for 2 seconds at most, so that the previews still draw on
-        // a page that is never idle for longer.
-        if (deadline != null && !deadline.didTimeout && deadline.timeRemaining() < 10) {
-          deferredSince = (deferredSince != null) ? deferredSince : performance.now();
-
-          if (performance.now() - deferredSince < 2000) {
-            schedulePreviews(0);
-
-            return;
-          }
-        }
-
-        deferredSince = null;
         drawNextPreview();
-      };
-
-      if (typeof window.requestIdleCallback == 'function') {
-        window.requestIdleCallback(run, {timeout: 2000});
-      } else {
-        run();
-      }
+      });
     }, delay);
   }
 

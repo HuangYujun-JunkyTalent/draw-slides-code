@@ -91,10 +91,16 @@ const DECK = {
 	})),
 };
 
-/** Opens the editor in the theme with the plugins of the list, at the width, and returns the page. */
-async function openEditor(launched, baseUrl, theme, width = 1400) {
+/**
+ * Opens the editor in the theme with the plugins of the list, at the width, and returns the page.
+ * The script `init`, when given, runs in the page before draw.io and the plugins.
+ */
+async function openEditor(launched, baseUrl, theme, width = 1400, init = null) {
 	const editorPage = await launched.newPage({ viewport: { width, height: 900 } });
 	await editorPage.addInitScript(openerBridge);
+	if (init !== null) {
+		await editorPage.addInitScript(init);
+	}
 	await loadEditor(editorPage, async () => {
 		await editorPage.goto(editorAddress(baseUrl, theme));
 		await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
@@ -115,7 +121,7 @@ async function openEditor(launched, baseUrl, theme, width = 1400) {
 	return editorPage;
 }
 
-async function withEditor(t, theme, run, width) {
+async function withEditor(t, theme, run, width, init) {
 	const launched = await browserStarts;
 	if (launched === undefined) {
 		t.skip("no headless browser starts on this machine");
@@ -124,7 +130,7 @@ async function withEditor(t, theme, run, width) {
 	const server = await serveEditor();
 	t.after(() => server.close());
 	const baseUrl = `http://127.0.0.1:${server.address().port}`;
-	const editorPage = await openEditor(launched, baseUrl, theme, width);
+	const editorPage = await openEditor(launched, baseUrl, theme, width, init);
 	t.after(() => editorPage.close());
 	await run(editorPage, baseUrl);
 }
@@ -408,63 +414,157 @@ test("the preview of the current page is drawn again when the user leaves the pa
 
 test("the previews of a drawing that opens are drawn while the clock of the page stands still, because a load is no edit that the previews wait after", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
-		// The previews wait 2 seconds after a change by the clock of the page, so a preview that
-		// waited after the load would never be drawn, at any speed of the machine.
-		await editorPage.clock.setFixedTime(new Date("2026-11-30T12:00:00Z"));
+		// The previews wait 2 seconds after a change by Date.now of the page, so a preview that
+		// waited after the load would never be drawn, at any speed of the machine.  Date.now alone
+		// stands still, because the clock of Playwright would also replace requestIdleCallback by one
+		// whose idle periods are 0 ms, after which each preview waits its 2 seconds at most.
+		await editorPage.evaluate(() => {
+			const now = Date.now();
+			Date.now = () => now;
+		});
 		await load(editorPage, drawing(page("first-1", cells("first-1")), page("second-1", cells("second-1"))));
 		await previewsDrawn(editorPage);
 	});
 });
 
-test("a preview draws the graph of its page and its SVG in two idle tasks, and waits for an idle period of 10 ms for 2 seconds at most", async (t) => {
-	await withEditor(t, "kennedy", async (editorPage) => {
-		await editorPage.evaluate(() => {
-			// Every idle period of the page ends within 5 ms, and each call of createPageGraph and of
-			// getSvg names the idle task that it runs in, with its time.
-			const request = window.requestIdleCallback;
-			let tasks = 0;
-			let current = null;
-			window.previewCalls = [];
-			window.requestIdleCallback = (run, options) =>
-				request.call(
-					window,
-					(deadline) => {
-						window.firstIdle ??= performance.now();
-						current = ++tasks;
-						try {
-							run({ didTimeout: deadline.didTimeout, timeRemaining: () => Math.min(5, deadline.timeRemaining()) });
-						} finally {
-							current = null;
-						}
-					},
-					options
-				);
-			const createPageGraph = window.testUi.createPageGraph;
-			window.testUi.createPageGraph = function () {
-				window.previewCalls.push({ call: "graph", task: current, at: performance.now() });
-				return createPageGraph.apply(this, arguments);
-			};
-			const getSvg = Graph.prototype.getSvg;
-			Graph.prototype.getSvg = function () {
-				window.previewCalls.push({ call: "svg", task: current, at: performance.now() });
-				return getSvg.apply(this, arguments);
-			};
-		});
-		await load(editorPage, drawing(page("first-1", cells("first-1")), page("second-1", cells("second-1"))));
-		await previewsDrawn(editorPage);
-		const { calls, firstIdle } = await editorPage.evaluate(() => ({
-			calls: window.previewCalls,
-			firstIdle: window.firstIdle,
-		}));
-		assert.deepEqual(
-			calls.map(({ call }) => call),
-			["graph", "svg", "graph", "svg"]
-		);
-		for (const index of [0, 2]) {
-			assert.ok(calls[index].task !== null && calls[index + 1].task > calls[index].task, JSON.stringify(calls));
-		}
-		assert.ok(calls[0].at - firstIdle >= 2000, `the first preview started ${calls[0].at - firstIdle} ms after the first idle period`);
+/**
+ * A script that runs in the page before draw.io and passes every idle callback through a wrapper,
+ * so that no idle callback that the list asked for before the test remains.  The wrapper numbers
+ * each idle task in `window.idleTask` and gives its idle period the length that
+ * `window.idlePeriods` names: "long", 50 ms, at the start; "short", 5 ms or less, from the first
+ * such task, whose time `window.firstShortIdle` keeps; or "short after a graph", 5 ms or less for a
+ * callback asked for in an idle task that drew the graph of a preview, which the test adds to
+ * `window.graphTasks`, and 50 ms for any other.  A callback that timed out is passed on as one that
+ * did not, so that the list waits by its bound of 2 seconds alone.  `window.shortTasks` keeps the
+ * idle tasks with a short period.
+ */
+function idlePeriods() {
+	const request = window.requestIdleCallback.bind(window);
+	let tasks = 0;
+	window.idleTask = null;
+	window.idlePeriods = "long";
+	window.graphTasks = new Set();
+	window.shortTasks = new Set();
+	window.requestIdleCallback = (run, options) => {
+		const askedIn = window.idleTask;
+		return request((deadline) => {
+			const short =
+				window.idlePeriods === "short" ||
+				(window.idlePeriods === "short after a graph" && window.graphTasks.has(askedIn));
+			window.idleTask = ++tasks;
+			if (short) {
+				window.firstShortIdle ??= performance.now();
+				window.shortTasks.add(window.idleTask);
+			}
+			try {
+				run({ didTimeout: false, timeRemaining: () => (short ? Math.min(5, deadline.timeRemaining()) : 50) });
+			} finally {
+				window.idleTask = null;
+			}
+		}, options);
+	};
+}
+
+/**
+ * Makes each call of createPageGraph and of getSvg of a preview name the idle task that it runs in,
+ * with its time, in `window.previewCalls`, and keeps the graphs of the previews.
+ */
+function recordPreviewCalls(editorPage) {
+	return editorPage.evaluate(() => {
+		window.previewCalls = [];
+		window.previewGraphs = [];
+		const createPageGraph = window.testUi.createPageGraph;
+		window.testUi.createPageGraph = function () {
+			window.previewCalls.push({ call: "graph", task: window.idleTask, at: performance.now() });
+			window.graphTasks.add(window.idleTask);
+			const graph = createPageGraph.apply(this, arguments);
+			window.previewGraphs.push(graph);
+			return graph;
+		};
+		const getSvg = Graph.prototype.getSvg;
+		Graph.prototype.getSvg = function () {
+			window.previewCalls.push({ call: "svg", task: window.idleTask, at: performance.now() });
+			return getSvg.apply(this, arguments);
+		};
 	});
+}
+
+test("a preview draws the graph of its page and its SVG in two idle tasks, and a page whose idle periods all end within 10 ms waits 2 seconds once before the previews", async (t) => {
+	await withEditor(
+		t,
+		"kennedy",
+		async (editorPage) => {
+			await recordPreviewCalls(editorPage);
+			await editorPage.evaluate(() => {
+				window.idlePeriods = "short";
+			});
+			await load(editorPage, drawing(page("first-1", cells("first-1")), page("second-1", cells("second-1"))));
+			await previewsDrawn(editorPage);
+			const { calls, firstShortIdle, attached } = await editorPage.evaluate(() => ({
+				calls: window.previewCalls,
+				firstShortIdle: window.firstShortIdle,
+				attached: window.previewGraphs.filter((graph) => graph.container.parentNode != null).length,
+			}));
+			assert.deepEqual(
+				calls.map(({ call }) => call),
+				["graph", "svg", "graph", "svg"]
+			);
+			for (const index of [0, 2]) {
+				assert.ok(calls[index].task !== null && calls[index + 1].task > calls[index].task, JSON.stringify(calls));
+			}
+			assert.ok(
+				calls[0].at - firstShortIdle >= 2000,
+				`the first preview started ${calls[0].at - firstShortIdle} ms after the first short idle period`
+			);
+			// The wait ends once, so the SVG of the first preview and the second preview follow in the
+			// next idle tasks, where a second wait would take 2 seconds.
+			for (const index of [1, 2, 3]) {
+				assert.ok(
+					calls[index].at - calls[index - 1].at < 1500,
+					`the ${calls[index].call} of call ${index} started ${calls[index].at - calls[index - 1].at} ms after the call before`
+				);
+			}
+			// The graph of a preview leaves the document once its SVG is drawn.
+			assert.equal(attached, 0);
+		},
+		undefined,
+		idlePeriods
+	);
+});
+
+test("the SVG of a preview waits for an idle period of 10 ms, as its graph does, where the idle period after the graph is shorter", async (t) => {
+	await withEditor(
+		t,
+		"kennedy",
+		async (editorPage) => {
+			await recordPreviewCalls(editorPage);
+			await editorPage.evaluate(() => {
+				window.idlePeriods = "short after a graph";
+			});
+			await load(editorPage, drawing(page("first-1", cells("first-1")), page("second-1", cells("second-1"))));
+			await previewsDrawn(editorPage);
+			const { calls, shortTasks } = await editorPage.evaluate(() => ({
+				calls: window.previewCalls,
+				shortTasks: [...window.shortTasks],
+			}));
+			assert.deepEqual(
+				calls.map(({ call }) => call),
+				["graph", "svg", "graph", "svg"]
+			);
+			// Each SVG skips the short idle task that was asked for in the task of its graph, and runs in
+			// a later one without a wait of 2 seconds.
+			for (const index of [1, 3]) {
+				assert.ok(
+					shortTasks.some((task) => task > calls[index - 1].task && task < calls[index].task),
+					JSON.stringify({ calls, shortTasks })
+				);
+				assert.ok(!shortTasks.includes(calls[index].task), JSON.stringify({ calls, shortTasks }));
+				assert.ok(calls[index].at - calls[index - 1].at < 1500, JSON.stringify(calls));
+			}
+		},
+		undefined,
+		idlePeriods
+	);
 });
 
 test("the pages of a hidden slide after its first one and a hidden last step are indented as steps", async (t) => {

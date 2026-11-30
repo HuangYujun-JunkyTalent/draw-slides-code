@@ -43,7 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An undo in the drawing that brings the text back to the file on disk, such as the undo of every change since the save, marks the file unmodified again.
   VS Code clears the mark only after its own undo, so the editor saves the file then, which writes the same bytes.
 - The previews of the Slides list start as the drawing opens, where they waited 2 seconds, because a load is no edit.
-  Each preview draws the graph of its page and its SVG in two idle tasks, and waits for an idle period of 10 ms or more for 2 seconds at most, which takes the longest task of the previews on a deck of 82 pages with a CPU four times slower from about 260 ms to 180 ms.
+  Each preview draws the graph of its page and its SVG in two idle tasks, each in an idle period of 10 ms or more, which takes the longest task of the previews on a deck of 82 pages with a CPU four times slower from about 260 ms to 180 ms.
+  A page that has no such idle period for 2 seconds, such as one with an animated edge on a slow machine, waits once and then draws its previews in the shorter idle periods.
 - A switch of pages, such as a click on a row of the Slides list or on a page tab, is no step of the undo history.
   An edit made before looking at other slides therefore takes one press of Undo, and a switch of pages after an undo keeps the redo.
   Undo and Redo first show the page on which the edit was made.
