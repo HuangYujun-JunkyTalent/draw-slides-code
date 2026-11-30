@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const { after, test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
 const { page, drawing } = require("./deckHelpers");
-const { serveEditor, openerBridge, editorAddress, slidePlugins } = require("./editorServer");
+const { serveEditor, openerBridge, editorAddress, slidePlugins, loadEditor } = require("./editorServer");
 
 const browser = loadTsModule("deck/deckBrowser.ts");
 
@@ -72,38 +72,40 @@ const DECK = outline(1, "sections/2-results.drawio.xml", [
 async function openEditor(launched, baseUrl) {
 	const editorPage = await launched.newPage({ viewport: { width: 1400, height: 900 } });
 	await editorPage.addInitScript(openerBridge);
-	await editorPage.goto(editorAddress(baseUrl));
-	await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
-	await editorPage.evaluate(() => {
-		// The clipboard of the headless browser is out of reach, so Copy as Image records the image
-		// that it would copy.
-		window.copied = [];
-		// The exports of draw.io to PNG and SVG record their arguments in place of a download.
-		window.exported = [];
-		EditorUi.prototype.exportImage = function () {
-			window.exported.push(["image", ...arguments]);
-		};
-		EditorUi.prototype.exportSvg = function () {
-			window.exported.push(["svg", ...arguments]);
-		};
-		EditorUi.prototype.copyImage = function (cells) {
-			window.copied.push(
-				mxUtils.getXml(
-					this.editor.graph.getSvg(null, null, null, null, null, null, null, null, null,
-						null, null, null, null, cells.length > 0 ? cells : null)
-				)
-			);
-		};
+	await loadEditor(editorPage, async () => {
+		await editorPage.goto(editorAddress(baseUrl));
+		await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
+		await editorPage.evaluate(() => {
+			// The clipboard of the headless browser is out of reach, so Copy as Image records the image
+			// that it would copy.
+			window.copied = [];
+			// The exports of draw.io to PNG and SVG record their arguments in place of a download.
+			window.exported = [];
+			EditorUi.prototype.exportImage = function () {
+				window.exported.push(["image", ...arguments]);
+			};
+			EditorUi.prototype.exportSvg = function () {
+				window.exported.push(["svg", ...arguments]);
+			};
+			EditorUi.prototype.copyImage = function (cells) {
+				window.copied.push(
+					mxUtils.getXml(
+						this.editor.graph.getSvg(null, null, null, null, null, null, null, null, null,
+							null, null, null, null, cells.length > 0 ? cells : null)
+					)
+				);
+			};
+		});
+		for (const plugin of slidePlugins(["slide-name-rules.js", "deck-numbering.js", "slide-numbers.plugin.js"])) {
+			await editorPage.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
+		}
+		await editorPage.addScriptTag({
+			content:
+				"Draw.loadPlugin(function (ui) { window.testUi = ui; window.loads = 0;" +
+				" ui.addListener('embedLoaded', function () { window.loads++; }); });",
+		});
+		await editorPage.waitForFunction(() => window.testUi !== undefined);
 	});
-	for (const plugin of slidePlugins(["slide-name-rules.js", "deck-numbering.js", "slide-numbers.plugin.js"])) {
-		await editorPage.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
-	}
-	await editorPage.addScriptTag({
-		content:
-			"Draw.loadPlugin(function (ui) { window.testUi = ui; window.loads = 0;" +
-			" ui.addListener('embedLoaded', function () { window.loads++; }); });",
-	});
-	await editorPage.waitForFunction(() => window.testUi !== undefined);
 	return editorPage;
 }
 

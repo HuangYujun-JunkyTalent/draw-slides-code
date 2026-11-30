@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 const { after } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
 const { page, drawing } = require("./deckHelpers");
-const { serveEditor, openerBridge, editorAddress, slidePlugins } = require("./editorServer");
+const { serveEditor, openerBridge, editorAddress, slidePlugins, loadEditor } = require("./editorServer");
 
 const browser = loadTsModule("deck/deckBrowser.ts");
 const { formatDrawioXml, withExtensionHost } = loadTsModule("utils/formatDrawioXml.ts");
@@ -107,21 +107,23 @@ async function openEditor(launched, baseUrl, theme, { plugins = LIST_PLUGINS, se
 			post(data);
 		};
 	});
-	await editorPage.goto(editorAddress(baseUrl, theme));
-	await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
-	await editorPage.evaluate((given) => {
-		window.drawSlidesCodeSettings = given;
-		window.mediaPluginDeckFolders = ["/deck"];
-	}, settings);
-	for (const plugin of plugins) {
-		await editorPage.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
-	}
-	await editorPage.addScriptTag({
-		content:
-			"Draw.loadPlugin(function (ui) { window.testUi = ui; window.loads = 0;" +
-			" ui.addListener('embedLoaded', function () { window.loads++; }); });",
+	await loadEditor(editorPage, async () => {
+		await editorPage.goto(editorAddress(baseUrl, theme));
+		await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
+		await editorPage.evaluate((given) => {
+			window.drawSlidesCodeSettings = given;
+			window.mediaPluginDeckFolders = ["/deck"];
+		}, settings);
+		for (const plugin of plugins) {
+			await editorPage.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
+		}
+		await editorPage.addScriptTag({
+			content:
+				"Draw.loadPlugin(function (ui) { window.testUi = ui; window.loads = 0;" +
+				" ui.addListener('embedLoaded', function () { window.loads++; }); });",
+		});
+		await editorPage.waitForFunction(() => window.testUi !== undefined);
 	});
-	await editorPage.waitForFunction(() => window.testUi !== undefined);
 	return editorPage;
 }
 

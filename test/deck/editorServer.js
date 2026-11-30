@@ -81,4 +81,76 @@ function slidePlugins(names) {
 	return SLIDE_PLUGINS.filter((name) => names.includes(name));
 }
 
-module.exports = { serveEditor, openerBridge, editorAddress, slidePlugins };
+// The limit of Playwright for an action or a wait, which the checks of a test keep.
+const PLAYWRIGHT_TIMEOUT = 30000;
+// The limit of a load of the editor: 90 seconds on CI, whose runners slow down for a while at times,
+// such as a runner of Windows on which a load ran past 30 seconds, and 30 seconds elsewhere.
+const EDITOR_LOAD_TIMEOUT = process.env.CI ? 90000 : PLAYWRIGHT_TIMEOUT;
+// A load that finishes later than this writes a note, so that slow runners show before they fail.
+const SLOW_LOAD = 15000;
+// The most lines of what a failed load saw that its error lists.
+const SEEN_LINES = 20;
+
+/**
+ * Runs `steps`, the steps that load the editor in the page from its `goto` to its plugins, with the
+ * limit of a load, and gives the page the limits of Playwright again afterwards.  A load that does
+ * not finish fails with its elapsed time, its limit, and the errors of the console, the errors of the
+ * page, the failed requests and the responses of an error status seen meanwhile, so that a slow
+ * runner and a broken page tell apart.  A load slower than `SLOW_LOAD` that finishes writes a note to
+ * the standard error.  `timeout` replaces the limit of a load, for the test of this helper.
+ */
+async function loadEditor(page, steps, { timeout = EDITOR_LOAD_TIMEOUT } = {}) {
+	const started = Date.now();
+	const seen = [];
+	const listeners = {
+		console: (message) => {
+			if (message.type() === "error") {
+				seen.push(`console error: ${message.text()}`);
+			}
+		},
+		pageerror: (error) => seen.push(`page error: ${error}`),
+		requestfailed: (request) =>
+			seen.push(`failed request: ${request.url()} (${request.failure()?.errorText ?? "no reason"})`),
+		response: (response) => {
+			if (response.status() >= 400) {
+				seen.push(`response ${response.status()}: ${response.url()}`);
+			}
+		},
+	};
+	for (const [name, listener] of Object.entries(listeners)) {
+		page.on(name, listener);
+	}
+	page.setDefaultTimeout(timeout);
+	page.setDefaultNavigationTimeout(timeout);
+	try {
+		const result = await steps();
+		const elapsed = Date.now() - started;
+		if (elapsed > SLOW_LOAD) {
+			process.stderr.write(`# a load of the editor took ${elapsed} ms, of a limit of ${timeout} ms\n`);
+		}
+		return result;
+	} catch (error) {
+		const elapsed = Date.now() - started;
+		const lines = [
+			`the editor did not load: ${String(error.message).split("\n")[0]}`,
+			`after ${elapsed} ms, of a limit of ${timeout} ms${process.env.CI ? " on CI" : ""}`,
+		];
+		if (seen.length === 0) {
+			lines.push("no console error, page error, failed request or error response during the load");
+		} else {
+			lines.push("seen during the load:", ...seen.slice(0, SEEN_LINES).map((line) => `  ${line}`));
+			if (seen.length > SEEN_LINES) {
+				lines.push(`  and ${seen.length - SEEN_LINES} more`);
+			}
+		}
+		throw new Error(lines.join("\n"), { cause: error });
+	} finally {
+		page.setDefaultTimeout(PLAYWRIGHT_TIMEOUT);
+		page.setDefaultNavigationTimeout(PLAYWRIGHT_TIMEOUT);
+		for (const [name, listener] of Object.entries(listeners)) {
+			page.off(name, listener);
+		}
+	}
+}
+
+module.exports = { serveEditor, openerBridge, editorAddress, slidePlugins, loadEditor, EDITOR_LOAD_TIMEOUT };

@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const { after, test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
 const { page, drawing } = require("./deckHelpers");
-const { serveEditor } = require("./editorServer");
+const { serveEditor, loadEditor } = require("./editorServer");
 
 const browser = loadTsModule("deck/deckBrowser.ts");
 
@@ -45,18 +45,20 @@ test("a page off screen whose cells a merge of a rewritten file replaced keeps t
 	const editorPage = await launched.newPage({ viewport: { width: 1400, height: 900 } });
 	t.after(() => editorPage.close());
 
-	// Without offline=1, draw.io installs Draw.loadPlugin, and stealth=1 keeps it off the network.
-	await editorPage.goto(
-		`${baseUrl}/index.html?embed=1&proto=json&spin=0&stealth=1&pwa=0&lang=en&dev=0&ui=kennedy`
-	);
-	await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
-	for (const plugin of ["view-position.plugin.js", "page-attribute-order.plugin.js"]) {
-		await editorPage.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
-	}
-	await editorPage.addScriptTag({
-		content: "Draw.loadPlugin(function (ui) { window.testUi = ui; });",
+	await loadEditor(editorPage, async () => {
+		// Without offline=1, draw.io installs Draw.loadPlugin, and stealth=1 keeps it off the network.
+		await editorPage.goto(
+			`${baseUrl}/index.html?embed=1&proto=json&spin=0&stealth=1&pwa=0&lang=en&dev=0&ui=kennedy`
+		);
+		await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
+		for (const plugin of ["view-position.plugin.js", "page-attribute-order.plugin.js"]) {
+			await editorPage.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
+		}
+		await editorPage.addScriptTag({
+			content: "Draw.loadPlugin(function (ui) { window.testUi = ui; });",
+		});
+		await editorPage.waitForFunction(() => window.testUi !== undefined);
 	});
-	await editorPage.waitForFunction(() => window.testUi !== undefined);
 
 	const file = drawing(page("first-1", "", MODEL), page("second-1", "", MODEL));
 	// The script that rewrites the file while the editor holds it open changes the second page.

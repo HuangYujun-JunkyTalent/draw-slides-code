@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
 const { after, test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
 const { page, drawing } = require("./deckHelpers");
-const { serveEditor, openerBridge, editorAddress, slidePlugins } = require("./editorServer");
+const { serveEditor, openerBridge, editorAddress, slidePlugins, loadEditor } = require("./editorServer");
 
 const browser = loadTsModule("deck/deckBrowser.ts");
 
@@ -95,21 +95,23 @@ const DECK = {
 async function openEditor(launched, baseUrl, theme, width = 1400) {
 	const editorPage = await launched.newPage({ viewport: { width, height: 900 } });
 	await editorPage.addInitScript(openerBridge);
-	await editorPage.goto(editorAddress(baseUrl, theme));
-	await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
-	await editorPage.evaluate((settings) => {
-		window.drawSlidesCodeSettings = settings;
-		window.mediaPluginDeckFolders = ["/deck"];
-	}, SETTINGS);
-	for (const plugin of PLUGINS) {
-		await editorPage.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
-	}
-	await editorPage.addScriptTag({
-		content:
-			"Draw.loadPlugin(function (ui) { window.testUi = ui; window.loads = 0;" +
-			" ui.addListener('embedLoaded', function () { window.loads++; }); });",
+	await loadEditor(editorPage, async () => {
+		await editorPage.goto(editorAddress(baseUrl, theme));
+		await editorPage.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
+		await editorPage.evaluate((settings) => {
+			window.drawSlidesCodeSettings = settings;
+			window.mediaPluginDeckFolders = ["/deck"];
+		}, SETTINGS);
+		for (const plugin of PLUGINS) {
+			await editorPage.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
+		}
+		await editorPage.addScriptTag({
+			content:
+				"Draw.loadPlugin(function (ui) { window.testUi = ui; window.loads = 0;" +
+				" ui.addListener('embedLoaded', function () { window.loads++; }); });",
+		});
+		await editorPage.waitForFunction(() => window.testUi !== undefined);
 	});
-	await editorPage.waitForFunction(() => window.testUi !== undefined);
 	return editorPage;
 }
 

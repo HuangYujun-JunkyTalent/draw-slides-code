@@ -6,7 +6,7 @@ const path = require("node:path");
 const { after, test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
 const { extensionRoot } = require("./deckHelpers");
-const { serveEditor } = require("./editorServer");
+const { serveEditor, loadEditor } = require("./editorServer");
 
 const browser = loadTsModule("deck/deckBrowser.ts");
 const styles = loadTsModule("deck/deckStyles.ts");
@@ -79,41 +79,43 @@ async function openEditor(launched, baseUrl, deckStyles, theme = "kennedy") {
 			}
 		});
 	});
-	// Without offline=1, draw.io installs Draw.loadPlugin, and stealth=1 keeps it off the network.
-	await page.goto(
-		`${baseUrl}/index.html?embed=1&proto=json&spin=0&stealth=1&pwa=0&lang=en&dev=0&ui=${theme}`
-	);
-	await page.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
-	await page.evaluate((settings) => {
-		window.drawSlidesCodeSettings = settings;
-	}, {
-		colors: [
-			{ name: "dpgreen", value: "#008000" },
-			{ name: "dpred", value: "#B30000" },
-		],
-		colorLinks: {
-			keys: Object.fromEntries(
-				Object.entries(loadTsModule("deck/deckColors.ts").COLOR_LINK_KEYS).map(
-					([key, { link }]) => [key, link]
-				)
-			),
-			textAttribute: "data-deck-color",
-		},
-		styles: deckStyles,
+	await loadEditor(page, async () => {
+		// Without offline=1, draw.io installs Draw.loadPlugin, and stealth=1 keeps it off the network.
+		await page.goto(
+			`${baseUrl}/index.html?embed=1&proto=json&spin=0&stealth=1&pwa=0&lang=en&dev=0&ui=${theme}`
+		);
+		await page.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
+		await page.evaluate((settings) => {
+			window.drawSlidesCodeSettings = settings;
+		}, {
+			colors: [
+				{ name: "dpgreen", value: "#008000" },
+				{ name: "dpred", value: "#B30000" },
+			],
+			colorLinks: {
+				keys: Object.fromEntries(
+					Object.entries(loadTsModule("deck/deckColors.ts").COLOR_LINK_KEYS).map(
+						([key, { link }]) => [key, link]
+					)
+				),
+				textAttribute: "data-deck-color",
+			},
+			styles: deckStyles,
+		});
+		for (const plugin of [
+			"slide-settings.js",
+			"deck-color-links.plugin.js",
+			"deck-colors-section.plugin.js",
+			"deck-style-rules.js",
+			"deck-styles-section.plugin.js",
+		]) {
+			await page.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
+		}
+		await page.addScriptTag({
+			content: "Draw.loadPlugin(function (ui) { window.testUi = ui; });",
+		});
+		await page.waitForFunction(() => window.testUi !== undefined);
 	});
-	for (const plugin of [
-		"slide-settings.js",
-		"deck-color-links.plugin.js",
-		"deck-colors-section.plugin.js",
-		"deck-style-rules.js",
-		"deck-styles-section.plugin.js",
-	]) {
-		await page.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
-	}
-	await page.addScriptTag({
-		content: "Draw.loadPlugin(function (ui) { window.testUi = ui; });",
-	});
-	await page.waitForFunction(() => window.testUi !== undefined);
 	await page.evaluate((diagram) => {
 		window.testUi.setFileData(diagram);
 		// draw.io in embed mode shows its page after the handshake with its opener, which the
