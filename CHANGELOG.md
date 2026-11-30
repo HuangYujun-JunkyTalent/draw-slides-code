@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Both halves of the gap before such a step drop a row as a step of the slide.
 - The gray rows of the other section files of a deck show previews of their saved pages, with their saved numbers, where they showed titles alone.
   A change of the pages of such a file on disk, such as by an agent or by git, draws its previews again.
+  A new outline or new settings that come while a preview of the list draws have the preview drawn again, where the first preview of a page kept the numbers and the saved page of the outline before.
 - The text of a section file changes only at an edit, so VS Code marks the file modified from an edit on and never after a look.
   Showing a page, a move or a new name of pages, the load and a merged change of the text keep the text of each page that is not in the form of the editor, such as a page that an agent wrote, where the first look at such a page marked the file modified.
   An edit writes its page alone in the form of the editor, and its undo gives the page its text back.

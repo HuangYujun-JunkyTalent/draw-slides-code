@@ -911,6 +911,93 @@ test("the rows of the other section files ask the extension for their saved page
 	});
 });
 
+test("a new outline that comes while the first preview of a page draws has the page drawn again with its new numbers", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await sendOutline(editorPage, DECK);
+		// A page of the first section file before the drawing renumbers each slide of the drawing.
+		const renumbered = {
+			...DECK,
+			version: 2,
+			sections: DECK.sections.map((section, index) =>
+				index === 0 ? { ...section, pages: [...section.pages, { id: "extra-1", name: "extra-1" }] } : section
+			),
+		};
+		await editorPage.evaluate((outline) => {
+			// The outline comes right after the graph of the first preview of plot-2, while the preview
+			// draws, and each graph of plot-2 keeps the version of the numbering it drew.
+			window.versionsOfPlot2 = [];
+			const createPageGraph = window.testUi.createPageGraph;
+			window.testUi.createPageGraph = function (copy) {
+				const graph = createPageGraph.apply(this, arguments);
+				if (copy.getId() === "plot-2") {
+					window.versionsOfPlot2.push(deckNumbering().version);
+					if (window.versionsOfPlot2.length === 1) {
+						window.toEditor({ action: "drawSlidesCodeDeckOutline", outline });
+					}
+				}
+				return graph;
+			};
+		}, renumbered);
+		await load(editorPage, FILE);
+		await editorPage.waitForFunction(() => window.versionsOfPlot2.includes(2), null, { timeout: 15000 });
+		assert.equal(await editorPage.evaluate(() => window.versionsOfPlot2[0]), 1);
+	});
+});
+
+test("a new outline that changes the revision of another section file while a preview of its page draws has the list ask for the page again", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await editorPage.setViewportSize({ width: 1400, height: 2000 });
+		const withRevisions = (version, revisions) => ({
+			...WIDE_DECK,
+			version,
+			sections: WIDE_DECK.sections.map((section, index) => ({ ...section, revision: revisions[index] })),
+		});
+		await sendOutline(editorPage, withRevisions(1, ["aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc"]));
+		await load(editorPage, FILE);
+		await editorPage.waitForFunction(() =>
+			window.sent.some(
+				(sent) => sent.event === "drawSlidesCodeSectionPages" && sent.file === "sections/3-backup-slides.drawio.xml"
+			)
+		);
+		await editorPage.evaluate((outline) => {
+			// The outline, which changes the revision of the third file, comes right after the graph of
+			// the preview of proof-1, while the preview draws.
+			window.outlineSent = false;
+			const createPageGraph = window.testUi.createPageGraph;
+			window.testUi.createPageGraph = function (copy) {
+				const graph = createPageGraph.apply(this, arguments);
+				if (!window.outlineSent && copy.getId() === "proof-1") {
+					window.outlineSent = true;
+					window.sent = [];
+					window.toEditor({ action: "drawSlidesCodeDeckOutline", outline });
+				}
+				return graph;
+			};
+		}, withRevisions(2, ["aaaaaaaaaaaa", "bbbbbbbbbbbb", "dddddddddddd"]));
+		await editorPage.evaluate(
+			(diagram) =>
+				window.toEditor({
+					action: "drawSlidesCodeSectionPages",
+					file: "sections/3-backup-slides.drawio.xml",
+					pages: [{ id: "proof-1", diagram }],
+				}),
+			page("proof-1", cells("proof-1"))
+		);
+		await editorPage.waitForFunction(() => window.outlineSent);
+		await editorPage.waitForFunction(
+			() =>
+				window.sent.some(
+					(sent) =>
+						sent.event === "drawSlidesCodeSectionPages" &&
+						sent.file === "sections/3-backup-slides.drawio.xml" &&
+						sent.pageIds.includes("proof-1")
+				),
+			null,
+			{ timeout: 15000 }
+		);
+	});
+});
+
 test("the rows of the other section files are gray with a box for the preview of each page with an id, a click on one asks the extension for its file and page, and the selection that the extension sends waits for the load and goes by the id and else by the name", async (t) => {
 	await withEditor(t, "kennedy", async (firstPage, baseUrl) => {
 		const normal = await textAfterLooks(firstPage, FILE);

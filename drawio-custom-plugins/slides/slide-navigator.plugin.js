@@ -138,6 +138,8 @@ Draw.loadPlugin(function (ui) {
   var lastChange = 0;
   var isDrawing = false;
   var isScheduled = false;
+  // The key of the preview that draws, whose drawing may span several tasks.
+  var drawingKey = null;
   // When the previews began to wait for an idle period long enough for one of their tasks.
   var deferredSince = null;
   var mathTried = false;
@@ -1999,11 +2001,22 @@ Draw.loadPlugin(function (ui) {
   }
 
   // Keeps what the preview of a row of another section file shows, and drops its saved page, which
-  // the list asks for again only when the outline gives the row another digest.
-  function settleOtherPreview(entry, key) {
+  // the list asks for again only when the outline gives the row another digest.  An outline or new
+  // settings that came while the preview drew give another digest than the one at its start, and
+  // leave the preview to be checked again, so that the list asks for the saved page of the new
+  // outline.
+  function settleOtherPreview(entry, key, savedAtStart) {
     if (entry.page == null) {
+      var saved = savedDigest(entry);
+
+      if (saved != savedAtStart) {
+        unchecked[key] = true;
+
+        return;
+      }
+
       if (previews[key] != null) {
-        previews[key].saved = savedDigest(entry);
+        previews[key].saved = saved;
       }
 
       delete otherPages[entry.key];
@@ -2017,16 +2030,21 @@ Draw.loadPlugin(function (ui) {
     var copy = (entry.page != null) ? detachedPage(entry.page) :
       new DiagramPage(mxUtils.parseXml(otherPages[entry.key]).documentElement);
     var digest = hash(mxUtils.getXml(copy.node)) + ':' + settingsVersion + ':' + previewLabels(entry);
+    var savedAtStart = (entry.page == null) ? savedDigest(entry) : null;
     var known = previews[key];
 
     delete unchecked[key];
 
     if (known != null && known.digest == digest) {
-      settleOtherPreview(entry, key);
+      settleOtherPreview(entry, key, savedAtStart);
       done();
 
       return;
     }
+
+    // A new outline or new settings while the preview draws compare it again once it is drawn,
+    // also when the list holds no preview of its page yet.
+    drawingKey = key;
 
     var graphOfPage = previewGraph(copy, entry);
     var detach = function () {
@@ -2067,7 +2085,7 @@ Draw.loadPlugin(function (ui) {
       ui.editor.convertImages(svg, function (converted) {
         rasterize(converted, function (url) {
           previews[key] = {digest: digest, url: url};
-          settleOtherPreview(entry, key);
+          settleOtherPreview(entry, key, savedAtStart);
           showPreview(entry);
           done();
         });
@@ -2191,6 +2209,7 @@ Draw.loadPlugin(function (ui) {
 
     var finish = function () {
       isDrawing = false;
+      drawingKey = null;
       schedulePreviews(0);
     };
 
@@ -2222,6 +2241,10 @@ Draw.loadPlugin(function (ui) {
     Object.keys(previews).forEach(function (id) {
       unchecked[id] = true;
     });
+
+    if (drawingKey != null) {
+      unchecked[drawingKey] = true;
+    }
   }
 
   // The list sits in the pane of the shapes or in a window of its own.
