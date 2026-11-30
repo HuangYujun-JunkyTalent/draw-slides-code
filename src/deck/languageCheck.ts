@@ -36,6 +36,7 @@ import { DeckError, failureText } from "./deckError";
 import { DeckPage, numberSlides } from "./deckFiles";
 import { pluginFile } from "./extensionFiles";
 import { LabelPiece, labelPieces } from "./labelPieces";
+import { nameRules } from "./slideNameRules";
 
 /** The editor plugin whose object `CHECK` gives the language and the rules left out. */
 const PLUGIN = "language-check.plugin.js";
@@ -117,7 +118,7 @@ function knownWords(project: string): Set<string> {
 	);
 }
 
-/** The labelled cells of a page, without a label that holds `%slide%`. */
+/** The labelled cells of a page, without a label that holds `%slide%` or `%slides%`. */
 function pageLabels(diagram: string): PageLabel[] {
 	const labels = new Array<PageLabel>();
 	for (const [cellId, cell] of readCells(diagram)) {
@@ -125,7 +126,11 @@ function pageLabels(diagram: string): PageLabel[] {
 			Object.keys(cell.properties).length > 0
 				? cell.properties.label
 				: attribute(cell.element, "value");
-		if (!label || label.trim() === "" || label.includes("%slide%")) {
+		if (
+			!label ||
+			label.trim() === "" ||
+			nameRules.holdsNumberTokens(label)
+		) {
 			continue;
 		}
 		const style = attribute(cell.element, "style") ?? "";

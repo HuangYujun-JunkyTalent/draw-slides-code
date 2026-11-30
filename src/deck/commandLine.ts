@@ -8,6 +8,8 @@
  *     node dist/cli.js from-tex colors.tex --project ../my-talk
  *     node dist/cli.js migrate ../old-talk --yes               the scripts of a deck of the
  *                                                            framework moved to the launcher
+ *     node dist/cli.js normalize ../my-talk                    the section files in the form of
+ *                                                            the editor
  *
  * The environment variables of the build are read here alone, and become the options of the
  * modes, as `ENVIRONMENT` lists them.
@@ -24,6 +26,7 @@ import {
 	checkDeck,
 	CheckOptions,
 	embedDeckPictures,
+	normalizeDeckSlideFiles,
 	reportDeckOutline,
 	watchDeck,
 	WatchOptions,
@@ -37,6 +40,7 @@ import {
 } from "./deckMigration";
 import { initDeck, setUpEditor } from "./deckSetUp";
 import { LogoRow, placeLogos, TITLE_SLIDE_ROW } from "./logoPlacement";
+import { isNormal } from "./slideFileForms";
 import { screenshotSlides } from "./slideScreenshots";
 
 /** The modes of the command line, by their names on it. */
@@ -54,6 +58,7 @@ export enum CommandLineMode {
 	EMBED_PICTURES = "embed-pictures",
 	COLOR_CONFIG = "color-config",
 	MIGRATE = "migrate",
+	NORMALIZE = "normalize",
 	PLACE_LOGOS = "place-logos",
 	SCREENSHOTS = "screenshots",
 }
@@ -108,6 +113,8 @@ modes:
   migrate          copy the launcher drawslidescode.cjs into a presentation whose package.json
                    runs build-slides.py of the framework, and rewrite those scripts to run it,
                    after a confirmation, or at once with --yes
+  normalize        write each section file in the form that the editor writes, which the editor
+                   would otherwise write at the first edit of each page, with no change to a cell
   place-logos <section file> <page name> <cell id>=<logo.png>...
                    write a row of logos, from left to right, into the page
   screenshots --out <folder>   write a PNG of each built slide and contact sheets of twelve
@@ -132,6 +139,8 @@ options:
                          which may be given more than once
   --least <count>        for color-config, leave out a color used fewer times, 8 by default
   --yes                  for migrate, make the changes without asking
+  --check                for normalize, write nothing, and exit with status 1 when a section file
+                         is not in the form of the editor
   --height <px>          for place-logos, the height of each logo on the slide, 100 by default
   --centre-y <px>        for place-logos, the line the logos are centred on, 925 by default
   --left <px>, --right <px>   for place-logos, the ends of the row, 160 and 1760 by default
@@ -168,6 +177,7 @@ export interface CommandLine {
 	readonly definitionFiles: readonly string[];
 	readonly least: number;
 	readonly isConfirmed: boolean;
+	readonly isCheckOnly: boolean;
 	readonly logoRow: LogoRow;
 	readonly isHelp: boolean;
 }
@@ -190,6 +200,7 @@ const OPTIONS = {
 	definecolor: { type: "string", multiple: true },
 	least: { type: "string" },
 	yes: { type: "boolean" },
+	check: { type: "boolean" },
 	height: { type: "string" },
 	"centre-y": { type: "string" },
 	left: { type: "string" },
@@ -279,6 +290,7 @@ export function parseCommandLine(args: readonly string[]): CommandLine {
 				? 8
 				: Math.floor(nonNegativeNumber("least", values.least)),
 		isConfirmed: values.yes === true,
+		isCheckOnly: values.check === true,
 		logoRow: {
 			height: optionalNumber(
 				"height",
@@ -539,6 +551,20 @@ async function screenshotsMode({
 	return ExitStatus.DONE;
 }
 
+/**
+ * Writes the section files in the form of the editor, or with `--check` only names those out of it.
+ * The run stops with status 1 when a file has no such form, or with `--check` when a file is out
+ * of it.
+ */
+async function normalizeMode({ line, options }: ModeRun): Promise<ExitStatus> {
+	const forms = await normalizeDeckSlideFiles(options, !line.isCheckOnly);
+	const isStopped = forms.some(
+		(form) =>
+			form.normal === undefined || (line.isCheckOnly && !isNormal(form))
+	);
+	return isStopped ? ExitStatus.STOPPED : ExitStatus.DONE;
+}
+
 /** The action of each mode of the command line. */
 const MODE_ACTIONS: Readonly<Record<CommandLineMode, ModeAction>> = {
 	[CommandLineMode.INIT]: initMode,
@@ -555,6 +581,7 @@ const MODE_ACTIONS: Readonly<Record<CommandLineMode, ModeAction>> = {
 	[CommandLineMode.COLOR_CONFIG]: colorConfigMode,
 	[CommandLineMode.MIGRATE]: ({ line, options, output, confirm }) =>
 		migrate(line, options, output, confirm),
+	[CommandLineMode.NORMALIZE]: normalizeMode,
 	[CommandLineMode.PLACE_LOGOS]: placeLogosMode,
 	[CommandLineMode.SCREENSHOTS]: screenshotsMode,
 };

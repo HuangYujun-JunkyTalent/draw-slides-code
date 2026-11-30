@@ -139,6 +139,7 @@ test("the live settings of the editor list the styles of each kind in the order 
 				wire: { functionality: WIRE + "exitX=1;", resource: "dashed=1;" },
 				rectangle: { "1box": "rounded=1;" },
 			},
+			undoHistorySize: 200,
 		},
 		[],
 		rules

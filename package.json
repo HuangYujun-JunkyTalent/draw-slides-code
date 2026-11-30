@@ -3,7 +3,7 @@
 	"private": true,
 	"displayName": "DrawSlidesCode",
 	"description": "Edits and builds slide decks drawn in draw.io, as a fork of the Draw.io Integration of Henning Dieterichs. Not made or endorsed by draw.io Ltd.",
-	"version": "0.2.2",
+	"version": "0.4.0",
 	"preRelease": false,
 	"license": "GPL-3.0",
 	"publisher": "yujunhuang",
@@ -58,7 +58,7 @@
 	"capabilities": {
 		"untrustedWorkspaces": {
 			"supported": "limited",
-			"description": "In Restricted Mode, workspace settings cannot load custom libraries or plugins, change the Draw.io configuration, or change which Draw.io app the editor loads, and the commands that set up, build, watch, check or outline a presentation or convert its colors do not run.",
+			"description": "In Restricted Mode, workspace settings cannot load custom libraries or plugins, change the Draw.io configuration, or change which Draw.io app the editor loads, and the commands that set up, build, watch, check, outline or normalize a presentation or convert its colors do not run.",
 			"restrictedConfigurations": [
 				"drawSlidesCode.config",
 				"drawSlidesCode.customLibraries",
@@ -223,6 +223,11 @@
 			{
 				"command": "drawSlidesCode.outlineDeck",
 				"title": "Show the Outline of the Presentation",
+				"category": "DrawSlidesCode"
+			},
+			{
+				"command": "drawSlidesCode.normalizeSections",
+				"title": "Normalize Section Files",
 				"category": "DrawSlidesCode"
 			},
 			{
@@ -691,6 +696,13 @@
 						"default": "http://localhost:8081",
 						"description": "The address of the LanguageTool server that checks the spelling and the grammar of the label being edited. The command Check the Spelling and Grammar of the Presentation and `npm run check` of a presentation check every slide with the same server."
 					},
+					"drawSlidesCode.undoHistorySize": {
+						"type": "integer",
+						"scope": "resource",
+						"default": 200,
+						"minimum": 10,
+						"description": "The number of edits that the undo history of the editor of a slide keeps. A change of the current page is no edit, so it takes no place in the history. A smaller number drops the oldest edits first. The editor follows a change of this setting without a reload."
+					},
 					"drawSlidesCode.colors": {
 						"type": "object",
 						"scope": "resource",
@@ -982,7 +994,7 @@
 	},
 	"scripts": {
 		"lint": "echo 'add linting'",
-		"test": "node --test test/slide-colors/*.test.js test/deck-setup/*.test.js test/codeblock-editor/*.test.js test/deck/*.test.js test/drawio-configuration/*.test.js test/drawio-client/*.test.js test/inline-editor/*.test.js",
+		"test": "node --test test/build/*.test.js test/slide-colors/*.test.js test/deck-setup/*.test.js test/codeblock-editor/*.test.js test/deck/*.test.js test/drawio-configuration/*.test.js test/drawio-client/*.test.js test/inline-editor/*.test.js",
 		"build": "yarn build-extension && yarn build-plugins && yarn package-extension",
 		"build-extension": "webpack --mode production",
 		"build-plugins": "webpack --mode production --config ./drawio-custom-plugins/webpack.config.ts",
@@ -1045,6 +1057,8 @@
 		"webpack": "^5.44.0",
 		"webpack-cli": "^4.7.2",
 		"webpack-dev-server": "^3.11.2",
+		"xml-formatter": "^2.0.1",
+		"xml-parser-xo": "^3.0.0",
 		"zod": "^4.4.3"
 	},
 	"resolutions": {
@@ -1065,9 +1079,7 @@
 		"path-browserify": "^1.0.1",
 		"playwright-core": "1.64.1",
 		"pngjs": "7.0.0",
-		"vsls": "^1.0.3015",
-		"xml-formatter": "^2.0.1",
-		"xml-parser-xo": "^3.0.0"
+		"vsls": "^1.0.3015"
 	},
 	"packageManager": "yarn@1.22.22+sha512.a6b2f7906b721bba3d67d4aff083df04dad64c399707841b7acf00f6b133b7ac24255f2652fa22ae3534329dc6180534e98d17432037ff6fd140556e2bb3137e"
 }

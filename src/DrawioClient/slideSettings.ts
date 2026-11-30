@@ -10,8 +10,10 @@ import {
 } from "vscode";
 import * as path from "path";
 import { DiagramConfig } from "../Config";
+import * as packageJson from "../../package.json";
 import { ColorScheme } from "./DrawioTypes";
 import { BufferImpl } from "../utils/buffer";
+import { changedPart } from "../utils/changedPart";
 import {
 	COLOR_NAME,
 	COLOR_VALUE,
@@ -23,6 +25,7 @@ import {
 	withColorEditInSettings,
 } from "./deckColorEdits";
 import { colorDefinition, mathCommandLines } from "../deck/texDefinitions";
+import { DIAGRAM, pageAttributes } from "../deck/deckFiles";
 import { DeckStyleRules, namedStyles, readDeckStyles } from "../deck/deckStyles";
 import {
 	RefusedStyleEdit,
@@ -48,8 +51,10 @@ export interface LiveSlideSettingsReading {
 /** A template file of a deck, with its pages, the layouts of the slides. */
 export type SlideTemplate = SlideTemplatesAction["templates"][number];
 
-const DIAGRAM = /<diagram\b[^>]*>[\s\S]*?<\/diagram>/g;
-const DIAGRAM_NAME = /^<diagram\b[^>]*\sname="([^"]*)"/;
+/** The declaration of `drawSlidesCode.undoHistorySize` in `package.json`, with its default and its minimum. */
+const UNDO_HISTORY_SETTING = declaredSetting(
+	"drawSlidesCode.undoHistorySize"
+) as { default: number; minimum: number };
 
 interface DeckColor {
 	readonly name: string;
@@ -61,8 +66,9 @@ interface DeckColor {
  * The live settings of a drawing: the valid colors of `drawSlidesCode.colors`, the same colors as
  * definitions of MathJax before the commands that MathJax lacks, the presets and the names of the color picker with the
  * colors added, and the swatches of `drawSlidesCode.customColorSchemes`, the list styles and the
- * list markers, in which each name of a color stands for its value, and the styles of
- * `drawSlidesCode.deckStyles` with their kinds, in the order of the setting.
+ * list markers, in which each name of a color stands for its value, the styles of
+ * `drawSlidesCode.deckStyles` with their kinds, in the order of the setting, and the size of the
+ * undo history of `drawSlidesCode.undoHistorySize`.
  */
 export function readLiveSlideSettings(
 	config: DiagramConfig,
@@ -122,6 +128,17 @@ export function readLiveSlideSettings(
 	const unknownSchemeColors =
 		schemeColors(colorSchemes).filter(isColorName);
 	const styles = readDeckStyles(config.deckStyles, styleRules);
+	const isUndoHistorySize =
+		Number.isInteger(config.undoHistorySize) &&
+		(config.undoHistorySize as number) >= UNDO_HISTORY_SETTING.minimum;
+	if (!isUndoHistorySize) {
+		structureProblems.push(
+			`drawSlidesCode.undoHistorySize holds ${JSON.stringify(config.undoHistorySize)}, where a whole number of at least ${UNDO_HISTORY_SETTING.minimum} was expected, so the undo history keeps ${UNDO_HISTORY_SETTING.default} edits.`
+		);
+	}
+	const undoHistorySize = isUndoHistorySize
+		? (config.undoHistorySize as number)
+		: UNDO_HISTORY_SETTING.default;
 	const problems = [
 		...structureProblems,
 		...styles.problems,
@@ -156,6 +173,7 @@ export function readLiveSlideSettings(
 			colorNames: withColorNames(config.colorNames, colors),
 			colorSchemes,
 			styles: namedStyles(styles.styles),
+			undoHistorySize,
 		},
 		problems,
 	};
@@ -389,37 +407,6 @@ function isColorsSettingDefined(uri: Uri): boolean {
 }
 
 /**
- * The one span of a text that an edit changes: the offsets of its start and of its end in the text
- * before, and the text that replaces it.
- */
-export function changedPart(
-	before: string,
-	after: string
-): { start: number; end: number; text: string } {
-	const longestCommon = (isSame: (index: number) => boolean): number => {
-		const limit = Math.min(before.length, after.length);
-		let count = 0;
-		while (count < limit && isSame(count)) {
-			count++;
-		}
-		return count;
-	};
-	const start = longestCommon((index) => before[index] === after[index]);
-	const end = longestCommon(
-		(index) =>
-			index < before.length - start &&
-			index < after.length - start &&
-			before[before.length - 1 - index] ===
-				after[after.length - 1 - index]
-	);
-	return {
-		start,
-		end: before.length - end,
-		text: after.slice(start, after.length - end),
-	};
-}
-
-/**
  * The commands that MathJax lacks, which the extension ships in
  * `drawio-custom-plugins/slides/mathjax-commands.tex`, one per line.
  */
@@ -442,6 +429,18 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 /** Whether a page of `drawSlidesCode.customColorSchemes` is an array of swatches. */
 function isSchemePage(page: unknown): page is ColorScheme[] {
 	return Array.isArray(page) && page.every(isPlainObject);
+}
+
+/** The declaration of a setting in `contributes.configuration` of `package.json`. */
+function declaredSetting(name: string): Record<string, unknown> {
+	const sections = packageJson.contributes.configuration as unknown as {
+		properties: Record<string, Record<string, unknown>>;
+	}[];
+	const section = sections.find((each) => name in each.properties);
+	if (section === undefined) {
+		throw new Error(`package.json declares no setting ${name}.`);
+	}
+	return section.properties[name];
 }
 
 /** The default value of a setting, which `package.json` declares. */
@@ -613,21 +612,12 @@ export async function readTemplates(
 			continue;
 		}
 		const pages = (text.match(DIAGRAM) ?? []).map((xml) => ({
-			name: unescapeXml(DIAGRAM_NAME.exec(xml)?.[1] ?? "page"),
+			name: pageAttributes(xml).name ?? "page",
 			xml,
 		}));
 		templates.push({ name: path.basename(file.path), pages });
 	}
 	return templates;
-}
-
-function unescapeXml(text: string): string {
-	return text
-		.replace(/&lt;/g, "<")
-		.replace(/&gt;/g, ">")
-		.replace(/&quot;/g, '"')
-		.replace(/&apos;/g, "'")
-		.replace(/&amp;/g, "&");
 }
 
 async function readText(file: Uri): Promise<string> {

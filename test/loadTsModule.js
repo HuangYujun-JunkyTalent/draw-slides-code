@@ -47,7 +47,11 @@ function loadFile(filename) {
 	return module.exports;
 }
 
-/** The `require` of a module in the folder: a relative path names a TypeScript module beside it. */
+/**
+ * The `require` of a module in the folder: a relative path names a TypeScript module beside it,
+ * or a JavaScript or JSON file by its whole name, such as a plugin script that the build bundles or
+ * `package.json`.
+ */
 function requireFrom(folder) {
 	return (id) => {
 		if (standIns.has(id)) {
@@ -61,6 +65,9 @@ function requireFrom(folder) {
 			);
 			if (found !== undefined) {
 				return loadFile(found);
+			}
+			if ((file.endsWith(".js") || file.endsWith(".json")) && fs.existsSync(file)) {
+				return require(file);
 			}
 		}
 		return require(id);

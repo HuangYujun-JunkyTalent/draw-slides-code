@@ -4,19 +4,15 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
 const { extensionRoot, folderWith, page, drawing } = require("./deckHelpers");
+const { startBrowser, browserFor } = require("./testBrowser");
 
 const build = loadTsModule("deck/deckBuild.ts");
 const browser = loadTsModule("deck/deckBrowser.ts");
 const events = loadTsModule("deck/buildEvents.ts");
+const forms = loadTsModule("deck/slideFileForms.ts");
 
 /** Whether a headless browser starts on this machine, which the tests below need. */
-const browserStarts = browser.launchBrowser().then(
-	async (launched) => {
-		await launched.close();
-		return true;
-	},
-	() => false
-);
+const browserStarts = startBrowser({ keep: false });
 
 const math = 'pageWidth="1920" pageHeight="1080" math="1"';
 
@@ -41,8 +37,7 @@ function smallDeck() {
 }
 
 test("a deck builds into its SVGs, its HTML file and its PDF, and a second build copies every page from the cache", async (t) => {
-	if (!(await browserStarts)) {
-		t.skip("no headless browser starts on this machine");
+	if (!(await browserFor(t, browserStarts))) {
 		return;
 	}
 	const folder = smallDeck();
@@ -57,7 +52,14 @@ test("a deck builds into its SVGs, its HTML file and its PDF, and a second build
 		extensionRoot,
 		reporter,
 	});
-	assert.deepEqual(warnings, []);
+	// The section file is written by hand, so the build names the pages that the editor rewrites.
+	assert.deepEqual(warnings, [
+		`${path.normalize(
+			"sections/1-start.drawio.xml"
+		)} is not in the form that the editor writes, so the editor rewrites the pages title-1, list-1 and gone-hide at the first edit of each. ${
+			forms.NORMALIZE_HINT
+		}.`,
+	]);
 	assert.equal(
 		result.htmlFile,
 		path.join(folder, "build", path.basename(folder) + ".html")
@@ -103,8 +105,7 @@ test("a deck builds into its SVGs, its HTML file and its PDF, and a second build
 });
 
 test("a build whose signal is aborted stops with BuildCancelled", async (t) => {
-	if (!(await browserStarts)) {
-		t.skip("no headless browser starts on this machine");
+	if (!(await browserFor(t, browserStarts))) {
 		return;
 	}
 	const controller = new AbortController();

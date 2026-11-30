@@ -3,12 +3,12 @@
 // and the window stands in for the extension, which receives the edits that the section sends.
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { after, test } = require("node:test");
+const { test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
 const { extensionRoot } = require("./deckHelpers");
-const { serveEditor } = require("./editorServer");
+const { serveEditor, loadEditor } = require("./editorServer");
+const { startBrowser, browserFor } = require("./testBrowser");
 
-const browser = loadTsModule("deck/deckBrowser.ts");
 const styles = loadTsModule("deck/deckStyles.ts");
 const rules = styles.loadDeckStyleRules(
 	path.join(extensionRoot, "drawio-custom-plugins", "slides", "deck-style-rules.js")
@@ -54,20 +54,13 @@ const DIAGRAM =
 	vertex("e2", "whiteSpace=wrap;html=1;shape=ellipse;perimeter=ellipsePerimeter;fillColor=none;rotation=30;", 900, 400) +
 	"</root></mxGraphModel></diagram></mxfile>";
 
-const browserStarts = browser.launchBrowser().then(
-	(launched) => launched,
-	() => undefined
-);
-
-after(async () => {
-	await (await browserStarts)?.close();
-});
+const browserStarts = startBrowser();
 
 /**
- * Opens the editor on the diagram with the plugins of the styles and the colors, and returns the
- * page with the edits that the section sends in `window.sentEdits`.
+ * Opens the editor in the theme on the diagram with the plugins of the styles and the colors, and
+ * returns the page with the edits that the section sends in `window.sentEdits`.
  */
-async function openEditor(launched, baseUrl, deckStyles) {
+async function openEditor(launched, baseUrl, deckStyles, theme = "kennedy") {
 	const page = await launched.newPage({ viewport: { width: 1400, height: 900 } });
 	await page.addInitScript(() => {
 		// The window stands in for the extension, as the opener of the editor.
@@ -79,41 +72,43 @@ async function openEditor(launched, baseUrl, deckStyles) {
 			}
 		});
 	});
-	// Without offline=1, draw.io installs Draw.loadPlugin, and stealth=1 keeps it off the network.
-	await page.goto(
-		`${baseUrl}/index.html?embed=1&proto=json&spin=0&stealth=1&pwa=0&lang=en&dev=0&ui=kennedy`
-	);
-	await page.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
-	await page.evaluate((settings) => {
-		window.drawSlidesCodeSettings = settings;
-	}, {
-		colors: [
-			{ name: "dpgreen", value: "#008000" },
-			{ name: "dpred", value: "#B30000" },
-		],
-		colorLinks: {
-			keys: Object.fromEntries(
-				Object.entries(loadTsModule("deck/deckColors.ts").COLOR_LINK_KEYS).map(
-					([key, { link }]) => [key, link]
-				)
-			),
-			textAttribute: "data-deck-color",
-		},
-		styles: deckStyles,
+	await loadEditor(page, async () => {
+		// Without offline=1, draw.io installs Draw.loadPlugin, and stealth=1 keeps it off the network.
+		await page.goto(
+			`${baseUrl}/index.html?embed=1&proto=json&spin=0&stealth=1&pwa=0&lang=en&dev=0&ui=${theme}`
+		);
+		await page.waitForFunction(() => typeof window.Draw === "object" && window.Draw.loadPlugin);
+		await page.evaluate((settings) => {
+			window.drawSlidesCodeSettings = settings;
+		}, {
+			colors: [
+				{ name: "dpgreen", value: "#008000" },
+				{ name: "dpred", value: "#B30000" },
+			],
+			colorLinks: {
+				keys: Object.fromEntries(
+					Object.entries(loadTsModule("deck/deckColors.ts").COLOR_LINK_KEYS).map(
+						([key, { link }]) => [key, link]
+					)
+				),
+				textAttribute: "data-deck-color",
+			},
+			styles: deckStyles,
+		});
+		for (const plugin of [
+			"slide-settings.js",
+			"deck-color-links.plugin.js",
+			"deck-colors-section.plugin.js",
+			"deck-style-rules.js",
+			"deck-styles-section.plugin.js",
+		]) {
+			await page.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
+		}
+		await page.addScriptTag({
+			content: "Draw.loadPlugin(function (ui) { window.testUi = ui; });",
+		});
+		await page.waitForFunction(() => window.testUi !== undefined);
 	});
-	for (const plugin of [
-		"slide-settings.js",
-		"deck-color-links.plugin.js",
-		"deck-colors-section.plugin.js",
-		"deck-style-rules.js",
-		"deck-styles-section.plugin.js",
-	]) {
-		await page.addScriptTag({ url: `${baseUrl}/slides/${plugin}` });
-	}
-	await page.addScriptTag({
-		content: "Draw.loadPlugin(function (ui) { window.testUi = ui; });",
-	});
-	await page.waitForFunction(() => window.testUi !== undefined);
 	await page.evaluate((diagram) => {
 		window.testUi.setFileData(diagram);
 		// draw.io in embed mode shows its page after the handshake with its opener, which the
@@ -121,7 +116,10 @@ async function openEditor(launched, baseUrl, deckStyles) {
 		for (const element of [document.body, ...document.body.children]) {
 			element.style.visibility = "visible";
 		}
-		window.testUi.format.refresh();
+		// The themes min and sketch keep the Format panel in a window, where draw.io hides it as it
+		// hides the diagram until the handshake, and the theme min shows the window later.
+		window.testUi.formatContainer.style.visibility = "visible";
+		window.testUi.format?.refresh();
 	}, DIAGRAM);
 	await page.waitForFunction(() => window.testUi.editor.graph.getModel().getCell("f1") != null);
 	return page;
@@ -195,9 +193,8 @@ const GEOMETRY_KEY = /(?:^|;)((?:exit|entry)(?:X|Y|Dx|Dy|Perimeter)=[^;]*)/g;
 const geometryKeys = (style) => [...style.matchAll(GEOMETRY_KEY)].map(([, entry]) => entry).sort();
 
 test("a wire style saved, given and updated in the editor keeps the terminals, the geometry, the drawn ends and the label of every wire", async (t) => {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const server = await serveEditor();
@@ -287,9 +284,8 @@ test("a wire style saved, given and updated in the editor keeps the terminals, t
 });
 
 test("a rectangle style is listed for a selected rectangle alone, a removal and a rename are sent with the name, and the rename that the extension sends reaches the cells linked since the load on every page", async (t) => {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const server = await serveEditor();
@@ -342,22 +338,36 @@ test("a rectangle style is listed for a selected rectangle alone, a removal and 
 				}),
 				"*"
 			);
-			return new Promise((resolve) =>
-				setTimeout(() => {
-					const styles = [];
-					const visit = (node) => {
-						if (node == null) {
-							return;
-						}
-						if (typeof node.style === "string" && /deckStyle=/.test(node.style)) {
-							styles.push(node.style);
-						}
-						(node.children || []).forEach(visit);
-					};
-					ui.pages.forEach((each) => visit(each.root));
-					resolve({ styles });
-				}, 200)
-			);
+			// The page handles the message in a later task, so the styles are read until both cells
+			// hold the new name, for 10 seconds at most.
+			const deadline = Date.now() + 10000;
+			const linkedStyles = () => {
+				const styles = [];
+				const visit = (node) => {
+					if (node == null) {
+						return;
+					}
+					if (typeof node.style === "string" && /deckStyle=/.test(node.style)) {
+						styles.push(node.style);
+					}
+					(node.children || []).forEach(visit);
+				};
+				ui.pages.forEach((each) => visit(each.root));
+				return styles;
+			};
+			return new Promise((resolve) => {
+				const read = () => {
+					const styles = linkedStyles();
+					const renamedAll =
+						styles.length === 2 && styles.every((style) => style.endsWith("deckStyle=designProblem;"));
+					if (renamedAll || Date.now() > deadline) {
+						resolve({ styles });
+					} else {
+						setTimeout(read, 20);
+					}
+				};
+				read();
+			});
 		});
 		assert.equal(renamed.styles.length, 2);
 		assert.ok(renamed.styles.every((style) => style.endsWith("deckStyle=designProblem;")));
@@ -368,9 +378,8 @@ test("a rectangle style is listed for a selected rectangle alone, a removal and 
 });
 
 test("an ellipse style is saved from one ellipse and given to another, which keeps its own shape keys, and a tile holds its name and buttons under its preview", async (t) => {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const server = await serveEditor();
@@ -434,3 +443,75 @@ test("an ellipse style is saved from one ellipse and given to another, which kee
 		server.close();
 	}
 });
+
+for (const theme of ["kennedy", "simple", "min", "sketch"]) {
+test(`in the theme ${theme}, while a label is edited, the tab Text holds Deck colors and Deck styles right after the section Font, and a style, Fill, Line and Font reach the label and its cell without ending the edit`, async (t) => {
+	const launched = await browserFor(t, browserStarts);
+	if (launched === undefined) {
+		return;
+	}
+	const server = await serveEditor();
+	const baseUrl = `http://127.0.0.1:${server.address().port}`;
+	try {
+		const RED_BOX = "rounded=0;whiteSpace=wrap;html=1;fillColor=#FFE0E0;strokeColor=#B30000;strokeWidth=5;";
+		const page = await openEditor(launched, baseUrl, [{ kind: "rectangle", name: "alert", style: rules.appearanceOf(RED_BOX) }], theme);
+		// The theme min shows the window of the Format panel through the action format.
+		await page.evaluate(() => {
+			const container = document.querySelector(".geFormatContainer");
+			if (container === null || container.getBoundingClientRect().width === 0) {
+				window.testUi.actions.get("format").funct();
+			}
+		});
+		// In the themes min and sketch, the window of the shapes covers the left of the canvas, so the
+		// edit starts through the graph and not by a double click.
+		await page.evaluate(() => {
+			const graph = window.testUi.editor.graph;
+			graph.setSelectionCell(graph.getModel().getCell("a"));
+			graph.startEditingAtCell(graph.getModel().getCell("a"));
+		});
+		await page.waitForFunction(() => document.activeElement.classList.contains("mxCellEditor"));
+		await page.keyboard.press("ControlOrMeta+a");
+		await page.keyboard.type("Hello world");
+		await page.keyboard.press("Shift+ArrowLeft");
+		await page.keyboard.press("Shift+ArrowLeft");
+
+		const sections = await page.evaluate(() =>
+			[...document.querySelector(".geFormatContainer .geFormatSection").parentNode.children]
+				.filter((section) => section.getBoundingClientRect().height > 0)
+				.map((section) => section.textContent.trim().slice(0, 11))
+		);
+		assert.deepEqual(sections.slice(0, 3), ["FontStyleHe", "Deck colors", "Deck styles"]);
+
+		const colors = page.locator('.geFormatSection:has(.geCollapsibleTitle:text("Deck colors"))');
+		const styles = page.locator('.geFormatSection:has(.geCollapsibleTitle:text("Deck styles"))');
+		const cellStyle = () => page.evaluate(() => window.testUi.editor.graph.getModel().getCell("a").style);
+		const editing = () => page.evaluate(() => window.testUi.editor.graph.isEditing());
+
+		// The swatch colors the selected text, and the label stays in the edit.
+		await colors.locator('button.geColorBtn[title^="dpred"]').click();
+		assert.equal(await editing(), true);
+		assert.match(await page.evaluate(() => document.querySelector(".mxCellEditor").innerHTML), /data-deck-color="dpred">ld</);
+
+		await colors.locator('button[title="Fill: dpgreen"]').click();
+		assert.equal(await editing(), true);
+		assert.match(await cellStyle(), /fillColor=#008000;/);
+		await colors.locator('button[title="Line: dpred"]').click();
+		assert.match(await cellStyle(), /strokeColor=#B30000;/);
+
+		await styles.locator('[data-deck-style="alert"] button.geColorBtn').click();
+		assert.equal(await editing(), true);
+		assert.match(await cellStyle(), /deckStyle=alert;$/);
+		assert.match(await cellStyle(), /strokeWidth=5;/);
+
+		// The text typed before the clicks is kept, and more typing goes on in the same edit.
+		await page.keyboard.press("End");
+		await page.keyboard.type("!");
+		await page.evaluate(() => window.testUi.editor.graph.stopEditing(false));
+		const value = await page.evaluate(() => window.testUi.editor.graph.getModel().getCell("a").value);
+		assert.match(value, /^Hello wor<span[^>]*data-deck-color="dpred"[^>]*>ld!?<\/span>!?$/);
+		await page.close();
+	} finally {
+		server.close();
+	}
+});
+}

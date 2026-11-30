@@ -1,13 +1,13 @@
 const assert = require("node:assert/strict");
 const childProcess = require("node:child_process");
 const fs = require("node:fs");
-const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { after, test } = require("node:test");
 const { loadTsModule, useStandIn } = require("../loadTsModule");
 const standIn = require("../vscodeStandIn");
 const { extensionRoot, folderWith, page, drawing } = require("./deckHelpers");
+const { startBrowser, browserFor, lacks } = require("./testBrowser");
 
 useStandIn("vscode", standIn.vscode);
 const { DeckSetUpFeature } = loadTsModule(
@@ -16,7 +16,6 @@ const { DeckSetUpFeature } = loadTsModule(
 const { DeckBuildFeature } = loadTsModule(
 	"features/DeckBuildFeature/DeckBuildFeature.ts"
 );
-const browser = loadTsModule("deck/deckBrowser.ts");
 
 const setUp = new DeckSetUpFeature(standIn.log, extensionRoot);
 const builds = new DeckBuildFeature(standIn.log, extensionRoot);
@@ -45,13 +44,7 @@ const { runCommand, resetState, messagesOf, lastMessageOf, loggedText } =
 const FIXTURE = path.resolve(__dirname, "../fixtures/constructs");
 
 /** Whether a headless browser starts on this machine, which the builds below need. */
-const browserStarts = browser.launchBrowser().then(
-	async (launched) => {
-		await launched.close();
-		return true;
-	},
-	() => false
-);
+const browserStarts = startBrowser({ keep: false });
 
 function isGitInstalled() {
 	return (
@@ -138,16 +131,6 @@ async function until(condition, timeoutMs = 60000) {
 	}
 }
 
-/** A port of localhost on which nothing listens. */
-function closedPort() {
-	return new Promise((resolve) => {
-		const server = net.createServer().listen(0, "localhost", () => {
-			const { port } = server.address();
-			server.close(() => resolve(port));
-		});
-	});
-}
-
 test("the set-up refuses an untrusted workspace and writes nothing", async () => {
 	const folder = emptyFolder();
 	resetState({ trusted: false, workspaceFolders: [folder] });
@@ -159,7 +142,7 @@ test("the set-up refuses an untrusted workspace and writes nothing", async () =>
 
 test("the set-up starts a presentation in an empty folder from the templates of the extension, and opens its first section", async (t) => {
 	if (!isGitInstalled()) {
-		t.skip("git is not installed");
+		lacks(t, "git is not installed", "git --version did not run");
 		return;
 	}
 	const folder = emptyFolder();
@@ -328,6 +311,7 @@ test("every command on a presentation refuses an untrusted workspace", async () 
 		"drawSlidesCode.watchDeck",
 		"drawSlidesCode.checkDeck",
 		"drawSlidesCode.outlineDeck",
+		"drawSlidesCode.normalizeSections",
 		"drawSlidesCode.importColorsFromTex",
 		"drawSlidesCode.exportColorsToTex",
 	]) {
@@ -408,6 +392,71 @@ test("the import of colors from TeX refuses unsaved settings, asks before it rep
 	assert.deepEqual(standIn.state().executed.at(-1), ["showTextDocument", back]);
 });
 
+test("the command Normalize Section Files writes the section files out of the form of the editor after a confirmation, and leaves a file with unsaved changes as it is", async (t) => {
+	if (!(await browserFor(t, browserStarts))) {
+		return;
+	}
+	const folder = smallDeck({
+		"sections/2-more.drawio.xml": drawing(page("more-1")),
+	});
+	const first = path.join(folder, "sections/1-start.drawio.xml");
+	const second = path.join(folder, "sections/2-more.drawio.xml");
+	const firstText = fs.readFileSync(first, "utf8");
+	const secondText = fs.readFileSync(second, "utf8");
+
+	resetState({ workspaceFolders: [folder], answers: { warning: [undefined] } });
+	await runCommand("drawSlidesCode.normalizeSections");
+	const question = messagesOf("warning").find((shown) => shown.modal);
+	assert.equal(
+		question.text,
+		`Write 2 section files of ${path.basename(
+			folder
+		)} in the form that the editor writes?`
+	);
+	assert.match(
+		question.detail,
+		/^sections.1-start\.drawio\.xml, sections.2-more\.drawio\.xml\. The editor would write this form for each page at its first edit/
+	);
+	assert.deepEqual(question.buttons, ["Write"]);
+	assert.equal(fs.readFileSync(first, "utf8"), firstText);
+
+	resetState({
+		workspaceFolders: [folder],
+		textDocuments: [{ uri: Uri.file(second), isDirty: true }],
+		answers: { warning: ["Write"] },
+	});
+	await runCommand("drawSlidesCode.normalizeSections");
+	const written = fs.readFileSync(first, "utf8");
+	assert.notEqual(written, firstText);
+	assert.match(written, /^<mxfile host="65bd71144e">\n    <diagram id="title-1" name="title-1">\n/);
+	assert.match(written, /value="Hello"/);
+	assert.equal(fs.readFileSync(second, "utf8"), secondText);
+	assert.match(
+		loggedText(),
+		/sections.2-more\.drawio\.xml has unsaved changes, so it stays as it is/
+	);
+	assert.match(
+		lastMessageOf("error").text,
+		/^1 section file of .* written in the form of the editor, with 1 warning in the output\.$/
+	);
+
+	resetState({ workspaceFolders: [folder], answers: { warning: ["Write"] } });
+	await runCommand("drawSlidesCode.normalizeSections");
+	assert.equal(
+		lastMessageOf("information").text,
+		`1 section file of ${path.basename(folder)} written in the form of the editor.`
+	);
+	assert.notEqual(fs.readFileSync(second, "utf8"), secondText);
+
+	resetState({ workspaceFolders: [folder] });
+	await runCommand("drawSlidesCode.normalizeSections");
+	assert.equal(messagesOf("warning").length, 0);
+	assert.equal(
+		lastMessageOf("information").text,
+		`Every section file of ${path.basename(folder)} is in the form of the editor.`
+	);
+});
+
 test("a build with a browser path that does not start offers the installation and the setting", async () => {
 	const folder = smallDeck();
 	resetState({
@@ -430,7 +479,9 @@ test("a build with a browser path that does not start offers the installation an
 });
 
 test("the check names the refused connections of a LanguageTool server that does not answer", async () => {
-	const port = await closedPort();
+	// No process without root privileges listens on port 1, so no other test or program can take the
+	// port before the check connects, as a port that a server held and closed allows.
+	const port = 1;
 	const folder = smallDeck({
 		".vscode/settings.json": JSON.stringify({
 			"drawSlidesCode.languageTool": `http://localhost:${port}`,
@@ -449,8 +500,7 @@ test("the check names the refused connections of a LanguageTool server that does
 });
 
 test("the build of the deck of the active drawing writes the HTML file with the links, the videos, the pages and the warnings of the deck", async (t) => {
-	if (!(await browserStarts)) {
-		t.skip("no headless browser starts on this machine");
+	if (!(await browserFor(t, browserStarts))) {
 		return;
 	}
 	const deck = fixtureCopy();
@@ -473,9 +523,30 @@ test("the build of the deck of the active drawing writes the HTML file with the 
 	const warnings = loggedText()
 		.split("\n")
 		.filter((line) => line.startsWith("warning: "));
+	// The section files of the fixture are written by hand, so the check of their form warns of
+	// each, before the warnings that the Python build gave as well.
+	const formWarnings = warnings.filter((line) =>
+		/^warning: sections.3-backup-slides|^warning: sections.[12]-/.test(line)
+	);
+	assert.deepEqual(
+		formWarnings.map((line) => line.replace(/(\.drawio\.xml).*$/, "$1")),
+		[
+			"1-intro.drawio.xml",
+			"2-results.drawio.xml",
+			"3-backup-slides.drawio.xml",
+		].map((name) => `warning: ${path.normalize(`sections/${name}`)}`)
+	);
+	assert.match(formWarnings[0], /is not in the form that the editor writes/);
+	assert.match(
+		formWarnings[1],
+		/: the draw.io editor does not open the file: pg-res: Duplicate page ID$/
+	);
 	// A system without the sandbox of Chromium adds a warning of its own.
 	assert.deepEqual(
-		warnings.filter((line) => !/without the sandbox$/.test(line)),
+		warnings.filter(
+			(line) =>
+				!/without the sandbox$/.test(line) && !formWarnings.includes(line)
+		),
 		expectedWarnings
 	);
 	const done = lastMessageOf("information");
@@ -493,8 +564,7 @@ test("the build of the deck of the active drawing writes the HTML file with the 
 });
 
 test("a cancel stops a build at a page", async (t) => {
-	if (!(await browserStarts)) {
-		t.skip("no headless browser starts on this machine");
+	if (!(await browserFor(t, browserStarts))) {
 		return;
 	}
 	const deck = fixtureCopy();
@@ -509,8 +579,7 @@ test("a cancel stops a build at a page", async (t) => {
 });
 
 test("a watch writes the HTML file again after a save, keeps other builds out, and stops", async (t) => {
-	if (!(await browserStarts)) {
-		t.skip("no headless browser starts on this machine");
+	if (!(await browserFor(t, browserStarts))) {
 		return;
 	}
 	const deck = fixtureCopy();

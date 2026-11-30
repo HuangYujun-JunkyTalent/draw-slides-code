@@ -9,7 +9,7 @@ The editor `hediet.vscode-drawio-text` of the original is `drawSlidesCode.textEd
 
 DrawSlidesCode is made by Yujun Huang and is not made or endorsed by draw.io Ltd. draw.io is a registered trademark of draw.io Ltd.
 
-The guide for authors of slides, [docs/presentations.md](./docs/presentations.md), says how to start a deck and how the build numbers the slides.
+The guide for authors of slides, [docs/presentations.md](./docs/presentations.md), says how to start a deck, how the build numbers the slides, and how the Slides list of the editor shows them.
 The guide also says how a formula, a color, a style of the deck, a link, a video and an embedded page work, and what each warning of the build means.
 
 | folder or file | what it holds |
@@ -26,12 +26,20 @@ The guide also says how a formula, a color, a style of the deck, a link, a video
 The setting `drawSlidesCode.slides`, `false` by default and `true` in the `.vscode/settings.json` of a deck, loads the plugins in `drawio-custom-plugins/slides/` into the editor of every drawing it covers, without asking.
 The plugins play the videos and show the pages of the cells, style the lists of the template and check the language with LanguageTool on this machine.
 They also draw the pictures named relative to the deck, and keep the page view and the saved files as the build expects.
+The plugins show the Slides list on the left of the editor, with the number, the title and a preview of each slide of the deck.
+A click on a slide of another section file in the list opens that file at the slide.
+A row of the section file in the editor drags to another place in the list, as a slide or as a step of another slide, and the pages take the names of the new order.
+A right click on a row opens a menu of the operations on its slide, its step or its page, such as *Duplicate slide*, *Rename slide…*, *Hide slide* and *Delete slide*.
+A switch of pages is no step of the undo history, and Undo first shows the page of the edit that it takes back.
+The text of the file changes only at an edit, so VS Code marks the file as having unsaved changes from an edit on, never after a look at a page, and clears the mark after an undo back to the file on disk.
+The letter M of git compares the saved file with its commit, so only a save changes it, as the guide says.
+The plugins draw `%slide%` and `%slides%` as the numbers of the deck saved on disk, and the status bar shows the number of the current slide.
 Their headers say what each one does.
 The fork tells them the folder of the deck, the nearest folder above the drawing that holds a `package.json`.
 The page of the editor gives the text of a label its font color, where the original gives it the color of the interface.
 The editor also opens `*.drawio.xml`, the files of the decks.
 
-Seven settings of scope `resource` describe a deck, so that the `.vscode/settings.json` of each deck holds its own:
+Eight settings of scope `resource` describe a deck, so that the `.vscode/settings.json` of each deck holds its own:
 
 | setting | what it gives |
 |---|---|
@@ -42,6 +50,7 @@ Seven settings of scope `resource` describe a deck, so that the `.vscode/setting
 | `drawSlidesCode.templates` | the multi-page template files of the deck, `${deckFolder}/templates/*.drawio.xml` by default, whose pages the submenu Insert slide of the menus Insert and Pages inserts |
 | `drawSlidesCode.slideSize` | the size of a slide, 1920 by 1080 by default, which the page view keeps at one page |
 | `drawSlidesCode.languageTool` | the address of the LanguageTool server that checks the label being edited, `http://localhost:8081` by default |
+| `drawSlidesCode.undoHistorySize` | the number of edits that the undo history of the editor keeps, 200 by default and at least 10 |
 
 `${deckFolder}` in a path stands for the folder of the deck, and a relative path is read from that folder.
 A color of a level of `drawSlidesCode.listStyles` and a `fill`, `stroke`, `font` or `gradient` of `drawSlidesCode.customColorSchemes`, the swatches of the Style tab of the Format panel, may be the name of a color of `drawSlidesCode.colors`.
@@ -50,13 +59,14 @@ VS Code shows a swatch before each value of `drawSlidesCode.colors` in `settings
 After a new value there, while a drawing of the deck is open, a message asks whether to write it into the shapes, the lines and the texts linked to the color in the drawing files of the deck.
 
 The section Deck colors of the Format panel lists the colors of `drawSlidesCode.colors` in the editor of a drawing, each with its swatch and its name.
-It sits in the Style tab, after the swatches and before Fill, in the Style tab of the diagram while nothing is selected, where it edits the list alone, and in the tab Text while a label is edited.
+It sits in the Style tab, after the swatches and before Fill, in the Style tab of the diagram while nothing is selected, where it edits the list alone, and in the tab Text right after the section Font while a label is edited.
 A click on a swatch gives each selected shape the color by its kind: a text shape takes it as font color, an edge and a shape whose fill draw.io does not draw as line color, and any other shape as fill color.
 A selected group gives the color to the shapes in it.
 The buttons Fill, Line and Font of the row give the selected shapes the color as fill, line or font color alone.
 A click on a swatch, on Fill, on Line or on Font sets the style keys of the color options of draw.io, in one step of the undo history.
 While a label of formatted text is edited, a click on a swatch or on Font gives the selected text the color, as the option Font Color of draw.io does.
 While a label of plain text is edited, the click gives the whole label the color.
+While a label is edited, Fill and Line give the cell of the label the color, and the edit goes on.
 With an empty selection, a click on a swatch leaves the drawing as it is.
 The tooltip of a swatch says what a click on it does for the selection at hand.
 A shape takes the value `#RRGGBB` of the color and a link to the name of the color beside the value.
@@ -75,7 +85,7 @@ The extension refuses a name that another color has, a name of other characters 
 The extension also refuses a change while the settings file has unsaved changes.
 A message in VS Code then gives the reason, and the section shows the colors as they were.
 
-The section Deck styles of the Format panel follows the section Deck colors in the Style tab.
+The section Deck styles of the Format panel follows the section Deck colors in the Style tab, and in the tab Text while a label is edited, where a style reaches the cell of the label without ending the edit.
 It lists the styles of `drawSlidesCode.deckStyles` of the kinds of the selected cells, as the Format sidebar of Keynote lists the styles of the kind of object selected.
 The kind of an edge is wire, and the kind of a vertex is the shape that draw.io draws for it, such as rectangle or ellipse.
 Each style is a tile with a preview, its name under it and the buttons ✎ and × under the name, in one grid per kind.
@@ -87,7 +97,7 @@ A style holds keys of appearance alone, so a wire stays attached where it was an
 A cell keeps the keys in which it differs from its style through an update, and the guide says which keys an update writes.
 A new deck starts with the styles of text that the cells of the template link to, `talkTitle`, `slideTitle`, `bulletText` and `slideNumber`, so a slide inserted from the template takes the styles of its deck.
 
-The editor follows a change of `drawSlidesCode.colors`, `drawSlidesCode.deckStyles`, `drawSlidesCode.listStyles`, `drawSlidesCode.listMarkers`, `drawSlidesCode.customColorSchemes`, `drawSlidesCode.presetColors` and `drawSlidesCode.colorNames` without a reload, so the zoom and the undo history stay.
+The editor follows a change of `drawSlidesCode.colors`, `drawSlidesCode.deckStyles`, `drawSlidesCode.listStyles`, `drawSlidesCode.listMarkers`, `drawSlidesCode.customColorSchemes`, `drawSlidesCode.presetColors`, `drawSlidesCode.colorNames` and `drawSlidesCode.undoHistorySize` without a reload, so the zoom and the undo history stay.
 After a new name or a removal of a color, the editor starts a new undo history.
 The formulas, the presets and the names of the color picker, the swatches, the colors of the list markers and the menu List style take the new settings, and a list made after the change takes the new list style.
 A color taken out of `drawSlidesCode.colors` stays defined for the formulas until the editor reloads.
@@ -99,6 +109,7 @@ The build of `src/deck/` exports each page of a deck to SVG with the draw.io vie
 It then writes the HTML file, which shows the SVGs with the links, the videos and the embedded pages of the cells, and prints the SVGs into the PDF.
 The commands of the category DrawSlidesCode, the command line `dist/cli.js` and the launcher `drawslidescode.cjs` of each deck are in the section The scripts of package.json and the commands of VS Code build the presentation of [docs/presentations.md](./docs/presentations.md).
 The section of the same guide on what the build needs names the command Install Chromium for the Build, and the section on the colors of a formula names the commands Import Colors from TeX and Export Colors to TeX.
+The section on the form of the editor names the command Normalize Section Files, which writes the section files as the editor writes them.
 
 The build drives a headless browser through `playwright-core`, the first that starts of the Chromium of Playwright, Google Chrome, Microsoft Edge and the programs `chromium`, `chromium-browser`, `google-chrome` and `google-chrome-stable` of the PATH.
 The user setting `drawSlidesCode.browserPath` names another browser by the path of its program, and a build that finds no browser offers to install Chromium or to set the path.

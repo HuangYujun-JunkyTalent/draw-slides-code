@@ -7,15 +7,13 @@
 // path under the origin of the page.  The plugin wraps postProcessCellStyle of the graph, which
 // draw.io calls on the style of a cell before it draws the cell, and gives the drawn style the
 // address of the file in the first folder of the list, from deckFileAddress of deck-files.js.  The
-// model keeps the name, so the saved file and the build see `assets/plot.png` as before.
+// model keeps the name, so the saved file and the build see `assets/plot.png` as before.  The wrap
+// is a hook of graph-hooks.js, so the previews of the Slides list draw the pictures as well.
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
 // drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
-// without asking.
+// without asking, after deck-files.js and graph-hooks.js.
 Draw.loadPlugin(function (ui) {
-  var graph = ui.editor.graph;
-  var postProcessCellStyle = graph.postProcessCellStyle;
-
   function isDeckPath(name) {
     return typeof name == 'string' && name.length > 0 && name.charAt(0) != '/' &&
       !/^[a-z][a-z0-9+.-]*:/i.test(name);
@@ -31,20 +29,29 @@ Draw.loadPlugin(function (ui) {
     return deckFileAddress(folders[0], name.replace(/^\.\//, ''));
   }
 
-  graph.postProcessCellStyle = function (cell, style) {
-    var drawnStyle = postProcessCellStyle.apply(this, arguments);
-    var name = (drawnStyle != null) ? drawnStyle[mxConstants.STYLE_IMAGE] : null;
+  function drawDeckPictures(graph) {
+    var postProcessCellStyle = graph.postProcessCellStyle;
 
-    if (isDeckPath(name)) {
-      var address = deckAddress(name);
+    graph.postProcessCellStyle = function (cell, style) {
+      var drawnStyle = postProcessCellStyle.apply(this, arguments);
+      var name = (drawnStyle != null) ? drawnStyle[mxConstants.STYLE_IMAGE] : null;
 
-      if (address != null) {
-        drawnStyle[mxConstants.STYLE_IMAGE] = address;
+      if (isDeckPath(name)) {
+        var address = deckAddress(name);
+
+        if (address != null) {
+          drawnStyle[mxConstants.STYLE_IMAGE] = address;
+        }
       }
-    }
 
-    return drawnStyle;
-  };
+      return drawnStyle;
+    };
+  }
 
-  graph.refresh();
+  if (typeof addSlideGraphHook == 'function') {
+    addSlideGraphHook(drawDeckPictures);
+  }
+
+  drawDeckPictures(ui.editor.graph);
+  ui.editor.graph.refresh();
 });

@@ -28,8 +28,7 @@ import {
 	numberSlides,
 	PAGE_NAME,
 	readDeckConfig,
-	readSectionFolder,
-	readSingleFile,
+	readLocationFiles,
 	repeatedNames,
 	Section,
 	sectionPages,
@@ -42,13 +41,10 @@ import { DeckStyles, unknownStyleLinks } from "./deckStyles";
 import { colorNamesOf, formulasOfPage } from "./formulaColors";
 import { embedPictures } from "./deckPictures";
 import { PagePictures, withPagePictures } from "./pageSnapshots";
+import { nameRules } from "./slideNameRules";
 import { colorDefinition, commandDefinition } from "./texDefinitions";
 import { escapeHtml, jsonText, unescapeHtml } from "./textFormats";
 
-/** What a cell writes to have the build fill in the slide's number. */
-export const SLIDE_PLACEHOLDER = "%slide%";
-/** What a cell writes to have the build fill in the deck's total. */
-export const TOTAL_PLACEHOLDER = "%slides%";
 /** The `host` of the assembled file, which names the program that wrote it. */
 const ASSEMBLED_HOST = "DrawSlidesCode";
 
@@ -167,9 +163,7 @@ export function readDeckSlides(
 	}
 	let pages: DeckPage[];
 	try {
-		pages = found.isFolder
-			? readSectionFolder(found.location)
-			: readSingleFile(found.location);
+		pages = readLocationFiles(found).flatMap((file) => file.pages);
 	} catch (error) {
 		if (error instanceof DeckError) {
 			throw new DeckError(`${found.location}: ${error.message}`);
@@ -401,13 +395,15 @@ export function assembleDeck(
 					`${where}, holds ${written} beside a link to ${name}, ${value}, and draws ${value}`
 			)
 		);
-		const numbered = linked.page
-			.split(SLIDE_PLACEHOLDER)
-			.join(String(numbers[index]))
-			.split(TOTAL_PLACEHOLDER)
-			.join(
-				isBackupPage(slide) ? `${total}-${everything}` : String(total)
-			);
+		const numbered = nameRules.fillNumbers(
+			linked.page,
+			nameRules.numberLabels(
+				numbers[index],
+				total,
+				everything,
+				isBackupPage(slide)
+			)
+		);
 		const pictured = withPagePictures(numbered, inputs.pictures, where);
 		warnings.push(...pictured.warnings);
 		const embedded = embedPictures(pictured.diagram, inputs.project);

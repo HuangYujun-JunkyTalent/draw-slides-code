@@ -10,7 +10,7 @@ import {
 	ColorUses,
 	NO_COLOR_USES,
 } from "../deck/deckColorLinks";
-import { changedPart } from "./slideSettings";
+import { changedPart } from "../utils/changedPart";
 
 /** The button of the question before a removal that removes the color. */
 export const DELETE_COLOR = "Delete";

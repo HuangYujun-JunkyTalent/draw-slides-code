@@ -114,7 +114,8 @@ Six scripts of `package.json` work on the presentation, and each has a command o
 
 A command of VS Code runs on the presentation of the folder clicked in the Explorer, or else of the file in the active tab, or else of the one workspace folder.
 The commands that work on a presentation run only in a trusted workspace.
-The build, the check and the installation of Chromium show their progress in a notification with the button Cancel, a watch shows an item in the status bar, and every command writes its lines and warnings into the output channel Drawio Integration Log.
+The build, the check, the normalization of the section files and the installation of Chromium show their progress in a notification with the button Cancel.
+A watch shows an item in the status bar, and every command writes its lines and warnings into the output channel Drawio Integration Log.
 *Stop Watching the Presentation*, or a click on the item of the watch in the status bar, stops a watch.
 
 The `package.json` of a presentation holds these scripts and no dependencies.
@@ -170,7 +171,8 @@ my-talk/
     ├── assembled.drawio.xml          every page in one file
     ├── outline.json                  the bookmarks of the PDF
     ├── export-cache/                 the SVG of each page, kept for the next build
-    └── page-snapshots/               a picture of each embedded page
+    ├── page-snapshots/               a picture of each embedded page
+    └── slide-file-forms.json         the form of each section file, kept for the next build
 ```
 
 Edit the section files, the pictures, the files of `templates/`, `.vscode/settings.json` and the key `config` of `package.json`.
@@ -204,13 +206,199 @@ A name that ends in no `-<step>` is step 1.
 Give two different slides two different names, or the build takes them for the steps of one slide.
 A page whose name ends in `-hide`, such as `reset-metrics-example-1-hide`, stays in its file and out of the deck, and takes no slide number.
 
+## The Slides list on the left of the editor shows the slides of the deck
+
+The editor of a section file shows the Slides list on the left, where draw.io keeps the shapes.
+In the themes `kennedy`, the default of the setting `drawSlidesCode.theme`, and `simple`, two tabs at the top of that pane, Slides and Shapes, switch between the list and the shapes, and Slides is chosen when the editor opens.
+The pane then shows when the editor opens, also in a narrow editor, where draw.io would open it hidden, and it stays shown while the list shows and the editor narrows.
+The item Shapes of the menus and Ctrl+Shift+K choose the tab Shapes while the list shows, hide the pane while the shapes show, and show the pane with the shapes while it is hidden.
+The themes `min` and `sketch` keep the shapes in a floating window, and there the list is a floating window of its own on the left, shown when the editor opens.
+The window of the shapes then moves to the right of the list.
+The item Slides after the item Shapes of the menus, such as View, shows and hides the list.
+
+The list holds every section of the deck in the order of the section numbers, each under a heading of its number and its title, such as `2 Results` for `2-results.drawio.xml`.
+A row of a slide holds the slide number, a preview and the title of the slide.
+The title is the slide name with spaces in place of its hyphens and a capital first letter, such as `Point wise probability` for the page `point-wise-probability-1`.
+The outline of the HTML file and the bookmarks of the PDF give the slide the same title.
+The later steps of a slide sit indented under its row as `step 2`, `step 3` and so on, and the triangle before the slide hides and shows them.
+A slide whose steps run on from the section file before keeps them under its row in that file, as the build numbers them.
+A page whose name ends in `-hide` is a row without a number whose preview is faded under a gray title, such as `Reset metrics example (hidden)`.
+The pages of a hidden slide after its first one, a hidden page between two steps of a slide, and a hidden page of its slide name after its last step, such as `plot-3-hide` after `plot-2`, are indented as steps.
+The triangle of the slide hides them with its steps.
+A backup section heads its slides as the other sections do, and its slides carry the numbers past the total.
+
+The rows of the section file in the editor follow its page tabs.
+A click on a row selects its page, as a click on its page tab does, and the up and down arrow keys select the page of the row above or below while the list has the focus.
+The row of the current page has a frame, and the list scrolls to it after each switch of pages.
+The previews are drawn while the editor is idle, for the rows in view and the rows near them.
+A preview draws the slide number of its page, as the page draws it, and the linked colors and the pictures of the deck.
+The preview of the current page changes when the user leaves the page after an edit.
+Drawing a preview changes nothing in the section file.
+
+A new outline of the deck, such as after a save, keeps the place of a list that the user has scrolled.
+
+A row of the section file in the editor drags to another place among the rows of that file, and its pages move there.
+A slide carries its steps, the hidden pages between them and the hidden pages of its slide name after its last step.
+The first page of a hidden slide carries the pages of the hidden slide indented under it, and a step or another hidden page carries its own page.
+The height of the pointer picks the gap above or below the row under it, and the gap below a slide whose steps are hidden comes after the last row indented under it.
+The left half of the list drops the row as a slide, and the right half drops it as a step of the slide above the gap.
+Between two steps of one slide, before a hidden page of its slide name after its last step, and before the steps of a slide that runs on from the section file before, both halves drop the row as a step of that slide.
+While the drag runs, a dashed line parts the two halves, and a bar over the top of the list names them, *Drop as a slide* and *Drop as a step*, and lights the one that the place gives.
+The half of the list of that kind is tinted, so that a drop between two steps, where both halves give a step, shows the half of the steps.
+A line between the rows marks the place, indented as a step for a step, with a label such as `slide after Intro`, `new slide after Plot` or `step 3 of Plot` at the end of the line away from the pointer.
+A step place also outlines the rows of the section file in the editor that belong to the slide that the drop joins.
+The gray rows, the headings of the other section files and the parts of the editor outside the list take no drop.
+A list that holds more rows than it shows scrolls while the pointer is near its top or its bottom edge.
+
+The drop renames the pages, so that their names give the slides and the steps of the new order.
+A slide or a step dropped as a step takes the slide name of its new slide, and each shown page of a slide whose pages or order change is named `<slide name>-<step>`.
+A slide dropped as a slide keeps its names, and a hidden page keeps its name wherever it drops.
+A hidden page of the slide name of a slide dropped as a step is the exception, and takes the new slide name with its step and its `-hide`, so that `plot-3-hide` becomes `table-3-hide` and stays with the slide.
+A step dropped as a slide asks the name of its new slide in a dialog, with `<slide name>-new` filled in, and the page takes that name followed by `-1`.
+A dialog with Move and Cancel asks first when the drop gives a warning.
+The warnings are a slide name that disappears, two slides of one name that join, a name that starts two slides, steps out of order, and pages of a later section file left under the old slide name.
+Cancel leaves the file as it was.
+
+| drag in the file `intro-1`, `plot-1`, `plot-2`, `plot-3`, `table-1`, `table-2`, `summary-1` | new names | dialog |
+|---|---|---|
+| the row of `table` in the left half, onto the upper half of the row of `plot` | none, and `table` comes before `plot` | none |
+| the row of `table` in the right half, onto the lower half of `step 3` of `plot` | `table-1` and `table-2` become `plot-4` and `plot-5` | the slide name `table` disappears |
+| `step 2` of `plot` in the left half, onto the upper half of the row of `summary` | `plot-2` becomes `plot-new-1`, and `plot-3` becomes `plot-2` | the name of the new slide |
+
+The drop is one edit of the undo history, so one Undo takes back the move and the new names, and it shows the moved slide.
+A link to a page leads to the page by its id, so it still leads there after a drop.
+A drop changes the order and the names of the pages and no other text of a section file in the form of the editor.
+In a file out of that form, the other pages keep their text as well.
+In a drawing outside the section files of a deck, such as a template, and in a deck whose outline holds a problem, a drop moves the pages without new names, and both halves drop the row as a slide.
+
+A right click on a row opens a menu of the operations on its slide, its step or its page, and first selects the page of a row of the section file in the editor.
+The key ContextMenu and Shift+F10 open the menu of the current row while the list has the focus, and Escape closes it.
+The menu opens two pixels off the pointer, so that a small move opens no submenu.
+As the menus of the systems do, it also closes at a press anywhere outside it, when the focus leaves the editor, such as at a click in another part of VS Code or in another application, when the window changes size, at a turn of the wheel or a press on the scroll bar, and when its row leaves the list, while the scroll of the list to the row of a right click keeps it.
+The items depend on the kind of the row.
+
+| row | items |
+|---|---|
+| a slide | *Insert slide after*, *Duplicate slide*, *Rename slide…*, *Hide slide*, *Move up*, *Move down*, *Make steps of the slide before*, *Delete slide*, *Collapse steps* or *Expand steps* for a slide with steps, *Slide tab* |
+| a step | *Duplicate step*, *Rename slide…*, *Move step up*, *Move step down*, *Split into a new slide here…*, *Hide step*, *Delete step*, *Slide tab* |
+| a hidden slide, a hidden page that is not indented | *Show slide*, *Duplicate hidden slide*, *Delete hidden slide*, *Slide tab* |
+| a hidden step, an indented hidden page | *Show step*, *Duplicate hidden step*, *Delete hidden step*, *Slide tab* |
+| a gray row of another section file | *Open at this slide* |
+
+An item acts on every page of the slide, its steps, the hidden pages between them and the hidden pages of its slide name after its last step, or on the page of a step.
+An item of a hidden slide acts on its first page and the pages of the hidden slide indented under it, and an item of a hidden step on its page.
+
+- *Insert slide after* offers the layouts of the templates, as *Insert slide* of the menu *Insert* does, and inserts the copy after the last step of the slide.
+- *Duplicate slide* inserts a copy of the slide after its last step, under the slide name followed by `-new`, or `-new2` and the next free number when the deck already has that name.
+  A hidden page of another slide name between the steps takes a slide name that no page of the deck has, as *Duplicate hidden slide* gives it.
+  A link between two pages of the slide leads between their copies in the copy.
+- *Rename slide…* asks the new slide name, and each page of the slide keeps its step and its `-hide`.
+  On a step it renames the slide of the step, and its dialog warns that the main slide and all its steps take the new name.
+  It is disabled for a slide that starts in the section file before.
+  A hidden page of another slide name between the steps keeps its name.
+- *Hide slide* and *Hide step* append `-hide` to the pages, and *Show slide* and *Show step* remove it from every page of the row.
+  *Show step* after *Hide step* gives the names back, and so does *Show slide* after *Hide slide* on a slide without hidden pages.
+  A page of the slide that was hidden before *Hide slide*, such as a hidden last step, shows after *Show slide* as well.
+  A hidden page of another slide name between the steps ends the hidden slide, so the steps after it stay hidden in a row of their own, which *Show slide* shows.
+  Undo takes *Hide slide* back with the names.
+- *Move up* and *Move down* move the slide past the whole slide above or below it in the section file, and *Move step up* and *Move step down* swap the step with the step before or after it.
+- *Make steps of the slide before* renames the pages of the slide as the last steps of the slide above it, as a drop in the right half below that slide does.
+- *Split into a new slide here…* asks the name of a new slide, and the step and the later steps of its slide take that name with the steps 1, 2 and so on.
+  A hidden page of the slide name of the slide after the step takes the new name with its step and its `-hide`.
+  The dialog stays open while the name is the slide name of the step.
+- *Delete slide*, *Delete step*, *Delete hidden slide* and *Delete hidden step* remove the pages, and they are disabled when the pages are every page of the section file.
+- *Duplicate step* inserts a copy of the step as the next step, and the later steps of the slide move up by one.
+- *Duplicate hidden slide* and *Duplicate hidden step* insert a copy of the pages of the row after them, hidden under a slide name that no page of the deck has.
+- *Collapse steps* and *Expand steps* fold and unfold the step rows in the list, as the triangle of the slide does, and change no page.
+  The pages stay in the deck, unlike after *Hide step*, which leaves its page out of the deck.
+- *Slide tab* holds *Rename…*, *Duplicate* and *Remove*, the items *Rename Page...*, *Duplicate Page* and *Remove Page* of draw.io, which act on the selected page and keep the page names as draw.io gives them.
+- *Open at this slide* opens the section file of a gray row at its page, as a click on the row does.
+
+An item renames the pages of each slide whose pages or order it changes to `<slide name>-<step>`, as a drop does.
+An item that a row does not allow, such as *Move up* on the first slide of the file, is disabled.
+An item asks first in a dialog when it gives one of the warnings of a drop, apart from the slide name that the item itself renames, hides or removes.
+It also asks before it removes or hides a page that a link of another page leads to, and the dialog names the page of each link and its section file.
+A link from a page that the item also removes or hides is left out, because the deck no longer shows that page either.
+Each item is one edit of the undo history, which one Undo takes back.
+In a drawing outside the section files of a deck, the items that rename pages are left out.
+
+The rows of the other section files of the deck are gray, and they show those files as saved on disk, each page with a preview of its saved text and its saved number.
+The list asks the extension for the saved pages of the rows in view, and asks again for the rows of a section file after a change of its pages on disk, such as a save, an edit as text or a checkout of git, and for a row whose number changes.
+A preview of such a page draws the numbers of that page in its own file, also when a page of another file has its id, and it draws no background page of its own file.
+A page without an `id` shows its title alone.
+A click on a gray row opens its section file in the editor of the extension, or brings the editor of the file to the front when the file is open, and selects the page of the row there.
+The up and down arrow keys stay among the rows of the section file in the editor.
+
+The list numbers the deck as saved on disk, as the section on the slide number below says, so a page added since the last save shows no number until the save.
+A slide row shows its number while its saved number keeps the order of the most rows, so a slide moved since the last save shows no number, and the slides that it passed keep theirs.
+While a section file of the deck has unsaved changes, the header of the list names the file, such as `⚠ Unsaved changes in 1-opening.drawio.xml. The numbers count the saved section files.`
+A deck that the build cannot read, such as one with two section files of one number, shows the reason in the header and the rows of the section file in the editor alone.
+While the last build found a section file out of the form that the editor writes, the header names the file and the command *Normalize Section Files*, because the first edit of a page of that file writes the page in that form, as the section on that command below says.
+The header then reads `⚠ 2-results.drawio.xml is not in the form that the editor writes, so the first edit of a slide writes that slide in that form. DrawSlidesCode: Normalize Section Files writes the form.`
+A drawing outside the section files of a deck, such as a template, shows its pages in the list, with neither numbers nor sections.
+
+## The undo history holds the edits of a drawing, and a switch of pages is no step of it
+
+The editor of a section file keeps one undo history of its edits, in the order in which they were made.
+An edit is a change of the cells, or an insert, a removal, a move or a new name of a page.
+A switch of pages, such as a click on a row of the Slides list, a click on a page tab or an arrow key in the list, is no step of the history.
+Undo, with Ctrl+Z or *Edit › Undo* of the menu of draw.io, takes back the last edit and first shows the page on which the edit was made, so the cells of the edit are selected on the page shown.
+An edit made before the user looked at five other slides therefore takes one press of Undo.
+Redo, with Ctrl+Shift+Z or Ctrl+Y, makes the edit again and shows its page in the same way, also after a switch of pages that followed the undo.
+The undo of *Insert slide* removes the new page and shows the page before it.
+An undo that brings the text of the section file back to the file on disk, such as the undo of every edit since the save, saves the file, which writes the same bytes and clears the mark of unsaved changes of VS Code.
+The save runs what VS Code runs at every save, such as the setting `files.insertFinalNewline`.
+
+The setting `drawSlidesCode.undoHistorySize`, 200 by default and at least 10, gives the number of edits that the history keeps, and each edit past that number drops the oldest.
+The editor follows a change of the setting without a reload, and a smaller number drops the oldest edits at once.
+A value that is no whole number of at least 10 gives 200, with a line in the output channel Drawio Integration Log.
+
+The undo of a move, an insert or a removal of pages puts each page back beside the pages that were beside it.
+A change of the text merged in the meantime, such as a slide that an agent added at the start of the file, therefore leaves the undo of such an edit right.
+
+While the focus is in a text field, such as a field of the Format panel or of a dialog, Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y undo and redo the typing in the field.
+The history of the drawing and the text of the section file then stay as they are.
+On a checkbox or a radio button outside a dialog, such as *Fill* of the Format panel after a click, the keys undo and redo the edits of the drawing.
+On a Mac, Cmd takes the place of Ctrl, and whether VS Code lets Cmd+Z reach the field before its menu Edit has not been checked.
+
+Four kinds of change stay outside the history:
+
+- A reload of the editor starts a new history.
+  A tab closed and opened again, *Developer: Reload Window*, a change of a setting that reloads the editor, such as `drawSlidesCode.theme`, and *Apply* in the Configuration dialog each reload it.
+- A change merged from outside the drawing, such as an edit as text, a change by git or by an agent, or the command *Normalize Section Files*, is no step of the history, and Undo leaves it in place.
+  An older step on a page or a cell that the change removed changes nothing visible.
+- A new name or a removal of a color or a style of the deck starts a new history in every open drawing of the deck, as the sections on the colors and on the styles say.
+- *Edit › Undo* of the menu of VS Code and the command Undo of the command palette undo the text of the section file, wherever the focus is.
+  VS Code lets no extension take these commands over for its editor.
+  The drawing takes the text back as a merged change: its cells, its pages, their order and their names follow the text.
+  The history of the drawing keeps its steps, so its next Undo may change nothing visible, and its Redo makes the step again.
+
+## The mark of unsaved changes follows the edits, and git compares the saved file with its commit
+
+VS Code shows two marks of a changed file, and they compare different texts.
+
+The mark of unsaved changes, a dot on the tab of the editor, says that the text of the document differs from the file on disk as VS Code last read or saved it.
+Every edit of the drawing writes the text of the document at once, so the mark shows from the edit on.
+Showing a page, scrolling, a move or a new name of pages without an edit of their cells, the load of the file and the previews of the Slides list change no text, so they leave the mark as it is.
+The text of a page that is not in the form that the editor writes, such as a page that an agent wrote, stays as it is until an edit of that page, which writes the page in that form.
+The undo of that edit gives the page its text back.
+A merged change of such a page keeps the merged text, also a change of its form alone, such as a new order of the attributes of a cell.
+An undo back to the text on disk clears the mark, as the section on the undo history says.
+When another program changes the file and the document has no unsaved changes, VS Code reads the new text and the drawing takes it as a merged change.
+When the document has unsaved changes, a save of VS Code stops with a message that offers to compare the two texts or to overwrite the file.
+
+The letter M in the Explorer and in the view Source Control says that the file on disk differs from the file of the commit `HEAD` of git.
+Only a write of the file changes it.
+The extension writes a section file at a save alone: Ctrl+S, *File › Save*, or the setting `files.autoSave` of VS Code, which saves each change after a delay.
+The save at an undo back to the file writes the same bytes, so git sees no change.
+
 ## The template defines the slide numbers, the formulas and the colors of a slide
 
 The table points to the place of each part of a slide, and the sections below say more.
 
 | what the slide shows | where it is defined |
 |---|---|
-| `45/61` at the bottom right of every slide that carries the number cell, which the title slide of the template does not | a cell holding `%slide%/%slides%`, which the build fills in |
+| `45/61` at the bottom right of every slide that carries the number cell, which the title slide of the template does not | a cell holding `%slide%/%slides%`, which the build fills in and the editor draws as the numbers |
 | a formula inside a sentence | `\(...\)` in the label, typeset by MathJax in draw.io |
 | a colored formula such as `\textcolor{green}{F}` | the setting `drawSlidesCode.colors` of `.vscode/settings.json` of the deck, whose colors the extension gives the editor and the build gives each page |
 | the title, the body and the fonts | the pages of the template of the deck, `templates/slides.drawio.xml` by default, which the set-up copies from `deck-templates/slide-format.drawio.xml` |
@@ -222,7 +410,21 @@ A text cell whose value holds `%slide%` gets the number of the slide, and `%slid
 The number cell of the template holds `%slide%/%slides%`, so the slide shows `45/61`.
 The number of slides leaves out the slides of a section file whose name contains `backup-slides`, such as `7-backup-slides.drawio.xml`.
 Those slides go on with the numbers past the total, and their `%slides%` adds the total with the backup slides, so after 40 slides and 14 backup slides the first backup slide shows `41/40-54`.
-The editor shows the tokens themselves, because only the build fills them in.
+
+The editor of a section file draws the numbers in place of the tokens, as the build would number the deck saved on disk, so the number cell reads `45/61` on screen as well.
+The file keeps `%slide%` and `%slides%`, and so do a copy of the cell, Find and Replace, and a label being edited, which shows the tokens.
+Autosize sizes the cell to the tokens as well.
+A page added since the last save of its file, a page whose name ends in `-hide`, and a drawing outside the section files of a deck, such as a template, draw the tokens.
+While a section file of the deck has unsaved changes, the numbers leave those changes out until the save.
+The status bar of VS Code shows the place of the current page, such as `Slide 12/61`, with its step and its section in the tooltip, and `Slide 41/40-54` on a backup slide.
+A warning sign before the text, and the tooltip, tell of a section file of the deck with unsaved changes.
+
+A picture of the current page first asks what it shows in place of the slide number, in a dialog of the editor.
+The pictures that ask are those of Copy as Image and Copy as SVG of the menu Edit, and of the command Export of the extension to a `.png` or a `.svg` file.
+The dialog offers the number, such as `Numbers, 3/3`, the tokens, `Placeholders, %slide%/%slides%`, and `No number`, which leaves the whole label of the number cell empty.
+The choice made last is the first button, until the editor reloads.
+The dialog opens only when the current page draws a number and the picture holds a cell with a token, so a copy of other cells copies at once.
+The command *Convert To...* of the extension to `.drawio.svg` or `.drawio.png` asks nothing, and the picture of the new file draws the tokens, as the drawing in the file holds them.
 
 The cell is right-aligned on one line, 200 px wide at x 1696 and y 1037, so the number ends at x 1896 and a longer number grows to the left and stays on the page.
 Its style is `text;html=1;strokeColor=none;fillColor=none;align=right;verticalAlign=middle;whiteSpace=nowrap;overflow=visible;spacing=0;spacingTop=0;spacingBottom=0;spacingLeft=0;spacingRight=0;fontSize=22;fontFamily=Helvetica;fontColor=#000000;`.
@@ -372,6 +574,7 @@ A style given to a selected group of draw.io reaches the cells in it, each by it
 A name is letters and digits that start with a letter, and it stands for one style across every kind.
 
 The section Deck styles of the Format panel follows the section Deck colors in the Style tab.
+While a label is edited, draw.io shows the tab Text alone, and both sections sit there right after the section Font: a style, Fill and Line reach the cell of the label, and a swatch and Font color the selected text, without ending the edit.
 It lists the styles of the kinds of the selected cells, one grid per kind, as the Format sidebar of Keynote lists the styles of the kind of object selected.
 Each tile holds a preview of the style, its name under the preview, and the buttons ✎ and × under the name.
 With nothing selected, the Style tab of the diagram lists the styles of every kind, to rename and to remove.
@@ -543,7 +746,7 @@ With `drawSlidesCode.slides` on, the extension loads the plugins in its folder `
   `deck-style-rules.js` holds the rules of a give and of an update, which the plugin and the extension share.
 - `deck-color-links.plugin.js` draws each use of a color linked to a color of the deck in the value of that color, as the section on the links above says.
   The plugin takes a link out when another option of draw.io changes the color, gives a pasted shape the current values of its links, and starts a new undo history after a new name or a removal of a color.
-- `slide-settings.js` receives the settings that the extension sends after a change, and passes them to `math-definitions.plugin.js`, `deck-colors.plugin.js`, `deck-color-links.plugin.js`, `deck-colors-section.plugin.js`, `deck-styles-section.plugin.js` and `list-styles.plugin.js`, as the paragraph after the templates says.
+- `slide-settings.js` receives the settings that the extension sends after a change, and passes them to `math-definitions.plugin.js`, `deck-colors.plugin.js`, `deck-color-links.plugin.js`, `deck-colors-section.plugin.js`, `deck-styles-section.plugin.js`, `list-styles.plugin.js`, `undo-history.plugin.js` and `slide-navigator.plugin.js`, as the paragraph after the templates says.
 - `single-page.plugin.js` keeps a page of the size of the setting `drawSlidesCode.slideSize`, 1920 by 1080 by default, at one page in the page view, so content past the edge is cut as the build cuts it.
 - `click-through.plugin.js` lets a click on the empty inside of a shape or a text box without fill select the shape behind it.
 - `edit-at-click.plugin.js` keeps the view still when a double-click starts editing a label, and puts the caret at the character under the double-click.
@@ -556,7 +759,21 @@ With `drawSlidesCode.slides` on, the extension loads the plugins in its folder `
 - `page-attribute-order.plugin.js` writes the attributes of `<mxGraphModel>` of every page that the editor saves in one order, the order of the page on screen, which the template and the section files hold.
   Without it, the editor writes a page off screen whose cells changed, such as a page that a merge of a rewritten file reached, with `page` moved after `grid`, so a save changes the section file although no cell changed.
 - `deck-pictures.plugin.js` draws a picture whose style names a file of the presentation, such as `image=assets/plot.png`, from that file.
+- `graph-hooks.js` keeps the changes that `deck-pictures.plugin.js`, `deck-color-links.plugin.js` and `single-page.plugin.js` make to how the editor draws a page.
+  The previews of the Slides list apply them, so a preview draws the pictures, the linked colors and the page of a slide as the editor does.
+- `slide-name-rules.js` holds the rules of the page names and of the section files, which number the slides and give each slide its title, as the section on the file names and the page names above says.
+  The build reads the same file, so the editor and the built formats give a slide one number and one title.
+- `deck-numbering.js` numbers the deck as saved on disk, from the outline of the section files that the extension sends the editor of each section file.
+  The extension sends the outline when the editor opens, after each save, and after a section file is added, renamed or deleted or gains or loses unsaved changes.
+- `slide-numbers.plugin.js` draws `%slide%` and `%slides%` as those numbers, asks what a picture of the current page shows in their place, and gives the status bar the place of the current page, as the section on the slide number above says.
+- `slide-moves.js` works out the order and the names of the pages after a move of a slide, a step or a hidden page of the Slides list, from the rules of `slide-name-rules.js`.
+  It does the same for each item of the menu of a row, and finds the warnings of the build that the change would add.
+- `undo-history.plugin.js` keeps the switches of pages out of the undo history and shows the page of an edit before its undo and its redo, as the section on the undo history above says.
+  It also keeps the number of edits of `drawSlidesCode.undoHistorySize`, leaves the keys of undo in a text field to the field, and gives the drawing every change of a merged text.
+- `page-links.js` finds the links to pages in the text of a page, for the menu of the Slides list and for the links of the saved section files that the extension sends in the outline.
+- `slide-navigator.plugin.js` shows the Slides list, as the section on the Slides list above says.
 - `insert-slide.plugin.js` adds *Insert slide* to the menus *Insert* and *Pages*, with one entry per page of each template, as the paragraph after the list styles says.
+  The plugin gives the menu of a slide in the Slides list the same layouts for *Insert slide after*.
 - `deck-files.js` gives the plugins that read a file of the presentation, such as a video or a picture, the address of the file in the editor.
 - `media-bar.js` holds the bars of controls of a video and of a page, which `media.plugin.js` uses and the HTML file shares.
 - `media.plugin.js` plays the video of a shape with the property `video` and shows the page of a shape with the property `html`, inside the shape, as the HTML file shows them.
@@ -589,6 +806,7 @@ Each presentation holds its templates and its colors in its own repository, so a
 The menu shows a template as it was last saved, without a reload of the window.
 
 As the README of this repository says, the editor of a presentation follows a change of `drawSlidesCode.colors`, `drawSlidesCode.listStyles`, `drawSlidesCode.listMarkers`, `drawSlidesCode.customColorSchemes`, `drawSlidesCode.presetColors` and `drawSlidesCode.colorNames` without a reload, so the zoom and the undo history stay.
+It also follows a change of `drawSlidesCode.undoHistorySize`, as the section on the undo history says.
 Reload the window after a change of another setting or a new version of the extension, with *Developer: Reload Window* in the command palette.
 The `.drawio.xml` name keeps the editor from compressing the XML on save, so the file stays readable as text.
 
@@ -726,10 +944,42 @@ Every slide is uncompressed XML: a `<diagram name="...">` per page, and inside i
   A key of the cell with another value stays the cell's own when the style is updated from the section Deck styles.
   To give every cell of a style a new key, change the style in the setting and the key in each cell linked to it.
 - After a change, run `npm run build` in the presentation folder and read its warnings.
+- After the changes, `node drawslidescode.cjs normalize` writes the changed files in the form of the editor, as the next section says, so that an edit in the editor changes only the lines that it edits.
 
 An agent changes only the files in `sections/`, `assets/` and `templates/`, and `.vscode/settings.json` for a setting of the slides.
 The page `every-construct-1` of the template shows each kind of object with the style keys that make it.
 The skills in `skills/` of the extension give an agent the steps to start a deck, to build its HTML file and to build its PDF.
+
+## The command Normalize Section Files writes the section files in the form of the editor
+
+The editor writes the page of each edit in the form of draw.io, from its cells, and keeps the text of every other page.
+A page whose text on disk differs from the text that the editor writes therefore changes in more lines than the edit at its first edit.
+git then shows changes on that page that nobody made.
+Such pages come from edits as text, from scripts and from older versions of the extension, and the forms seen in presentations are these:
+
+- the attributes `dx` and `dy` of an `<mxGraphModel>`, the scroll position of the view, which the editor leaves out;
+- the attributes of an `<mxGraphModel>` in another order than the one that the template holds;
+- a `'` inside the `value` of a cell, which draw.io writes as `&#39;`;
+- a value that draw.io leaves out because it is the default, such as `x="0"` of an `<mxPoint>`;
+- an indent of other than four spaces, and the attributes of an `<mxGeometry>` in another order.
+
+The editor keeps the end of a file as it is, with or without a final line break.
+
+*Normalize Section Files*, in the command palette under the category DrawSlidesCode, reads each section file of the presentation in the draw.io editor of the extension, in the headless browser of the build.
+It shows every page of the file in turn, as a click on each page tab does, and takes the text that the editor writes.
+A dialog then names the files whose text differs, and Write writes each of them in that form.
+The command changes no cell, no geometry and no text.
+It compares the cells of each page before and after, as draw.io reads them.
+A file whose form would change a cell, an attribute of a page or of its `<mxGraphModel>` other than `dx` and `dy`, or add the size of a page that the file lacks, stays as it is with a warning.
+So does a file that draw.io does not open.
+A section file with unsaved changes in an editor also stays as it is.
+`node drawslidescode.cjs normalize` does the same without a dialog, and prints each file that it writes with the pages that change.
+With `--check`, `normalize` only reads, and ends with exit status 1 when a section file differs from the form of the editor.
+A presentation of a single file `slides.drawio.xml` is normalized in the same way.
+
+Every build warns of each section file that is not in the form of the editor, and names the pages that the editor would rewrite.
+The build keeps the result for the text of each file in `build/slide-file-forms.json`, so a build checks only the files that changed since the last one.
+Commit the normalized files alone, so that the commit holds no other change.
 
 ## The build warns about a slide it cannot show as intended
 
@@ -766,6 +1016,10 @@ The skills in `skills/` of the extension give an agent the steps to start a deck
 | `the page p of the cell x gave no picture, so the builds draw the cell with the picture of an earlier build`, or `as it is` | the page did not load within `SNAPSHOT_LOAD_WAIT`, or a page of another server had no network connection | open the page in a browser, fix what stops it, and build again |
 | `the cell x of the page p is a rectangle shape, so the builds draw it as a rectangular picture of its page` | an embedded page in a shape other than `image` | give the shape the style `shape=image` |
 | `two pages have the id p` | two pages share an id, usually after copying a page as text | give one of them a new `id` |
+| `sections/2-a.drawio.xml is not in the form that the editor writes, so the editor rewrites the page p at the first edit of each` | the text of the page differs from the text that the editor writes, such as after an edit as text | run *Normalize Section Files* or `node drawslidescode.cjs normalize`, and commit the result |
+| `sections/2-a.drawio.xml: the draw.io editor does not open the file: p: Duplicate page ID` | the editor refuses the file, here because two pages share an id | fix the file as the reason says, such as with a new `id` for one of the pages |
+| `sections/2-a.drawio.xml: the draw.io editor changes the cell c of the page p at the first edit of the page` | the editor reads the cell `c` of the page `p` in another way than the file writes it, so the file has no form of the editor | look at the cell in the editor, and save the page there after a check of the cell |
+| `the check of the form of the section files did not run` | the draw.io editor of the extension did not start in the browser, and the build goes on | read the reason, and run *Install Chromium for the Build* when no browser started |
 | `the key config of .../package.json holds "x", which is none of title, slides-dir, deck`, or `config.title of .../package.json holds [...], where a text was expected` | a key of `config` that the build does not know, or a value of the wrong kind, and the build stops | write the key as the section on the scripts above shows |
 | `config.palette of .../package.json has moved to the setting drawSlidesCode.colors of .vscode/settings.json, which the command Import Colors from TeX writes from a TeX file` | a presentation whose `package.json` names the TeX files of its colors, and the build stops | import the colors of the files into `drawSlidesCode.colors`, as the section on colors says, and remove the key |
 | `.../.vscode/settings.json holds the setting drawSlidesCode.colorDefinitions, whose colors the setting drawSlidesCode.colors has taken over` | a presentation whose settings name the TeX files of its colors, and the build stops | import the files, then remove `drawSlidesCode.colorDefinitions` |

@@ -6,7 +6,9 @@
 // A style belongs to a kind of geometry, such as wire, rectangle or ellipse, as deck-style-rules.js
 // decides it from the style of a cell, and the section shows one list per kind, as the Format
 // panel of Keynote shows the styles of the kind of object selected.  The section sits in the Style
-// tab after the section Deck colors and before the sections Fill and Line.  With a selection it
+// tab after the section Deck colors and before the sections Fill and Line.  While a label is
+// edited, draw.io shows the tab Text alone, and the section sits there after Deck colors and gives
+// the cell of the label a style without ending the edit.  With a selection it
 // shows the lists of the kinds of the selected cells, and with nothing selected it shows the list
 // of every kind that has a style in the Style tab of the diagram, where it renames and removes
 // alone.
@@ -485,8 +487,9 @@ Draw.loadPlugin(function (ui) {
     return list;
   }
 
-  // Puts the section after the section Deck colors, or else before the first section of the panel
-  // that folds, which is Fill or Line in the Style tab.
+  // Puts the section after the section Deck colors, or else right after the section Font while a
+  // label is edited, or else before the first section of the panel that folds, such as Fill or Line
+  // in the Style tab.
   function addSection(panel, withSelection) {
     var kinds = withSelection ? unique(selectedCells().map(kindOfCell)) :
       unique(styles().map(function (style) {
@@ -508,8 +511,10 @@ Draw.loadPlugin(function (ui) {
     var colors = titles.filter(function (title) {
       return mxUtils.getTextContent(title).indexOf('Deck colors') >= 0;
     })[0];
+    var font = panel.container.querySelector(':scope > .geFormatSection');
     var next = (colors != null) ? colors.parentNode.nextSibling :
-      ((titles[0] != null) ? titles[0].parentNode : null);
+      (graph.isEditing() ? (font != null ? font.nextSibling : null) :
+        ((titles[0] != null) ? titles[0].parentNode : null));
     panel.container.insertBefore(section.wrapper, next);
   }
 
@@ -525,6 +530,18 @@ Draw.loadPlugin(function (ui) {
   DiagramStylePanel.prototype.init = function () {
     diagramStylePanelInit.apply(this, arguments);
     addSection(this, false);
+  };
+
+  // While a label is edited, draw.io shows the tab Text alone, which then holds the section after
+  // Deck colors, so that a style reaches the cell of the label without leaving the text.
+  var textFormatPanelInit = TextFormatPanel.prototype.init;
+
+  TextFormatPanel.prototype.init = function () {
+    textFormatPanelInit.apply(this, arguments);
+
+    if (graph.isEditing()) {
+      addSection(this, true);
+    }
   };
 
   function allNames() {

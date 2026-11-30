@@ -37,6 +37,10 @@ function resetState(options = {}) {
 		appliedEdits: [],
 		/** The paths of the documents saved, in the order of the saves. */
 		saved: [],
+		/** The file system watchers created, each with its pattern and whether it is disposed. */
+		watchers: [],
+		/** The listeners of the events of the documents, by the kind of event: save, close and change. */
+		documentListeners: { save: [], close: [], change: [] },
 		...options,
 	};
 	return state;
@@ -64,6 +68,13 @@ class Uri {
 	}
 }
 
+class RelativePattern {
+	constructor(base, pattern) {
+		this.baseUri = base;
+		this.pattern = pattern;
+	}
+}
+
 class TabInputCustom {
 	constructor(uri, viewType) {
 		this.uri = uri;
@@ -76,6 +87,8 @@ class TabInputText {
 		this.uri = uri;
 	}
 }
+
+const EndOfLine = { LF: 1, CRLF: 2 };
 
 class Position {
 	constructor(line, character) {
@@ -106,7 +119,8 @@ class WorkspaceEdit {
 
 /**
  * A text document of the file, with the text on the disk unless given: `positionAt` gives a
- * position with its offset, and `save` writes the text to the disk.
+ * position with its offset, `eol` is `EndOfLine.CRLF` when the text holds `\r\n`, and `save`
+ * writes the text to the disk.
  */
 function textDocument(fsPath, text, isDirty = false) {
 	const document = {
@@ -114,11 +128,15 @@ function textDocument(fsPath, text, isDirty = false) {
 		isDirty,
 		text: text ?? fs.readFileSync(fsPath, "utf8"),
 		getText: () => document.text,
+		get eol() {
+			return document.text.includes("\r\n") ? EndOfLine.CRLF : EndOfLine.LF;
+		},
 		positionAt: (offset) => Object.assign(new Position(0, offset), { offset }),
 		save: () => {
 			fs.writeFileSync(fsPath, document.text);
 			document.isDirty = false;
 			state.saved.push(fsPath);
+			fireDocumentEvent("save", document);
 			return Promise.resolve(true);
 		},
 	};
@@ -137,9 +155,13 @@ function openTextDocument(uri) {
 	return Promise.resolve(document);
 }
 
-/** Applies the replacements to the documents, which become dirty, unless `state.answers.applyEdit` answers false. */
+/**
+ * Applies the replacements to the documents, which become dirty, unless `state.answers.applyEdit`
+ * answers false. A function in the answers receives the edit, and a promise that it returns holds
+ * the edit back until it resolves.
+ */
 async function applyEdit(edit) {
-	if (answer("applyEdit") === false) {
+	if ((await answer("applyEdit", edit)) === false) {
 		return false;
 	}
 	state.appliedEdits.push(edit.replacements);
@@ -150,8 +172,58 @@ async function applyEdit(edit) {
 			text +
 			document.text.slice(range.end.offset);
 		document.isDirty = true;
+		fireDocumentEvent("change", { document, contentChanges: [] });
 	}
 	return true;
+}
+
+/** A listener of the events of documents of the kind, which `fireDocumentEvent` calls. */
+function documentListener(kind) {
+	return (listener) => {
+		state.documentListeners[kind].push(listener);
+		return {
+			dispose: () => {
+				state.documentListeners[kind] = state.documentListeners[kind].filter(
+					(other) => other !== listener
+				);
+			},
+		};
+	};
+}
+
+/**
+ * Tells the listeners of the kind, save, close or change, of the event: a document for save and
+ * close, and `{document, contentChanges}` for change, as VS Code does.
+ */
+function fireDocumentEvent(kind, event) {
+	for (const listener of [...state.documentListeners[kind]]) {
+		listener(event);
+	}
+}
+
+/**
+ * A file system watcher of the pattern, recorded in `state.watchers`, whose `fire` calls the
+ * listeners of a creation, a change or a deletion with the URI of a file.
+ */
+function createFileSystemWatcher(pattern) {
+	const listeners = { create: [], change: [], delete: [] };
+	const subscribe = (kind) => (listener) => {
+		listeners[kind].push(listener);
+		return { dispose: () => {} };
+	};
+	const watcher = {
+		pattern,
+		disposed: false,
+		onDidCreate: subscribe("create"),
+		onDidChange: subscribe("change"),
+		onDidDelete: subscribe("delete"),
+		fire: (kind, uri) => listeners[kind].forEach((listener) => listener(uri)),
+		dispose: () => {
+			watcher.disposed = true;
+		},
+	};
+	state.watchers.push(watcher);
+	return watcher;
 }
 
 class Diagnostic {
@@ -228,6 +300,7 @@ function createStatusBarItem() {
 		texts: [],
 	};
 	item.show = () => (item.shown = true);
+	item.hide = () => (item.shown = false);
 	item.dispose = () => (item.disposed = true);
 	state.statusBarItems.push(item);
 	return new Proxy(item, {
@@ -243,11 +316,13 @@ function createStatusBarItem() {
 
 const vscode = {
 	Uri,
+	RelativePattern,
 	TabInputCustom,
 	TabInputText,
 	Position,
 	Range,
 	WorkspaceEdit,
+	EndOfLine,
 	Diagnostic,
 	DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
 	StatusBarAlignment: { Left: 1, Right: 2 },
@@ -289,12 +364,21 @@ const vscode = {
 		},
 		openTextDocument,
 		applyEdit,
+		createFileSystemWatcher,
+		onDidSaveTextDocument: documentListener("save"),
+		onDidCloseTextDocument: documentListener("close"),
+		onDidChangeTextDocument: documentListener("change"),
 		fs: {
 			stat: (uri) =>
 				fs.promises.stat(uri.fsPath).then((stats) => ({
 					type: stats.isDirectory() ? 2 : 1,
 					size: stats.size,
 				})),
+			readFile: (uri) => fs.promises.readFile(uri.fsPath).then((bytes) => new Uint8Array(bytes)),
+			// The files of the disk and of a virtual workspace of the web host can be written, the
+			// files of the scheme git of the views of a change cannot, and a scheme without a file
+			// system, such as untitled, gives undefined.  The stand-in reads each scheme from the disk.
+			isWritableFileSystem: (scheme) => ({ file: true, "vscode-vfs": true, git: false })[scheme],
 		},
 		getConfiguration: (section) => ({
 			get: (key, fallback) => state.settings[`${section}.${key}`] ?? fallback,
@@ -423,6 +507,7 @@ function changeConfiguration(key, value) {
 
 module.exports = {
 	textDocument,
+	fireDocumentEvent,
 	changeConfiguration,
 	vscode,
 	log,

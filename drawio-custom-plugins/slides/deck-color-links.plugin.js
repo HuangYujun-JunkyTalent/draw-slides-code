@@ -12,8 +12,10 @@
 // The plugin wraps postProcessCellStyle of the graph, which draw.io calls on the style of a cell
 // before it draws the cell, as deck-pictures.plugin.js does, and gives the drawn style the value
 // of each linked color.  It wraps getLabel of the graph in the same way for the linked texts of a
-// label.  The model keeps the hex values, so a change of a color reaches every open drawing
-// without an edit of the drawing, and the editor draws again after each change of the colors.
+// label.  The two wraps are a hook of graph-hooks.js, so the previews of the Slides list draw the
+// linked colors as well.  The model keeps the hex values, so a change of a color reaches every
+// open drawing without an edit of the drawing, and the editor draws again after each change of the
+// colors.
 // The extension writes the new values, names and removals into the files of the deck itself.
 //
 // A change of a style through the model takes the link out when the change gives the linked key
@@ -38,8 +40,8 @@
 // links in window.drawSlidesCodeSettings.colorLinks, keys of the color keys of a style to their
 // link keys, and textAttribute, the attribute of a linked text.  It sends the colors again after
 // a change through slide-settings.js.  It loads the plugin from its own folder
-// drawio-custom-plugins/slides/ after slide-settings.js, for every drawing whose setting
-// "drawSlidesCode.slides" is true, without asking.
+// drawio-custom-plugins/slides/ after slide-settings.js and graph-hooks.js, for every drawing whose
+// setting "drawSlidesCode.slides" is true, without asking.
 Draw.loadPlugin(function (ui) {
   var graph = ui.editor.graph;
   var settings = window.drawSlidesCodeSettings;
@@ -117,24 +119,6 @@ Draw.loadPlugin(function (ui) {
       });
   }
 
-  graph.postProcessCellStyle = (function (postProcessCellStyle) {
-    return function (cell, style) {
-      var drawnStyle = postProcessCellStyle.apply(this, arguments);
-
-      if (drawnStyle != null) {
-        colorKeys.forEach(function (key) {
-          var value = colorValue(drawnStyle[linkKeys[key]]);
-
-          if (value != null) {
-            drawnStyle[key] = value;
-          }
-        });
-      }
-
-      return drawnStyle;
-    };
-  })(graph.postProcessCellStyle);
-
   // The HTML of a label with each linked element of a known color given the value of the color,
   // and whether a color changed.  A document of its own loads no picture and runs no script of the
   // label.
@@ -163,17 +147,45 @@ Draw.loadPlugin(function (ui) {
     return {html: body.innerHTML, isChanged: isChanged};
   }
 
-  graph.getLabel = (function (getLabel) {
-    return function (cell) {
-      var label = getLabel.apply(this, arguments);
+  // Draws the linked colors in the graph, the graph of the editor or a temporary graph of a hook of
+  // graph-hooks.js.
+  function drawLinkedColors(target) {
+    target.postProcessCellStyle = (function (postProcessCellStyle) {
+      return function (cell, style) {
+        var drawnStyle = postProcessCellStyle.apply(this, arguments);
 
-      if (typeof label != 'string' || label.indexOf(textAttribute) < 0 || !this.isHtmlLabel(cell)) {
-        return label;
-      }
+        if (drawnStyle != null) {
+          colorKeys.forEach(function (key) {
+            var value = colorValue(drawnStyle[linkKeys[key]]);
 
-      return labelWithLinkedColors(label).html;
-    };
-  })(graph.getLabel);
+            if (value != null) {
+              drawnStyle[key] = value;
+            }
+          });
+        }
+
+        return drawnStyle;
+      };
+    })(target.postProcessCellStyle);
+
+    target.getLabel = (function (getLabel) {
+      return function (cell) {
+        var label = getLabel.apply(this, arguments);
+
+        if (typeof label != 'string' || label.indexOf(textAttribute) < 0 || !this.isHtmlLabel(cell)) {
+          return label;
+        }
+
+        return labelWithLinkedColors(label).html;
+      };
+    })(target.getLabel);
+  }
+
+  if (typeof addSlideGraphHook == 'function') {
+    addSlideGraphHook(drawLinkedColors);
+  }
+
+  drawLinkedColors(graph);
 
   var model = graph.getModel();
 

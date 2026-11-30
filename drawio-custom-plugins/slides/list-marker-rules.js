@@ -8,8 +8,9 @@
 // marker in its style attribute.  The browser writes a marker of text, such as '-  ', back with
 // double quotes, so a marker of text gets a selector for each kind of quote.
 //
-// The extension loads this file before list-styles.plugin.js, and the script defines the one
-// global function listMarkerCss.
+// The extension loads this file before list-styles.plugin.js and slide-navigator.plugin.js, which
+// copies the rules into the previews of the Slides list, and the script defines the one global
+// function listMarkerCss.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.
