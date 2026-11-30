@@ -215,6 +215,17 @@ function currentPageName(editorPage) {
 	return editorPage.evaluate(() => window.testUi.currentPage.getName());
 }
 
+/** Waits until the row of the page shows its preview as a PNG, up to the limit of Playwright. */
+function previewDrawn(editorPage, id) {
+	return editorPage.waitForFunction(
+		(pageId) =>
+			(
+				document.querySelector(`.slide-nav-row[data-page-id="${pageId}"] .slide-nav-preview`)?.firstChild?.getAttribute("src") ?? ""
+			).startsWith("data:image/png"),
+		id
+	);
+}
+
 /** Waits until each row with a preview shows a PNG. */
 function previewsDrawn(editorPage) {
 	return editorPage.waitForFunction(
@@ -565,6 +576,61 @@ test("the SVG of a preview waits for an idle period of 10 ms, as its graph does,
 		undefined,
 		idlePeriods
 	);
+});
+
+test("a preview whose graph, SVG or images fail leaves its row without a preview, and the list draws the previews of the other rows", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await editorPage.evaluate(() => {
+			// The graph of the page first-1, the SVG of the page second-1 and the images of the SVG of the
+			// page third-1 fail at every try, and the page counts the errors of the previews that the list
+			// writes to the console.
+			const getSvg = Graph.prototype.getSvg;
+			Graph.prototype.getSvg = function () {
+				if (this.model.getCell("title-second-1") != null) {
+					throw new Error("a failure of the SVG");
+				}
+				return getSvg.apply(this, arguments);
+			};
+			const convertImages = window.testUi.editor.convertImages;
+			window.testUi.editor.convertImages = function (svg) {
+				if (mxUtils.getXml(svg).includes("third-1")) {
+					throw new Error("a failure of the images");
+				}
+				return convertImages.apply(this, arguments);
+			};
+			const createPageGraph = window.testUi.createPageGraph;
+			window.testUi.createPageGraph = function (page) {
+				if (page.getId() === "first-1") {
+					throw new Error("a failure of the graph");
+				}
+				return createPageGraph.apply(this, arguments);
+			};
+			const error = console.error;
+			window.previewErrors = 0;
+			console.error = function (text) {
+				if (String(text).startsWith("slide-navigator.plugin.js: the preview of a page failed")) {
+					window.previewErrors++;
+				}
+				return error.apply(this, arguments);
+			};
+		});
+		await load(
+			editorPage,
+			drawing(...["first-1", "second-1", "third-1", "fourth-1"].map((name) => page(name, cells(name))))
+		);
+		// The list draws the rows one after another in their order, so the row of fourth-1 is drawn
+		// after the three failures.
+		await previewDrawn(editorPage, "fourth-1");
+		assert.equal(await editorPage.evaluate(() => window.previewErrors), 3);
+		assert.deepEqual(
+			await editorPage.evaluate(() =>
+				Array.from(document.querySelectorAll(".slide-nav-row:not(.slide-nav-other) .slide-nav-preview")).map((preview) =>
+					(preview.firstChild?.getAttribute("src") ?? "").startsWith("data:image/png")
+				)
+			),
+			[false, false, false, true]
+		);
+	});
 });
 
 test("the pages of a hidden slide after its first one and a hidden last step are indented as steps", async (t) => {

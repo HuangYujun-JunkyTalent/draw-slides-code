@@ -2064,6 +2064,17 @@ Draw.loadPlugin(function (ui) {
       return;
     }
 
+    // A failure after the graph leaves the row without a preview, and the next preview follows.
+    var isSettled = false;
+    var fail = function (error) {
+      if (!isSettled) {
+        isSettled = true;
+        previews[key] = {digest: null, url: null};
+        console.error('slide-navigator.plugin.js: the preview of a page failed', error);
+        done();
+      }
+    };
+
     // The SVG, whose formulas MathJax typesets, takes an idle task of its own after the graph, so
     // that an input waits for one part of a preview at most.  The graph holds a copy of the page,
     // and a change of the page meanwhile gives the next check another digest.
@@ -2073,23 +2084,32 @@ Draw.loadPlugin(function (ui) {
       try {
         svg = pageSvg(graphOfPage);
       } catch (error) {
-        previews[key] = {digest: null, url: null};
-        console.error('slide-navigator.plugin.js: the preview of a page failed', error);
-        done();
+        fail(error);
 
         return;
       } finally {
         detach();
       }
 
-      ui.editor.convertImages(svg, function (converted) {
-        rasterize(converted, function (url) {
-          previews[key] = {digest: digest, url: url};
-          settleOtherPreview(entry, key, savedAtStart);
-          showPreview(entry);
-          done();
-        });
-      }, imageCache);
+      try {
+        ui.editor.convertImages(svg, function (converted) {
+          try {
+            rasterize(converted, function (url) {
+              if (!isSettled) {
+                isSettled = true;
+                previews[key] = {digest: digest, url: url};
+                settleOtherPreview(entry, key, savedAtStart);
+                showPreview(entry);
+                done();
+              }
+            });
+          } catch (error) {
+            fail(error);
+          }
+        }, imageCache);
+      } catch (error) {
+        fail(error);
+      }
     });
   }
 
