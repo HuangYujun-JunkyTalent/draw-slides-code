@@ -118,7 +118,8 @@ test("a load that does not finish lists the console errors and the failed reques
 			async () => {
 				await page.goto(`${baseUrl}/slides/slide-settings.js`);
 				await page.evaluate(() => console.error("an error of the console"));
-				// Port 9 of this machine takes no connection, so the request fails.
+				// Chromium refuses port 9 as an unsafe port without connecting, so the request fails on
+				// every machine.
 				await page.evaluate(() => fetch("http://127.0.0.1:9/no-server").catch(() => null));
 				await page.waitForFunction(() => window.neverDefined !== undefined);
 			},
@@ -159,15 +160,15 @@ test("a navigation in a load has the limit of a step of the load, and after it t
 		t.skip("no headless browser starts on this machine");
 		return;
 	}
-	const slow = await slowServer(2500);
+	const slow = await slowServer(1200);
 	t.after(() => slow.close());
 	const slowUrl = `http://127.0.0.1:${slow.address().port}/`;
 	const page = await launched.newPage();
 	t.after(() => page.close());
 	// A first load gives the page a limit of navigation of its own, which the next load replaces.
 	await loadEditor(page, async () => page.evaluate(() => 1));
-	const failed = await failure(loadEditor(page, async () => page.goto(slowUrl), { timeout: 1500 }));
-	assert.match(failed?.message ?? "no error", /^the editor did not load: page\.goto: Timeout 1500ms exceeded/);
+	const failed = await failure(loadEditor(page, async () => page.goto(slowUrl), { timeout: 600 }));
+	assert.match(failed?.message ?? "no error", /^the editor did not load: page\.goto: Timeout 600ms exceeded/);
 	// The navigation that ran out of time still runs in the browser and would abort the next one, so
 	// the test waits until it has ended at its page.
 	await page.waitForURL(slowUrl);

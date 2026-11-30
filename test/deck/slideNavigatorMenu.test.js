@@ -692,7 +692,7 @@ test("without slide-moves.js, a right click on a row opens no menu of the list",
 	);
 });
 
-test("the menu closes as the menus of the systems close: at a press outside that an element stops, a turn of the wheel over the list or the drawing, a blur or a resize of the window, and when its row leaves the list, and it opens off the pointer and stays open while the list scrolls to its row", async (t) => {
+test("the menu closes as the menus of the systems close: at a press outside that an element stops, a turn of the wheel over the list or the drawing and not over the menu, a blur or a resize of the window, and when its row leaves the list, and it opens off the pointer and stays open while the list scrolls to its row", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		const openAtEdge = async (id) => {
 			await rowOf(editorPage, id).scrollIntoViewIfNeeded();
@@ -722,8 +722,12 @@ test("the menu closes as the menus of the systems close: at a press outside that
 		await editorPage.mouse.click(format.x + format.width / 2, format.y + format.height - 20);
 		assert.equal(await menuItems(editorPage), null);
 
-		// A turn of the wheel over the list or over the drawing closes the menu in its dispatch.
+		// A turn of the wheel over the menu keeps it, and a turn over the list or over the drawing
+		// closes it in its dispatch.
 		await openAtEdge("plot-1");
+		const shown = await editorPage.locator("div.mxPopupMenu").first().boundingBox();
+		assert.equal(await showsInDispatchOfWheel(editorPage, { x: shown.x + shown.width / 2, y: shown.y + 8 }), true);
+		assert.notEqual(await menuItems(editorPage), null);
 		const list = await editorPage.locator(".slide-nav-list").boundingBox();
 		assert.equal(await showsInDispatchOfWheel(editorPage, { x: list.x + 3, y: list.y + list.height - 10 }), false);
 		assert.equal(await menuItems(editorPage), null);
