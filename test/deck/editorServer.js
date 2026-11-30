@@ -83,21 +83,31 @@ function slidePlugins(names) {
 
 // The limit of Playwright for an action or a wait, which the checks of a test keep.
 const PLAYWRIGHT_TIMEOUT = 30000;
-// The limit of a load of the editor: 90 seconds on CI, whose runners slow down for a while at times,
-// such as a runner of Windows on which a load ran past 30 seconds, and 30 seconds elsewhere.
-const EDITOR_LOAD_TIMEOUT = process.env.CI ? 90000 : PLAYWRIGHT_TIMEOUT;
+
+/** Whether the value of the variable CI marks a run on CI, as `true` of GitHub Actions or `1` does. */
+function isCi(value) {
+	return /^(1|true)$/i.test(value ?? "");
+}
+
+const ON_CI = isCi(process.env.CI);
+// The limit of each step of a load of the editor: 90 seconds on CI, whose runners slow down for a
+// while at times, such as a runner of Windows on which a load ran past 30 seconds, and 30 seconds
+// elsewhere.
+const EDITOR_LOAD_TIMEOUT = ON_CI ? 90000 : PLAYWRIGHT_TIMEOUT;
 // A load that finishes later than this writes a note, so that slow runners show before they fail.
 const SLOW_LOAD = 15000;
 // The most lines of what a failed load saw that its error lists.
 const SEEN_LINES = 20;
 
 /**
- * Runs `steps`, the steps that load the editor in the page from its `goto` to its plugins, with the
- * limit of a load, and gives the page the limits of Playwright again afterwards.  A load that does
- * not finish fails with its elapsed time, its limit, and the errors of the console, the errors of the
- * page, the failed requests and the responses of an error status seen meanwhile, so that a slow
- * runner and a broken page tell apart.  A load slower than `SLOW_LOAD` that finishes writes a note to
- * the standard error.  `timeout` replaces the limit of a load, for the test of this helper.
+ * Runs `steps`, the steps that load the editor in the page from its `goto` to its plugins, each
+ * action, wait and navigation of them with the limit of a step of a load, and leaves the page with
+ * the limits of Playwright afterwards, also when the caller had given the page other limits.  A load
+ * of several steps may therefore run past the limit as a whole.  A load that does not finish fails
+ * with its elapsed time, the limit of a step, and the errors of the console, the errors of the page,
+ * the failed requests and the responses of an error status seen meanwhile, so that a slow runner and
+ * a broken page tell apart.  A load slower than `SLOW_LOAD` that finishes writes a note to the
+ * standard error.  `timeout` replaces the limit of a step, for the test of this helper.
  */
 async function loadEditor(page, steps, { timeout = EDITOR_LOAD_TIMEOUT } = {}) {
 	const started = Date.now();
@@ -126,14 +136,14 @@ async function loadEditor(page, steps, { timeout = EDITOR_LOAD_TIMEOUT } = {}) {
 		const result = await steps();
 		const elapsed = Date.now() - started;
 		if (elapsed > SLOW_LOAD) {
-			process.stderr.write(`# a load of the editor took ${elapsed} ms, of a limit of ${timeout} ms\n`);
+			process.stderr.write(`# a load of the editor took ${elapsed} ms, with a limit of ${timeout} ms for each step\n`);
 		}
 		return result;
 	} catch (error) {
 		const elapsed = Date.now() - started;
 		const lines = [
 			`the editor did not load: ${String(error.message).split("\n")[0]}`,
-			`after ${elapsed} ms, of a limit of ${timeout} ms${process.env.CI ? " on CI" : ""}`,
+			`after ${elapsed} ms, with a limit of ${timeout} ms for each step${ON_CI ? " on CI" : ""}`,
 		];
 		if (seen.length === 0) {
 			lines.push("no console error, page error, failed request or error response during the load");
@@ -153,4 +163,12 @@ async function loadEditor(page, steps, { timeout = EDITOR_LOAD_TIMEOUT } = {}) {
 	}
 }
 
-module.exports = { serveEditor, openerBridge, editorAddress, slidePlugins, loadEditor, EDITOR_LOAD_TIMEOUT };
+module.exports = {
+	serveEditor,
+	openerBridge,
+	editorAddress,
+	slidePlugins,
+	loadEditor,
+	isCi,
+	EDITOR_LOAD_TIMEOUT,
+};
