@@ -361,18 +361,22 @@ Draw.loadPlugin(function (ui) {
   // its merged text.
   var mergedTexts = null;
 
+  // The pages come from getShadowPages of the merged file, which parses its text once and keeps the
+  // pages for mergeFile of draw.io, so the text of the merge is not parsed again for the plugin.
+  // A page that draw.io cannot decode is null there.
   function storedTextsOf(file) {
     var texts = {};
 
     try {
-      var data = (file != null && file.getData != null) ? file.getData() : null;
-      var root = (data != null) ? mxUtils.parseXml(data).documentElement : null;
+      var pages = (file != null && file.getShadowPages != null) ? file.getShadowPages() : null;
 
-      for (var node = (root != null) ? root.firstChild : null; node != null; node = node.nextSibling) {
-        if (node.nodeName == 'diagram' && node.getAttribute('id') != null && modelOf(node) != null) {
+      (pages || []).forEach(function (page) {
+        var node = (page != null) ? page.node : null;
+
+        if (node != null && node.getAttribute('id') != null && modelOf(node) != null) {
           texts[node.getAttribute('id')] = copyChildren(node);
         }
-      }
+      });
     } catch (e) {
       return null;
     }
@@ -467,13 +471,16 @@ Draw.loadPlugin(function (ui) {
 
   // Whether the node holds copies of the children, compared by their pretty XML, so that the white
   // space between the elements, in which the pretty text of the document differs from a node that
-  // draw.io wrote from its cells, counts as no difference.
+  // draw.io wrote from its cells, counts as no difference.  The same XML gives the same pretty XML,
+  // and the native serializer of getXml is faster, so the pretty XML is compared only for an
+  // element whose XML differs, such as the page of an edit.
   function holdsChildren(node, children) {
     var held = elementsOf(node.childNodes);
     var given = elementsOf(children);
 
     return held.length == given.length && given.every(function (child, index) {
-      return mxUtils.getPrettyXml(child) == mxUtils.getPrettyXml(held[index]);
+      return mxUtils.getXml(child) == mxUtils.getXml(held[index]) ||
+        mxUtils.getPrettyXml(child) == mxUtils.getPrettyXml(held[index]);
     });
   }
 

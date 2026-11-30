@@ -105,6 +105,7 @@ const FUNCTIONS = [
 	["ui.updatePageRoot", "insert-slide, slide-navigator"],
 	["DiagramPage", "insert-slide, slide-navigator"],
 	["DrawioFile.prototype.mergeFile", "deck-color-links, undo-history"],
+	["ui.getCurrentFile().getShadowPages", "undo-history"],
 	["ui.getCurrentFile().setShadowPages", "undo-history"],
 	["ui.clonePages", "undo-history"],
 	["ui.actions.get('undo').funct", "undo-history"],
