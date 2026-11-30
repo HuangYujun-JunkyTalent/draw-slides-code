@@ -138,6 +138,8 @@ Draw.loadPlugin(function (ui) {
   var lastChange = 0;
   var isDrawing = false;
   var isScheduled = false;
+  // When the previews began to wait for an idle period long enough for one of their tasks.
+  var deferredSince = null;
   var mathTried = false;
   // Whether the drawing has loaded its file, after which a page can be selected by its id.
   var isLoaded = false;
@@ -2027,34 +2029,58 @@ Draw.loadPlugin(function (ui) {
     }
 
     var graphOfPage = previewGraph(copy, entry);
-    var svg = null;
-
-    try {
-      if (graphOfPage.mathEnabled && !mathTried && typeof DrawioMathJax == 'undefined' &&
-        typeof Editor.loadMath == 'function') {
-        // MathJax loads once, and the preview is drawn after it.
-        mathTried = true;
-        unchecked[key] = true;
-        Editor.loadMath(done);
-
-        return;
-      }
-
-      svg = pageSvg(graphOfPage);
-    } finally {
+    var detach = function () {
       if (graphOfPage.container.parentNode != null) {
         graphOfPage.container.parentNode.removeChild(graphOfPage.container);
       }
+    };
+
+    if (graphOfPage.mathEnabled && !mathTried && typeof DrawioMathJax == 'undefined' &&
+      typeof Editor.loadMath == 'function') {
+      // MathJax loads once, and the preview is drawn after it.
+      detach();
+      mathTried = true;
+      unchecked[key] = true;
+      Editor.loadMath(done);
+
+      return;
     }
 
-    ui.editor.convertImages(svg, function (converted) {
-      rasterize(converted, function (url) {
-        previews[key] = {digest: digest, url: url};
-        settleOtherPreview(entry, key);
-        showPreview(entry);
+    // The SVG, whose formulas MathJax typesets, takes an idle task of its own after the graph, so
+    // that an input waits for one part of a preview at most.  The graph holds a copy of the page,
+    // and a change of the page meanwhile gives the next check another digest.
+    nextIdleTask(function () {
+      var svg = null;
+
+      try {
+        svg = pageSvg(graphOfPage);
+      } catch (error) {
+        previews[key] = {digest: null, url: null};
+        console.error('slide-navigator.plugin.js: the preview of a page failed', error);
         done();
-      });
-    }, imageCache);
+
+        return;
+      } finally {
+        detach();
+      }
+
+      ui.editor.convertImages(svg, function (converted) {
+        rasterize(converted, function (url) {
+          previews[key] = {digest: digest, url: url};
+          settleOtherPreview(entry, key);
+          showPreview(entry);
+          done();
+        });
+      }, imageCache);
+    });
+  }
+
+  function nextIdleTask(run) {
+    if (typeof window.requestIdleCallback == 'function') {
+      window.requestIdleCallback(run, {timeout: 2000});
+    } else {
+      window.setTimeout(run, 0);
+    }
   }
 
   // The next row in view whose preview is missing or may be stale.  A row of another section file
@@ -2163,8 +2189,23 @@ Draw.loadPlugin(function (ui) {
 
     isScheduled = true;
     window.setTimeout(function () {
-      var run = function () {
+      var run = function (deadline) {
         isScheduled = false;
+
+        // An idle period that ends within 10 ms, such as one just before a frame, leaves the next
+        // preview to a later idle period, for 2 seconds at most, so that the previews still draw on
+        // a page that is never idle for longer.
+        if (deadline != null && !deadline.didTimeout && deadline.timeRemaining() < 10) {
+          deferredSince = (deferredSince != null) ? deferredSince : performance.now();
+
+          if (performance.now() - deferredSince < 2000) {
+            schedulePreviews(0);
+
+            return;
+          }
+        }
+
+        deferredSince = null;
         drawNextPreview();
       };
 

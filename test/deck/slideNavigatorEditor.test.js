@@ -416,6 +416,57 @@ test("the previews of a drawing that opens start at once, because a load is no e
 	});
 });
 
+test("a preview draws the graph of its page and its SVG in two idle tasks, and waits for an idle period of 10 ms for 2 seconds at most", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await editorPage.evaluate(() => {
+			// Every idle period of the page ends within 5 ms, and each call of createPageGraph and of
+			// getSvg names the idle task that it runs in, with its time.
+			const request = window.requestIdleCallback;
+			let tasks = 0;
+			let current = null;
+			window.previewCalls = [];
+			window.requestIdleCallback = (run, options) =>
+				request.call(
+					window,
+					(deadline) => {
+						window.firstIdle ??= performance.now();
+						current = ++tasks;
+						try {
+							run({ didTimeout: deadline.didTimeout, timeRemaining: () => Math.min(5, deadline.timeRemaining()) });
+						} finally {
+							current = null;
+						}
+					},
+					options
+				);
+			const createPageGraph = window.testUi.createPageGraph;
+			window.testUi.createPageGraph = function () {
+				window.previewCalls.push({ call: "graph", task: current, at: performance.now() });
+				return createPageGraph.apply(this, arguments);
+			};
+			const getSvg = Graph.prototype.getSvg;
+			Graph.prototype.getSvg = function () {
+				window.previewCalls.push({ call: "svg", task: current, at: performance.now() });
+				return getSvg.apply(this, arguments);
+			};
+		});
+		await load(editorPage, drawing(page("first-1", cells("first-1")), page("second-1", cells("second-1"))));
+		await previewsDrawn(editorPage);
+		const { calls, firstIdle } = await editorPage.evaluate(() => ({
+			calls: window.previewCalls,
+			firstIdle: window.firstIdle,
+		}));
+		assert.deepEqual(
+			calls.map(({ call }) => call),
+			["graph", "svg", "graph", "svg"]
+		);
+		for (const index of [0, 2]) {
+			assert.ok(calls[index].task !== null && calls[index + 1].task > calls[index].task, JSON.stringify(calls));
+		}
+		assert.ok(calls[0].at - firstIdle >= 2000, `the first preview started ${calls[0].at - firstIdle} ms after the first idle period`);
+	});
+});
+
 test("the pages of a hidden slide after its first one and a hidden last step are indented as steps", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		await load(
