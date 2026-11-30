@@ -75,14 +75,27 @@ function menuItems(editorPage) {
 }
 
 /**
- * Waits until no menu of the list shows, up to the limit of Playwright, since a menu closes at an
- * event that a slow machine may handle after the step of the test that sent it.
+ * Turns the wheel at the point and gives whether a menu of the list still showed once the
+ * listeners of the window in the capture phase had run, as a listener added after the menu opened
+ * sees it.  The browser runs the listeners of a turn of the wheel at its next frame, after
+ * `mouse.wheel` of Playwright returns, so the test waits for the listener.
  */
-async function menuCloses(editorPage) {
-	await editorPage.waitForFunction(() => {
-		const menu = window.testUi.currentMenu;
-		return menu == null || !menu.isMenuShowing();
+async function showsInDispatchOfWheel(editorPage, point) {
+	await editorPage.evaluate(() => {
+		window.wheelSeen = null;
+		window.addEventListener(
+			"wheel",
+			() => {
+				const menu = window.testUi.currentMenu;
+				window.wheelSeen = { shows: menu != null && menu.isMenuShowing() };
+			},
+			{ capture: true, once: true }
+		);
 	});
+	await editorPage.mouse.move(point.x, point.y);
+	await editorPage.mouse.wheel(0, 100);
+	await editorPage.waitForFunction(() => window.wheelSeen !== null);
+	return editorPage.evaluate(() => window.wheelSeen.shows);
 }
 
 /** Waits for two frames of the page, after which the handlers of a scroll that ended have run. */
@@ -679,7 +692,7 @@ test("without slide-moves.js, a right click on a row opens no menu of the list",
 	);
 });
 
-test("the menu closes as the menus of the systems close: at a press outside that an element stops, a turn of the wheel, a blur or a resize of the window, and when its row leaves the list, and it opens off the pointer and stays open while the list scrolls to its row", async (t) => {
+test("the menu closes as the menus of the systems close: at a press outside that an element stops, a turn of the wheel over the list or the drawing, a blur or a resize of the window, and when its row leaves the list, and it opens off the pointer and stays open while the list scrolls to its row", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage) => {
 		const openAtEdge = async (id) => {
 			await rowOf(editorPage, id).scrollIntoViewIfNeeded();
@@ -709,11 +722,18 @@ test("the menu closes as the menus of the systems close: at a press outside that
 		await editorPage.mouse.click(format.x + format.width / 2, format.y + format.height - 20);
 		assert.equal(await menuItems(editorPage), null);
 
+		// A turn of the wheel over the list or over the drawing closes the menu in its dispatch.
 		await openAtEdge("plot-1");
 		const list = await editorPage.locator(".slide-nav-list").boundingBox();
-		await editorPage.mouse.move(list.x + 3, list.y + list.height - 10);
-		await editorPage.mouse.wheel(0, 100);
-		await menuCloses(editorPage);
+		assert.equal(await showsInDispatchOfWheel(editorPage, { x: list.x + 3, y: list.y + list.height - 10 }), false);
+		assert.equal(await menuItems(editorPage), null);
+		await openAtEdge("plot-1");
+		const canvas = await editorPage.locator(".geDiagramContainer").boundingBox();
+		assert.equal(
+			await showsInDispatchOfWheel(editorPage, { x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height / 2 }),
+			false
+		);
+		assert.equal(await menuItems(editorPage), null);
 
 		// A right click on a row half out of view selects its page, and the list scrolls to the row
 		// by itself, which keeps the menu.
@@ -740,12 +760,17 @@ test("the menu closes as the menus of the systems close: at a press outside that
 			assert.equal(await menuItems(editorPage), null, name);
 		}
 
-		// A new outline keeps the menu while its row stays, and a removal of its page closes it.
+		// A new outline keeps the menu while its row stays, and a removal of its page closes it in
+		// the task of the change of the model.
 		await openAtEdge("plot-2");
 		await sendOutline(editorPage, outlineOf());
 		assert.notEqual(await menuItems(editorPage), null);
-		await editorPage.evaluate(() => window.testUi.removePage(window.testUi.getPageById("plot-2")));
-		await menuCloses(editorPage);
+		const showsAfterRemoval = await editorPage.evaluate(() => {
+			window.testUi.removePage(window.testUi.getPageById("plot-2"));
+			const menu = window.testUi.currentMenu;
+			return menu != null && menu.isMenuShowing();
+		});
+		assert.equal(showsAfterRemoval, false);
 		assert.equal(await editorPage.locator("div.mxPopupMenu").count(), 0);
 	}, { height: 520 });
 });
