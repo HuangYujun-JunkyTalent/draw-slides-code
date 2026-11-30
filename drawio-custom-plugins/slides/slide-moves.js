@@ -178,7 +178,8 @@ function slideMoves(nameRules) {
   // hidden slide, a hidden page that the list does not indent, carries the hidden pages of its
   // slide name right after it, which the list indents under it.  A step or another hidden page
   // carries its own page.  The result holds the kind of the row, slide, step or hidden, the first
-  // and the last index of its pages, and its slide name.
+  // and the last index of its pages, and its slide name, and for a hidden row whether the list
+  // indents it, which makes its items those of a hidden step.
   function blockOf(deck, id) {
     var pages = drawingPages(deck);
     var index = indexOfId(pages, id);
@@ -204,7 +205,11 @@ function slideMoves(nameRules) {
       });
     }
 
-    if (block.kind == 'slide' || (block.kind == 'hidden' && !isIndentedHidden(view, index))) {
+    if (block.kind == 'hidden') {
+      block.indented = isIndentedHidden(view, index);
+    }
+
+    if (block.kind == 'slide' || (block.kind == 'hidden' && !block.indented)) {
       while (block.end + 1 < view.drawing.length && view.drawing[block.end + 1].hidden &&
           view.drawing[block.end + 1].slideName == entry.slideName) {
         block.end++;
@@ -1195,8 +1200,9 @@ function slideMoves(nameRules) {
   }
 
   // Show slide or Show step: the names of the pages of the hidden row without -hide, which
-  // renumbers the shown pages of the slide that the pages join, so that Hide step followed by Show
-  // step, and Hide slide followed by Show slide, give the names back.
+  // renumbers the shown pages of the slide that the pages join.  Hide step followed by Show step
+  // gives the names back, and so does Hide slide followed by Show slide on a slide without hidden
+  // pages, since the names after Hide slide keep no mark of a page that was hidden before.
   function showPage(deck, id) {
     var block = blockOfKind(deck, id, 'hidden');
 

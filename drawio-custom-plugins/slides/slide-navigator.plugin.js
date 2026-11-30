@@ -1663,7 +1663,7 @@ Draw.loadPlugin(function (ui) {
     }
 
     // A hidden row that the list indents is a hidden step of the slide above it.
-    var kind = (block.kind == 'hidden' && entry.level == 1) ? 'hiddenStep' : block.kind;
+    var kind = (block.kind == 'hidden' && block.indented) ? 'hiddenStep' : block.kind;
 
     CHANGE_ITEMS[kind].forEach(function (item) {
       if (item.renames && deck.plain) {

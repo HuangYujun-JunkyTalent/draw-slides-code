@@ -296,7 +296,11 @@ An item of a hidden slide acts on its first page and the pages of the hidden sli
   On a step it renames the slide of the step, and its dialog warns that the main slide and all its steps take the new name.
   It is disabled for a slide that starts in the section file before.
   A hidden page of another slide name between the steps keeps its name.
-- *Hide slide* and *Hide step* append `-hide` to the pages, and *Show slide* and *Show step* remove it, so that *Hide slide* followed by *Show slide* gives the names back.
+- *Hide slide* and *Hide step* append `-hide` to the pages, and *Show slide* and *Show step* remove it from every page of the row.
+  *Show step* after *Hide step* gives the names back, and so does *Show slide* after *Hide slide* on a slide without hidden pages.
+  A page of the slide that was hidden before *Hide slide*, such as a hidden last step, shows after *Show slide* as well.
+  A hidden page of another slide name between the steps ends the hidden slide, so the steps after it stay hidden in a row of their own, which *Show slide* shows.
+  Undo takes *Hide slide* back with the names.
 - *Move up* and *Move down* move the slide past the whole slide above or below it in the section file, and *Move step up* and *Move step down* swap the step with the step before or after it.
 - *Make steps of the slide before* renames the pages of the slide as the last steps of the slide above it, as a drop in the right half below that slide does.
 - *Split into a new slide here…* asks the name of a new slide, and the step and the later steps of its slide take that name with the steps 1, 2 and so on.
