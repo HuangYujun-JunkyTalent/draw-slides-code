@@ -74,6 +74,24 @@ function menuItems(editorPage) {
 	});
 }
 
+/**
+ * Waits until no menu of the list shows, up to the limit of Playwright, since a menu closes at an
+ * event that a slow machine may handle after the step of the test that sent it.
+ */
+async function menuCloses(editorPage) {
+	await editorPage.waitForFunction(() => {
+		const menu = window.testUi.currentMenu;
+		return menu == null || !menu.isMenuShowing();
+	});
+}
+
+/** Waits for two frames of the page, after which the handlers of a scroll that ended have run. */
+function twoFrames(editorPage) {
+	return editorPage.evaluate(
+		() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+	);
+}
+
 /** The row of the item of the label among the menus that show. */
 function itemOf(editorPage, label) {
 	return editorPage
@@ -695,8 +713,7 @@ test("the menu closes as the menus of the systems close: at a press outside that
 		const list = await editorPage.locator(".slide-nav-list").boundingBox();
 		await editorPage.mouse.move(list.x + 3, list.y + list.height - 10);
 		await editorPage.mouse.wheel(0, 100);
-		await editorPage.waitForTimeout(100);
-		assert.equal(await menuItems(editorPage), null);
+		await menuCloses(editorPage);
 
 		// A right click on a row half out of view selects its page, and the list scrolls to the row
 		// by itself, which keeps the menu.
@@ -709,8 +726,11 @@ test("the menu closes as the menus of the systems close: at a press outside that
 		const half = await rowOf(editorPage, "summary-1").boundingBox();
 		const list0 = await editorPage.locator(".slide-nav-list").boundingBox();
 		await editorPage.mouse.click(half.x + 3, Math.min(half.y + 10, list0.y + list0.height - 5), { button: "right" });
-		await editorPage.waitForTimeout(200);
-		assert.notEqual(await editorPage.evaluate(() => document.querySelector(".slide-nav-list").scrollTop), before);
+		await editorPage.waitForFunction(
+			(start) => document.querySelector(".slide-nav-list").scrollTop !== start,
+			before
+		);
+		await twoFrames(editorPage);
 		assert.notEqual(await menuItems(editorPage), null);
 		await editorPage.keyboard.press("Escape");
 
@@ -725,8 +745,7 @@ test("the menu closes as the menus of the systems close: at a press outside that
 		await sendOutline(editorPage, outlineOf());
 		assert.notEqual(await menuItems(editorPage), null);
 		await editorPage.evaluate(() => window.testUi.removePage(window.testUi.getPageById("plot-2")));
-		await editorPage.waitForTimeout(100);
-		assert.equal(await menuItems(editorPage), null);
+		await menuCloses(editorPage);
 		assert.equal(await editorPage.locator("div.mxPopupMenu").count(), 0);
 	}, { height: 520 });
 });
