@@ -2,19 +2,11 @@
 // error of a load that does not finish, and the listeners that it removes.
 const assert = require("node:assert/strict");
 const http = require("node:http");
-const { after, test } = require("node:test");
-const { loadTsModule } = require("../loadTsModule");
+const { test } = require("node:test");
 const { serveEditor, loadEditor, isCi, EDITOR_LOAD_TIMEOUT } = require("./editorServer");
+const { startBrowser, browserFor } = require("./testBrowser");
 
-const browser = loadTsModule("deck/deckBrowser.ts");
-
-const browserStarts = browser.launchBrowser().then(
-	(launched) => launched,
-	() => undefined
-);
-after(async () => {
-	await (await browserStarts)?.close();
-});
+const browserStarts = startBrowser();
 
 test("a step of a load of the editor has 90 seconds on CI and 30 elsewhere, and CI counts as set for true and 1 alone", () => {
 	assert.equal(EDITOR_LOAD_TIMEOUT, isCi(process.env.CI) ? 90000 : 30000);
@@ -42,9 +34,8 @@ const failure = (promise) =>
 	);
 
 test("a load that does not finish names its elapsed time, its limit and what it saw, and the page keeps the limits of Playwright after it", async (t) => {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const server = await serveEditor();
@@ -87,9 +78,8 @@ test("a load that does not finish names its elapsed time, its limit and what it 
 });
 
 test("a load that finishes gives the result of its steps", async (t) => {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const page = await launched.newPage();
@@ -98,9 +88,8 @@ test("a load that finishes gives the result of its steps", async (t) => {
 });
 
 test("a load that does not finish lists the console errors and the failed requests, at most 20 lines, and removes its listeners", async (t) => {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const server = await serveEditor();
@@ -155,9 +144,8 @@ test("a load that does not finish lists the console errors and the failed reques
 });
 
 test("a navigation in a load has the limit of a step of the load, and after it the limit of Playwright", async (t) => {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const slow = await slowServer(1200);

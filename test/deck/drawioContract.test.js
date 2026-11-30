@@ -8,12 +8,11 @@
 // calls, reads or writes a new member of draw.io, or listens to a new event, adds it to the tables
 // below.
 const assert = require("node:assert/strict");
-const { after, test } = require("node:test");
-const { loadTsModule } = require("../loadTsModule");
+const { test } = require("node:test");
 const { page, drawing } = require("./deckHelpers");
 const { serveEditor, loadEditor } = require("./editorServer");
+const { startBrowser, browserFor } = require("./testBrowser");
 
-const browser = loadTsModule("deck/deckBrowser.ts");
 
 /**
  * Each function of draw.io that a plugin wraps or calls, as an expression of `ui`, the editor,
@@ -251,19 +250,11 @@ const FIELDS = [
 	["graph.getModel()", ["eventListeners"], "undo-history"],
 ];
 
-const browserStarts = browser.launchBrowser().then(
-	(launched) => launched,
-	() => undefined
-);
-
-after(async () => {
-	await (await browserStarts)?.close();
-});
+const browserStarts = startBrowser();
 
 test("each function, value, event and field of draw.io that the plugins use exists in the editor of the submodule", async (t) => {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const server = await serveEditor();

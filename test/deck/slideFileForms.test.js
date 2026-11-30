@@ -4,9 +4,10 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { after, test } = require("node:test");
+const { test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
 const { extensionRoot, folderWith, page, drawing } = require("./deckHelpers");
+const { startBrowser, browserFor } = require("./testBrowser");
 
 const forms = loadTsModule("deck/slideFileForms.ts");
 const browser = loadTsModule("deck/deckBrowser.ts");
@@ -15,14 +16,7 @@ const { parseXml } = loadTsModule("deck/xmlTree.ts");
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
-const browserStarts = browser.launchBrowser().then(
-	(launched) => launched,
-	() => undefined
-);
-
-after(async () => {
-	await (await browserStarts)?.close();
-});
+const browserStarts = startBrowser();
 
 /** The attributes of the model of a page in the order of the editor. */
 const MODEL =
@@ -117,12 +111,8 @@ function cellsOf(text) {
 	}));
 }
 
-async function launched(t) {
-	const started = await browserStarts;
-	if (started === undefined) {
-		t.skip("no headless browser starts on this machine");
-	}
-	return started;
+function launched(t) {
+	return browserFor(t, browserStarts);
 }
 
 /** The forms of the files, read in the editor of the browser. */

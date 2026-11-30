@@ -3,21 +3,13 @@
 // the plugins slide-name-rules.js, deck-numbering.js and slide-numbers.plugin.js in the draw.io
 // editor of the submodule, driven headless through the browser of the build.
 const assert = require("node:assert/strict");
-const { after, test } = require("node:test");
-const { loadTsModule } = require("../loadTsModule");
+const { test } = require("node:test");
 const { page, drawing } = require("./deckHelpers");
 const { serveEditor, openerBridge, editorAddress, slidePlugins, loadEditor } = require("./editorServer");
+const { startBrowser, browserFor } = require("./testBrowser");
 
-const browser = loadTsModule("deck/deckBrowser.ts");
 
-const browserStarts = browser.launchBrowser().then(
-	(launched) => launched,
-	() => undefined
-);
-
-after(async () => {
-	await (await browserStarts)?.close();
-});
+const browserStarts = startBrowser();
 
 const TOKENS = "%slide%/%slides%";
 
@@ -202,9 +194,8 @@ function dialogChoices(editorPage) {
 }
 
 async function withEditor(t, run) {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const server = await serveEditor();

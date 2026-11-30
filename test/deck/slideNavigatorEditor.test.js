@@ -5,21 +5,14 @@
 // before, the click on a row, the selection of a page that the extension asks for, and the
 // previews with the numbers and the linked colors, which leave the file as it was.
 const assert = require("node:assert/strict");
-const { after, test } = require("node:test");
+const { test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
 const { page, drawing } = require("./deckHelpers");
 const { serveEditor, openerBridge, editorAddress, slidePlugins, loadEditor } = require("./editorServer");
+const { startBrowser, browserFor } = require("./testBrowser");
 
-const browser = loadTsModule("deck/deckBrowser.ts");
 
-const browserStarts = browser.launchBrowser().then(
-	(launched) => launched,
-	() => undefined
-);
-
-after(async () => {
-	await (await browserStarts)?.close();
-});
+const browserStarts = startBrowser();
 
 /**
  * The plugins of the list, the plugins whose hooks its previews apply, and the plugins that write
@@ -122,9 +115,8 @@ async function openEditor(launched, baseUrl, theme, width = 1400, init = null) {
 }
 
 async function withEditor(t, theme, run, width, init) {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const server = await serveEditor();
@@ -1068,7 +1060,7 @@ test("the rows of the other section files are gray with a box for the preview of
 	await withEditor(t, "kennedy", async (firstPage, baseUrl) => {
 		const normal = await textAfterLooks(firstPage, FILE);
 		// A second editor, whose file is not loaded yet.
-		const editorPage = await openEditor(await browserStarts, baseUrl, "kennedy");
+		const editorPage = await openEditor((await browserStarts).launched, baseUrl, "kennedy");
 		t.after(() => editorPage.close());
 		await editorPage.setViewportSize({ width: 1400, height: 500 });
 		await sendOutline(editorPage, WIDE_DECK);

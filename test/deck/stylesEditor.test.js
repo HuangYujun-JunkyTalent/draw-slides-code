@@ -3,12 +3,12 @@
 // and the window stands in for the extension, which receives the edits that the section sends.
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { after, test } = require("node:test");
+const { test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
 const { extensionRoot } = require("./deckHelpers");
 const { serveEditor, loadEditor } = require("./editorServer");
+const { startBrowser, browserFor } = require("./testBrowser");
 
-const browser = loadTsModule("deck/deckBrowser.ts");
 const styles = loadTsModule("deck/deckStyles.ts");
 const rules = styles.loadDeckStyleRules(
 	path.join(extensionRoot, "drawio-custom-plugins", "slides", "deck-style-rules.js")
@@ -54,14 +54,7 @@ const DIAGRAM =
 	vertex("e2", "whiteSpace=wrap;html=1;shape=ellipse;perimeter=ellipsePerimeter;fillColor=none;rotation=30;", 900, 400) +
 	"</root></mxGraphModel></diagram></mxfile>";
 
-const browserStarts = browser.launchBrowser().then(
-	(launched) => launched,
-	() => undefined
-);
-
-after(async () => {
-	await (await browserStarts)?.close();
-});
+const browserStarts = startBrowser();
 
 /**
  * Opens the editor in the theme on the diagram with the plugins of the styles and the colors, and
@@ -200,9 +193,8 @@ const GEOMETRY_KEY = /(?:^|;)((?:exit|entry)(?:X|Y|Dx|Dy|Perimeter)=[^;]*)/g;
 const geometryKeys = (style) => [...style.matchAll(GEOMETRY_KEY)].map(([, entry]) => entry).sort();
 
 test("a wire style saved, given and updated in the editor keeps the terminals, the geometry, the drawn ends and the label of every wire", async (t) => {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const server = await serveEditor();
@@ -292,9 +284,8 @@ test("a wire style saved, given and updated in the editor keeps the terminals, t
 });
 
 test("a rectangle style is listed for a selected rectangle alone, a removal and a rename are sent with the name, and the rename that the extension sends reaches the cells linked since the load on every page", async (t) => {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const server = await serveEditor();
@@ -387,9 +378,8 @@ test("a rectangle style is listed for a selected rectangle alone, a removal and 
 });
 
 test("an ellipse style is saved from one ellipse and given to another, which keeps its own shape keys, and a tile holds its name and buttons under its preview", async (t) => {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const server = await serveEditor();
@@ -456,9 +446,8 @@ test("an ellipse style is saved from one ellipse and given to another, which kee
 
 for (const theme of ["kennedy", "simple", "min", "sketch"]) {
 test(`in the theme ${theme}, while a label is edited, the tab Text holds Deck colors and Deck styles right after the section Font, and a style, Fill, Line and Font reach the label and its cell without ending the edit`, async (t) => {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const server = await serveEditor();

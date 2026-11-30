@@ -4,12 +4,11 @@
 // example deck, the start of the browser and of the editor, the load of a file and of an outline,
 // and the state of the pages, of the rows and of the dialogs.
 const assert = require("node:assert/strict");
-const { after } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
 const { page, drawing } = require("./deckHelpers");
 const { serveEditor, openerBridge, editorAddress, slidePlugins, loadEditor } = require("./editorServer");
+const { startBrowser, browserFor } = require("./testBrowser");
 
-const browser = loadTsModule("deck/deckBrowser.ts");
 const { formatDrawioXml, withExtensionHost } = loadTsModule("utils/formatDrawioXml.ts");
 
 /** The plugins of the Slides list, of its moves and of the undo history. */
@@ -72,16 +71,10 @@ function outlineOf(
 
 let browserStarts = null;
 
-/** Starts the browser of the build once for the test file, closes it after the tests of the file, and gives it, or undefined when none starts. */
+/** Starts the browser of the build once for the test file, closes it after the tests of the file, and gives what `startBrowser` gives. */
 function useBrowser() {
 	if (browserStarts === null) {
-		browserStarts = browser.launchBrowser().then(
-			(launched) => launched,
-			() => undefined
-		);
-		after(async () => {
-			await (await browserStarts)?.close();
-		});
+		browserStarts = startBrowser();
 	}
 	return browserStarts;
 }
@@ -169,12 +162,11 @@ async function start(editorPage, file = EXAMPLE_FILE, outline = outlineOf()) {
 /**
  * Opens the editor in the theme with the options of `openEditor`, loads the file and the outline of
  * the options, which default to the example deck, runs the test, and checks that the page threw no
- * error.  The test is skipped when no browser starts.
+ * error.  The test is skipped when no browser starts, and fails on CI.
  */
 async function withEditor(t, theme, run, { file = EXAMPLE_FILE, outline = outlineOf(), ...options } = {}) {
-	const launched = await useBrowser();
+	const launched = await browserFor(t, useBrowser());
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const server = await serveEditor();

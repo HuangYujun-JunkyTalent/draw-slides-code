@@ -2,25 +2,17 @@
 // with the plugins of the view position and of the attribute order, driven headless through the
 // browser of the build.
 const assert = require("node:assert/strict");
-const { after, test } = require("node:test");
-const { loadTsModule } = require("../loadTsModule");
+const { test } = require("node:test");
 const { page, drawing } = require("./deckHelpers");
 const { serveEditor, loadEditor } = require("./editorServer");
+const { startBrowser, browserFor } = require("./testBrowser");
 
-const browser = loadTsModule("deck/deckBrowser.ts");
 
 /** The attributes of a page of the template of a deck, in the order of getGraphXml of draw.io. */
 const MODEL =
 	'grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1920" pageHeight="1080" background="#FFFFFF" math="1" shadow="0"';
 
-const browserStarts = browser.launchBrowser().then(
-	(launched) => launched,
-	() => undefined
-);
-
-after(async () => {
-	await (await browserStarts)?.close();
-});
+const browserStarts = startBrowser();
 
 /** A cell that the rewrite of the file adds. */
 const ADDED =
@@ -34,9 +26,8 @@ function attributeNames(xml) {
 }
 
 test("a page off screen whose cells a merge of a rewritten file replaced keeps the order of the attributes of the page on screen", async (t) => {
-	const launched = await browserStarts;
+	const launched = await browserFor(t, browserStarts);
 	if (launched === undefined) {
-		t.skip("no headless browser starts on this machine");
 		return;
 	}
 	const server = await serveEditor();

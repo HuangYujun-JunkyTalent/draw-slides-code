@@ -7,6 +7,7 @@ const { after, test } = require("node:test");
 const { loadTsModule, useStandIn } = require("../loadTsModule");
 const standIn = require("../vscodeStandIn");
 const { extensionRoot, folderWith, page, drawing } = require("./deckHelpers");
+const { startBrowser, browserFor, lacks } = require("./testBrowser");
 
 useStandIn("vscode", standIn.vscode);
 const { DeckSetUpFeature } = loadTsModule(
@@ -15,7 +16,6 @@ const { DeckSetUpFeature } = loadTsModule(
 const { DeckBuildFeature } = loadTsModule(
 	"features/DeckBuildFeature/DeckBuildFeature.ts"
 );
-const browser = loadTsModule("deck/deckBrowser.ts");
 
 const setUp = new DeckSetUpFeature(standIn.log, extensionRoot);
 const builds = new DeckBuildFeature(standIn.log, extensionRoot);
@@ -44,13 +44,7 @@ const { runCommand, resetState, messagesOf, lastMessageOf, loggedText } =
 const FIXTURE = path.resolve(__dirname, "../fixtures/constructs");
 
 /** Whether a headless browser starts on this machine, which the builds below need. */
-const browserStarts = browser.launchBrowser().then(
-	async (launched) => {
-		await launched.close();
-		return true;
-	},
-	() => false
-);
+const browserStarts = startBrowser({ keep: false });
 
 function isGitInstalled() {
 	return (
@@ -148,7 +142,7 @@ test("the set-up refuses an untrusted workspace and writes nothing", async () =>
 
 test("the set-up starts a presentation in an empty folder from the templates of the extension, and opens its first section", async (t) => {
 	if (!isGitInstalled()) {
-		t.skip("git is not installed");
+		lacks(t, "git is not installed", "git --version did not run");
 		return;
 	}
 	const folder = emptyFolder();
@@ -399,8 +393,7 @@ test("the import of colors from TeX refuses unsaved settings, asks before it rep
 });
 
 test("the command Normalize Section Files writes the section files out of the form of the editor after a confirmation, and leaves a file with unsaved changes as it is", async (t) => {
-	if (!(await browserStarts)) {
-		t.skip("no headless browser starts on this machine");
+	if (!(await browserFor(t, browserStarts))) {
 		return;
 	}
 	const folder = smallDeck({
@@ -507,8 +500,7 @@ test("the check names the refused connections of a LanguageTool server that does
 });
 
 test("the build of the deck of the active drawing writes the HTML file with the links, the videos, the pages and the warnings of the deck", async (t) => {
-	if (!(await browserStarts)) {
-		t.skip("no headless browser starts on this machine");
+	if (!(await browserFor(t, browserStarts))) {
 		return;
 	}
 	const deck = fixtureCopy();
@@ -572,8 +564,7 @@ test("the build of the deck of the active drawing writes the HTML file with the 
 });
 
 test("a cancel stops a build at a page", async (t) => {
-	if (!(await browserStarts)) {
-		t.skip("no headless browser starts on this machine");
+	if (!(await browserFor(t, browserStarts))) {
 		return;
 	}
 	const deck = fixtureCopy();
@@ -588,8 +579,7 @@ test("a cancel stops a build at a page", async (t) => {
 });
 
 test("a watch writes the HTML file again after a save, keeps other builds out, and stops", async (t) => {
-	if (!(await browserStarts)) {
-		t.skip("no headless browser starts on this machine");
+	if (!(await browserFor(t, browserStarts))) {
 		return;
 	}
 	const deck = fixtureCopy();
