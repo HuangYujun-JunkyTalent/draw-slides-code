@@ -75,6 +75,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   draw.io sent each picture through a proxy that the webview lacks, because the pictures have another origin than the page there.
   A preview now draws each picture at the size that it shows, about 1.5 times its pixels, and keeps at most 200 such small copies, where draw.io kept every picture at its full size for the session.
 - The preview of a slide with content past its edge has the size of one slide, where it covered the content with pages and showed the slide shrunk into a corner.
+- The editor lays out a list of a label as the HTML file and the PDF do.
+  A style sheet of the Export Properties dialog gave every `li` of the editor a padding of 3 px above and below, so each item of a list in a label stood 6 px lower than the one before it in the build, and a circle or an arrow placed on an item in the editor missed it in the build.
+  The dialog holds no list, and the style sheet is gone.
+- The slide template names STIX Two Text by its `css2` address of Google Fonts, so the editor draws bold italic text in the bold italic face, as the HTML file does.
+  The address `css?family=` of the first API serves no bold italic face for the axis syntax `ital,wght@` that draw.io writes, so on a machine without the font the editor drew such text as italic.
+  Every cell names its web font in its own style, so a deck made from an earlier template keeps the old address until its cells change.
 
 ## yujunhuang.drawslidescode [0.3.0]
 
