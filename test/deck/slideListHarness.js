@@ -225,13 +225,16 @@ function selection(editorPage) {
 	});
 }
 
-/** Clicks the row of the first id, and the rows of the other ids with Ctrl, which selects all of them. */
+/**
+ * Clicks the row of the first id, and the rows of the other ids with Ctrl, which selects all of them.
+ * macOS takes Ctrl and a click as a right click, so the rows take Cmd there.
+ */
 async function selectRows(editorPage, first, ...others) {
 	await rowOf(editorPage, first).scrollIntoViewIfNeeded();
 	await rowOf(editorPage, first).click();
 	for (const id of others) {
 		await rowOf(editorPage, id).scrollIntoViewIfNeeded();
-		await rowOf(editorPage, id).click({ modifiers: ["Control"] });
+		await rowOf(editorPage, id).click({ modifiers: ["ControlOrMeta"] });
 	}
 }
 

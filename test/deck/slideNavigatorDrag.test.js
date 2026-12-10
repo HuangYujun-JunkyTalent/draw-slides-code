@@ -601,7 +601,7 @@ test("a click with Ctrl adds and removes a row, a click with Shift selects the r
 		assert.deepEqual(await selection(editorPage), { selected: ["plot-1", "table-1"], tinted: ["plot-1", "table-1"] });
 		assert.equal((await state(editorPage)).current, "table-1");
 
-		await rowOf(editorPage, "table-1").click({ modifiers: ["Control"] });
+		await rowOf(editorPage, "table-1").click({ modifiers: ["ControlOrMeta"] });
 		assert.deepEqual(await selection(editorPage), { selected: ["plot-1"], tinted: [] });
 		assert.equal((await state(editorPage)).current, "plot-1");
 
@@ -618,7 +618,7 @@ test("a click with Ctrl adds and removes a row, a click with Shift selects the r
 		await editorPage.locator(".slide-nav-list").press("ArrowDown");
 		assert.deepEqual(await selection(editorPage), { selected: ["summary-1"], tinted: [] });
 
-		await rowOf(editorPage, "plot-1").click({ modifiers: ["Control"] });
+		await rowOf(editorPage, "plot-1").click({ modifiers: ["ControlOrMeta"] });
 		await editorPage.evaluate(() => window.testUi.selectPage(window.testUi.pages[0]));
 		assert.deepEqual(await selection(editorPage), { selected: ["intro-1"], tinted: [] });
 		assert.deepEqual((await state(editorPage)).undos, 0);
