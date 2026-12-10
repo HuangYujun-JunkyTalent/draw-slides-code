@@ -237,6 +237,15 @@ Drawing a preview changes nothing in the section file.
 
 A new outline of the deck, such as after a save, keeps the place of a list that the user has scrolled.
 
+The rows of the section file in the editor also form a selection of several rows, as in the slide navigators of Keynote and PowerPoint.
+A click with Ctrl, or Cmd on macOS, adds a row to the selection or takes it out of the selection.
+A click with Shift selects the rows from the row clicked last without Shift to the row clicked, and Shift with the up or down arrow key extends the selection by the row above or below.
+The page of the row clicked or reached is the current page, and the selection always holds its row.
+A click without a key, a click on a page tab and an Undo that shows a page outside the selection therefore select that row alone.
+The rows of a selection of several rows are tinted, and the row of the current page keeps its frame.
+A row stands for every page that it carries, so a selected slide brings its steps along.
+The gray rows of the other section files take no part in a selection.
+
 A row of the section file in the editor drags to another place among the rows of that file, and its pages move there.
 A slide carries its steps, the hidden pages between them and the hidden pages of its slide name after its last step.
 The first page of a hidden slide carries the pages of the hidden slide indented under it, and a step or another hidden page carries its own page.
@@ -270,6 +279,13 @@ A link to a page leads to the page by its id, so it still leads there after a dr
 A drop changes the order and the names of the pages and no other text of a section file in the form of the editor.
 In a file out of that form, the other pages keep their text as well.
 In a drawing outside the section files of a deck, such as a template, and in a deck whose outline holds a problem, a drop moves the pages without new names, and both halves drop the row as a slide.
+
+A row of a selection of several rows drags every selected row, and the drop puts their pages together at the place, in the order of the list.
+The pages of the selected rows are left out of the rows around the place, so a gap between two selected rows takes the place of the rows next to them.
+In the right half, and wherever one row would drop as a step, every shown page of the selection becomes a step of the slide of the place, as one row does.
+In the left half, the selected slides and hidden pages keep their names, and the selected steps become one new slide, whose name a dialog asks, with `<slide name>-new` filled in.
+The label of the place counts the rows, such as `2 rows as slides after Summary` or `2 rows as steps of Table`.
+A drag of a row outside the selection moves that row alone.
 
 A right click on a row opens a menu of the operations on its slide, its step or its page, and first selects the page of a row of the section file in the editor.
 The key ContextMenu and Shift+F10 open the menu of the current row while the list has the focus, and Escape closes it.
@@ -321,6 +337,13 @@ It also asks before it removes or hides a page that a link of another page leads
 A link from a page that the item also removes or hides is left out, because the deck no longer shows that page either.
 Each item is one edit of the undo history, which one Undo takes back.
 In a drawing outside the section files of a deck, the items that rename pages are left out.
+
+A right click on a row of a selection of several rows keeps the selection and opens the menu of the selection, and so do the key ContextMenu and Shift+F10.
+The menu names the number of selected rows, such as `3 rows selected`, and offers *Duplicate selected rows*, *Hide selected rows*, *Show selected rows* and *Delete selected rows*.
+Each item does to every selected row what the item of that row does, such as *Duplicate slide*, *Duplicate step* or *Duplicate hidden slide* for *Duplicate selected rows*.
+*Hide selected rows* leaves the hidden rows of the selection as they are, and *Show selected rows* leaves the shown rows as they are.
+The warnings, the dialogs and the one edit of the undo history are those of the items of one row.
+A right click on a row outside the selection selects that row alone and opens its own menu.
 
 The rows of the other section files of the deck are gray, and they show those files as saved on disk, each page with a preview of its saved text and its saved number.
 The list asks the extension for the saved pages of the rows in view, and asks again for the rows of a section file after a change of its pages on disk, such as a save, an edit as text or a checkout of git, and for a row whose number changes.

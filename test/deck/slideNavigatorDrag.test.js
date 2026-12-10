@@ -28,6 +28,8 @@ const {
 	rowOf,
 	dialog,
 	pressInDialog,
+	selection,
+	selectRows,
 } = require("./slideListHarness");
 
 useBrowser();
@@ -591,4 +593,78 @@ test("without slide-moves.js, no row drags", async (t) => {
 		},
 		{ plugins: PLUGINS.filter((name) => name !== "slide-moves.js") }
 	);
+});
+
+test("a click with Ctrl adds and removes a row, a click with Shift selects the rows from the anchor, Shift with an arrow key extends them, and a click without a key or a page tab selects one row", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await selectRows(editorPage, "plot-1", "table-1");
+		assert.deepEqual(await selection(editorPage), { selected: ["plot-1", "table-1"], tinted: ["plot-1", "table-1"] });
+		assert.equal((await state(editorPage)).current, "table-1");
+
+		await rowOf(editorPage, "table-1").click({ modifiers: ["ControlOrMeta"] });
+		assert.deepEqual(await selection(editorPage), { selected: ["plot-1"], tinted: [] });
+		assert.equal((await state(editorPage)).current, "plot-1");
+
+		await rowOf(editorPage, "intro-1").click();
+		await rowOf(editorPage, "table-1").click({ modifiers: ["Shift"] });
+		const range = ["intro-1", "plot-1", "plot-2", "aside-1-hide", "plot-3", "table-1"];
+		assert.deepEqual(await selection(editorPage), { selected: range, tinted: range });
+		assert.equal((await state(editorPage)).current, "table-1");
+
+		await editorPage.locator(".slide-nav-list").press("Shift+ArrowDown");
+		assert.deepEqual((await selection(editorPage)).selected, [...range, "table-2"]);
+		assert.equal((await state(editorPage)).current, "table-2");
+
+		await editorPage.locator(".slide-nav-list").press("ArrowDown");
+		assert.deepEqual(await selection(editorPage), { selected: ["summary-1"], tinted: [] });
+
+		await rowOf(editorPage, "plot-1").click({ modifiers: ["ControlOrMeta"] });
+		await editorPage.evaluate(() => window.testUi.selectPage(window.testUi.pages[0]));
+		assert.deepEqual(await selection(editorPage), { selected: ["intro-1"], tinted: [] });
+		assert.deepEqual((await state(editorPage)).undos, 0);
+	});
+});
+
+test("a drag of a row of a selection moves every selected row as one step of the undo history, and a drag of another row moves that row alone", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await selectRows(editorPage, "intro-1", "table-1");
+		await rowOf(editorPage, "summary-1").scrollIntoViewIfNeeded();
+		await startDrag(editorPage, "table-1");
+		await hover(editorPage, await pointAt(editorPage, "summary-1", "lower", "left"));
+		assert.equal((await dropLine(editorPage)).label, "2 rows as slides after Summary");
+		assert.deepEqual(
+			await editorPage.evaluate(() => [...document.querySelectorAll(".slide-nav-dragged")].map((row) => row.getAttribute("data-page-id"))),
+			["intro-1", "table-1"]
+		);
+		await editorPage.mouse.up();
+		const moved = ["plot-1", "plot-2", "aside-1-hide", "plot-3", "summary-1", "intro-1", "table-1", "table-2"];
+		assert.deepEqual(await state(editorPage), { pages: moved, current: "table-1", undos: 1, redos: 0 });
+		assert.deepEqual((await selection(editorPage)).selected, ["intro-1", "table-1"]);
+
+		await editorPage.evaluate(() => window.testUi.undo());
+		assert.deepEqual(await pageIds(editorPage), NAMES);
+
+		await start(editorPage);
+		await selectRows(editorPage, "intro-1", "table-1");
+		await dragRow(editorPage, "summary-1", "plot-1", "upper", "left");
+		assert.deepEqual((await state(editorPage)).pages, [
+			"intro-1", "summary-1", "plot-1", "plot-2", "aside-1-hide", "plot-3", "table-1", "table-2",
+		]);
+	});
+});
+
+test("selected steps that drop at a slide place become one new slide under the name typed in the dialog", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await selectRows(editorPage, "plot-2", "plot-3");
+		await dragRow(editorPage, "plot-3", "summary-1", "lower", "left");
+		assert.equal(await dialog(editorPage).locator("input").inputValue(), "plot-new");
+		await dialog(editorPage).locator("input").fill("detail");
+		await pressInDialog(editorPage, "Move");
+		assert.deepEqual(await state(editorPage), {
+			pages: ["intro-1", "plot-1", "aside-1-hide", "table-1", "table-2", "summary-1", "detail-1", "detail-2"],
+			current: "detail-2",
+			undos: 1,
+			redos: 0,
+		});
+	});
 });

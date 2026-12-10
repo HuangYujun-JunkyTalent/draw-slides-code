@@ -1,6 +1,8 @@
 // The order and the names of the pages of a section file after a move of a slide, a step or a
 // hidden page in the Slides list, or after an operation of the menu of a row, with the warnings
-// that the change would give, for the VS Code extension yujunhuang.drawslidescode.
+// that the change would give, for the VS Code extension yujunhuang.drawslidescode.  The functions
+// whose names end in Rows give the same changes for a selection of several rows, from the page ids
+// of the rows, and the change of one row is then the change of that row alone.
 //
 // A slide is a run of pages under one slide name, as slide-name-rules.js reads the names, and its
 // row in the Slides list carries its first page, its later steps, the hidden pages between them and
@@ -1244,6 +1246,397 @@ function slideMoves(nameRules) {
     return removal(deck, blockOfKind(deck, id, 'hidden'), []);
   }
 
+  // The changes of several rows of a selection of the Slides list.
+
+  // The blocks of the rows of the ids, each with the id of its row, in the order of the drawing.  A
+  // row that the block of another row of the ids carries, such as a step of a selected slide, is
+  // left out, and so is an id of no page of the drawing.
+  function rowBlocks(deck, ids) {
+    var blocks = [];
+
+    (ids || []).forEach(function (id) {
+      var block = blockOf(deck, id);
+
+      if (block != null) {
+        block.id = id;
+        blocks.push(block);
+      }
+    });
+    blocks.sort(function (first, second) {
+      return first.start - second.start || second.end - first.end;
+    });
+
+    return blocks.filter(function (block, index) {
+      return !blocks.slice(0, index).some(function (other) {
+        return other.start <= block.start && block.end <= other.end;
+      });
+    });
+  }
+
+  // Whether the index of the drawing lies in one of the blocks.
+  function isInBlocks(blocks, index) {
+    return blocks.some(function (block) {
+      return index >= block.start && index <= block.end;
+    });
+  }
+
+  // The moves of movePages of draw.io that take the pages of the first ids to the order of the
+  // second, which hold the same ids: each move brings the longest run of pages that the second
+  // order holds next at its place, from the first page that differs.
+  function movesBetween(fromIds, toIds) {
+    var order = fromIds.slice();
+    var found = [];
+
+    for (var index = 0; index < toIds.length; index++) {
+      if (order[index] == toIds[index]) {
+        continue;
+      }
+
+      var start = order.indexOf(toIds[index], index + 1);
+      var length = 1;
+
+      while (start + length < order.length && index + length < toIds.length &&
+          order[start + length] == toIds[index + length]) {
+        length++;
+      }
+
+      found.push({start: start, end: start + length - 1, index: index});
+      order = movedPages(order, start, start + length - 1, index);
+    }
+
+    return found;
+  }
+
+  // The deck with other pages of the drawing.
+  function withDrawingPages(deck, pages) {
+    var sections = deck.sections.slice();
+
+    sections[deck.current] = {name: sections[deck.current].name, file: sections[deck.current].file,
+      pages: pages};
+
+    return {sections: sections, current: deck.current, plain: deck.plain, links: deck.links};
+  }
+
+  // The slide names of the slides and the steps of the blocks, which an operation on its own rows
+  // removes, hides or renames on purpose.
+  function ownSlideNames(blocks) {
+    return blocks.filter(function (block) {
+      return block.kind != 'hidden';
+    }).map(function (block) {
+      return block.slideName;
+    });
+  }
+
+  // The place of a drop of the selected rows of the ids at the gap before the page of that index in
+  // the drawing, or after the last page, in the left or the right half of the list, as placeAt gives
+  // the place of one row.  The pages of the rows are left out of the pages around the gap, so a gap
+  // between two selected rows takes the place of the rows next to them.  A selection that holds a
+  // step asks for the name of a new slide at a slide place, which every selected step takes.  The
+  // label counts the rows, such as 3 rows as slides after Intro or 2 rows as steps of Plot.  The
+  // place of one row is the place of placeAt.
+  function placeAtRows(deck, ids, gap, side) {
+    var blocks = rowBlocks(deck, ids);
+    var pages = drawingPages(deck);
+
+    if (blocks.length == 1) {
+      return placeAt(deck, blocks[0].id, gap, side);
+    }
+
+    if (blocks.length == 0 || gap < 0 || gap > pages.length || blocks.some(function (block) {
+      return gap > block.start && gap <= block.end;
+    })) {
+      return null;
+    }
+
+    var view = survey(deck, pages);
+    var above = null;
+    var below = null;
+
+    for (var before = gap - 1; before >= 0 && above == null; before--) {
+      if (!isInBlocks(blocks, before) && !view.drawing[before].hidden) {
+        above = view.drawing[before];
+      }
+    }
+
+    for (var after = gap; after < pages.length && below == null; after++) {
+      if (!isInBlocks(blocks, after) && !view.drawing[after].hidden) {
+        below = view.drawing[after];
+      }
+    }
+
+    // A gap before the hidden pages of the slide name of the slide above lies inside that slide:
+    // the pages from the slide above to the first page after the gap that no row carries, the
+    // pages of the rows left out, are hidden pages of that slide name.
+    var isInsideSlide = above != null;
+    var reachesPastGap = false;
+
+    for (var inside = view.drawing.indexOf(above) + 1; isInsideSlide && !reachesPastGap &&
+        inside < view.drawing.length; inside++) {
+      if (!isInBlocks(blocks, inside)) {
+        isInsideSlide = view.drawing[inside].hidden && view.drawing[inside].slideName == above.slideName;
+        reachesPastGap = inside >= gap;
+      }
+    }
+
+    isInsideSlide = isInsideSlide && reachesPastGap;
+
+    var target = null;
+
+    if (!deck.plain) {
+      if (below != null && !below.starts) {
+        target = below;
+      } else if (above != null && (side == 'right' || isInsideSlide)) {
+        target = above;
+      }
+    }
+
+    var place = {
+      gap: gap,
+      level: target != null ? 'step' : 'slide',
+      slideName: target != null ? target.slideName : null,
+      needsName: target == null && !deck.plain && blocks.some(function (block) {
+        return block.kind == 'step';
+      })
+    };
+    var name = place.needsName ? newSlideName(deck, blocks[0].slideName) : null;
+
+    if (dropRows(deck, ids, place, name) == null) {
+      return null;
+    }
+
+    var count = blocks.length + ' rows';
+
+    if (target != null) {
+      place.label = count + ' as steps of ' + rules.titleOf(target.slideName);
+      place.slideIds = slideIdsAround(view, indexOfId(pages, target.id));
+    } else {
+      place.label = count + ' as slides' + (above != null ? ' after ' + rules.titleOf(above.slideName) :
+        ', first');
+    }
+
+    return place;
+  }
+
+  // The change of a drop of the selected rows of the ids at a place of placeAtRows: the pages of the
+  // rows, in the order of the drawing, take the place of the gap.  At a step place, each shown page
+  // that the rows carry takes the slide name of that slide, and a hidden page of the slide name of a
+  // selected slide takes it as well, keeping its step and its -hide.  At a slide place, the slides
+  // and the hidden pages keep their names, and each selected step takes the name given, with the
+  // step 1.  The change shows the page of the first id.  The drop of one row is the drop of drop.
+  function dropRows(deck, ids, place, name) {
+    var blocks = rowBlocks(deck, ids);
+    var pages = drawingPages(deck);
+
+    if (blocks.length == 1) {
+      return drop(deck, blocks[0].id, place, name);
+    }
+
+    if (blocks.length == 0 || place == null || blocks.some(function (block) {
+      return place.gap > block.start && place.gap <= block.end;
+    })) {
+      return null;
+    }
+
+    var asStep = place.level == 'step' && !deck.plain;
+    var hasStep = blocks.some(function (block) {
+      return block.kind == 'step';
+    });
+
+    if (place.level == 'slide' && hasStep && !deck.plain && (name == null || name === '')) {
+      return null;
+    }
+
+    var view = survey(deck, pages);
+    var proposed = copied(pages);
+    var slideName = asStep ? place.slideName : name;
+    var own = [];
+
+    blocks.forEach(function (block) {
+      for (var index = block.start; index <= block.end; index++) {
+        var entry = view.drawing[index];
+        var takesName = !deck.plain && !entry.hidden && (asStep || block.kind == 'step');
+
+        if (takesName && entry.slideName != slideName) {
+          proposed[index].name = slideName + '-1';
+        } else if (entry.hidden && asStep && block.kind == 'slide' &&
+            entry.slideName == block.slideName && block.slideName != slideName) {
+          proposed[index].name = withSlideName(pages[index].name, slideName);
+        }
+
+        if (block.kind != 'hidden') {
+          own.push(pages[index].id);
+        }
+      }
+    });
+
+    var moved = proposed.filter(function (page, index) {
+      return isInBlocks(blocks, index);
+    });
+    var rest = proposed.filter(function (page, index) {
+      return !isInBlocks(blocks, index);
+    });
+    var at = rest.filter(function (page) {
+      return indexOfId(pages, page.id) < place.gap;
+    }).length;
+    var ordered = rest.slice(0, at).concat(moved).concat(rest.slice(at));
+    var idsOfPages = function (list) {
+      return list.map(function (page) {
+        return page.id;
+      });
+    };
+
+    return settle(deck, ordered, {
+      moves: movesBetween(idsOfPages(pages), idsOfPages(ordered)),
+      select: {id: ids[0]},
+      exempt: [],
+      own: place.level == 'slide' ? own : null
+    });
+  }
+
+  // The change of an operation of one row on each block, from the last block to the first, so that
+  // each operation leaves the pages of the blocks before it in place.  The operation of a block is
+  // the function of change of operations for the kind of the block, slide, step or hidden, or none
+  // for a kind it leaves out.  Each operation reads the pages that the operations before it give,
+  // so that the names it gives differ from those of their copies, and the change is settled once
+  // against the pages of the drawing.  The change shows the first new page, and else the page that
+  // the options select.
+  function chainedChange(deck, blocks, operations, options) {
+    // The id of a new page between two operations, which settle keeps, unlike the id of a new page.
+    var CHAINED_PAGE = '\u0000chained-page-';
+    var current = deck;
+    var copiesOf = Object.create(null);
+    var newPages = 0;
+    var isChanged = false;
+
+    blocks.slice().reverse().forEach(function (block) {
+      var operation = operations[block.kind];
+      var change = operation != null ? operation(current, block.id) : null;
+
+      if (change == null) {
+        return;
+      }
+
+      isChanged = true;
+      current = withDrawingPages(current, change.pages.map(function (page) {
+        if (page.id != null) {
+          return {id: page.id, name: page.name};
+        }
+
+        var id = CHAINED_PAGE + newPages++;
+
+        copiesOf[id] = {copyOf: page.copyOf, layout: page.layout};
+
+        return {id: id, name: page.name};
+      }));
+    });
+
+    if (!isChanged) {
+      return null;
+    }
+
+    var proposed = drawingPages(current).map(function (page) {
+      var copy = copiesOf[page.id];
+
+      return copy != null ? {id: NEW_PAGE + page.id, name: page.name, copyOf: copy.copyOf,
+        layout: copy.layout} : {id: page.id, name: page.name};
+    });
+    var kept = Object.create(null);
+
+    proposed.forEach(function (page) {
+      kept[page.id] = true;
+    });
+
+    var firstNew = proposed.findIndex(function (page) {
+      return page.id.indexOf(NEW_PAGE) == 0;
+    });
+
+    return settle(deck, proposed, {
+      removals: drawingPages(deck).filter(function (page) {
+        return !kept[page.id];
+      }).map(function (page) {
+        return page.id;
+      }),
+      select: firstNew >= 0 ? {index: firstNew} : options.select || null,
+      exempt: options.exempt || []
+    });
+  }
+
+  // Duplicate of the selected rows: Duplicate slide, Duplicate step and Duplicate hidden slide or
+  // step on each row, so that each copy follows its row.
+  function duplicateRows(deck, ids) {
+    return chainedChange(deck, rowBlocks(deck, ids),
+      {slide: duplicateSlide, step: duplicateStep, hidden: duplicatePage}, {});
+  }
+
+  // Hide of the selected rows: -hide after the name of each shown page of the selected slides and
+  // steps, and a selected hidden row as it is.
+  function hideRows(deck, ids) {
+    var blocks = rowBlocks(deck, ids).filter(function (block) {
+      return block.kind != 'hidden';
+    });
+
+    if (blocks.length == 0 || deck.plain) {
+      return null;
+    }
+
+    var proposed = copied(drawingPages(deck));
+
+    blocks.forEach(function (block) {
+      for (var index = block.start; index <= block.end; index++) {
+        proposed[index].name = rules.hiddenName(proposed[index].name);
+      }
+    });
+
+    return settle(deck, proposed, {exempt: ownSlideNames(blocks)});
+  }
+
+  // Show of the selected rows: the names of the pages of each selected hidden row without -hide,
+  // and a selected slide or step as it is.
+  function showRows(deck, ids) {
+    var blocks = rowBlocks(deck, ids).filter(function (block) {
+      return block.kind == 'hidden';
+    });
+
+    if (blocks.length == 0 || deck.plain) {
+      return null;
+    }
+
+    var proposed = copied(drawingPages(deck));
+
+    blocks.forEach(function (block) {
+      for (var index = block.start; index <= block.end; index++) {
+        proposed[index].name = rules.shownName(proposed[index].name);
+      }
+    });
+
+    return settle(deck, proposed, {});
+  }
+
+  // Delete of the selected rows: the removal of the pages of every selected row, or null when they
+  // are every page of the file, because draw.io gives a file without pages a new page.
+  function deleteRows(deck, ids) {
+    var blocks = rowBlocks(deck, ids);
+    var pages = drawingPages(deck);
+
+    if (blocks.length == 0) {
+      return null;
+    }
+
+    var removals = [];
+    var proposed = [];
+
+    pages.forEach(function (page, index) {
+      if (isInBlocks(blocks, index)) {
+        removals.push(page.id);
+      } else {
+        proposed.push({id: page.id, name: page.name});
+      }
+    });
+
+    return proposed.length == 0 ? null :
+      settle(deck, proposed, {removals: removals, exempt: ownSlideNames(blocks)});
+  }
+
   return {
     blockOf: blockOf,
     placeAt: placeAt,
@@ -1266,7 +1659,14 @@ function slideMoves(nameRules) {
     deleteStep: deleteStep,
     showPage: showPage,
     duplicatePage: duplicatePage,
-    deletePage: deletePage
+    deletePage: deletePage,
+    rowBlocks: rowBlocks,
+    placeAtRows: placeAtRows,
+    dropRows: dropRows,
+    duplicateRows: duplicateRows,
+    hideRows: hideRows,
+    showRows: showRows,
+    deleteRows: deleteRows
   };
 }
 

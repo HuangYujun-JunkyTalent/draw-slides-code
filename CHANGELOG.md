@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   These rows keep the page items of draw.io in a submenu *Slide tab*, as *Rename…*, *Duplicate* and *Remove*, and a gray row of another section file offers *Open at this slide*.
   Every text of the Slides list and of its menus, such as the labels of the items and of the places of a drop, the tooltips, the header and the warnings, calls a page a slide.
   Each item renames the pages as a drop does, asks first when it gives a warning or removes or hides a page that a link leads to, and is one edit of the undo history.
+- The Slides list selects several rows of the section file in the editor, as the slide navigators of Keynote and PowerPoint do.
+  A click with Ctrl or Cmd adds a row or takes it out, a click with Shift selects a run of rows, and Shift with an arrow key extends the selection, whose rows are tinted.
+  A row of the selection drags every selected row to the place together, in the order of the list, and the selected steps that drop as a slide become one new slide whose name a dialog asks.
+  A right click on a row of the selection opens a menu of *Duplicate selected rows*, *Hide selected rows*, *Show selected rows* and *Delete selected rows*.
+  Each item does to every selected row what the item of that row does, in one edit of the undo history.
 - While a label is edited, the tab Text of the Format panel holds the sections Deck colors and Deck styles right after the section Font.
   A style and the buttons Fill and Line give the cell of the label a style or a color, and a swatch and Font color the selected text, without ending the edit.
 - The setting `drawSlidesCode.undoHistorySize`, 200 by default and at least 10, gives the number of edits that the undo history of the editor keeps, and the editor follows a change of it without a reload.

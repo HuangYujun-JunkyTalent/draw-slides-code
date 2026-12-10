@@ -25,6 +25,8 @@ const {
 	dialog,
 	pressInDialog,
 	sendOutline,
+	selection,
+	selectRows,
 } = require("./slideListHarness");
 
 useBrowser();
@@ -776,4 +778,60 @@ test("the menu closes as the menus of the systems close: at a press outside that
 		assert.equal(showsAfterRemoval, false);
 		assert.equal(await editorPage.locator("div.mxPopupMenu").count(), 0);
 	}, { height: 520 });
+});
+
+test("a right click on a row of a selection keeps the selection and opens the menu of the selection, whose items act on every selected row as one step of the undo history", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		const SELECTION_ITEMS = [
+			"-3 rows selected",
+			"Duplicate selected rows",
+			"Hide selected rows",
+			"Show selected rows",
+			"Delete selected rows",
+		];
+		const results = [
+			{
+				label: "Hide selected rows",
+				names: ["intro-1-hide", "plot-1", "plot-2", "aside-1-hide", "plot-3", "table-1-hide", "table-2-hide", "summary-1"],
+			},
+			{
+				label: "Delete selected rows",
+				names: ["plot-1", "plot-2", "plot-3", "summary-1"],
+			},
+			{
+				label: "Duplicate selected rows",
+				names: [
+					"intro-1", "intro-new-1", "plot-1", "plot-2", "aside-1-hide", "aside-new-1-hide", "plot-3",
+					"table-1", "table-2", "table-new-1", "table-new-2", "summary-1",
+				],
+			},
+		];
+		for (const result of results) {
+			await start(editorPage);
+			await selectRows(editorPage, "intro-1", "aside-1-hide", "table-1");
+			await openMenuOf(editorPage, "aside-1-hide");
+			assert.deepEqual(await menuItems(editorPage), SELECTION_ITEMS, result.label);
+			assert.deepEqual((await selection(editorPage)).selected, ["intro-1", "aside-1-hide", "table-1"], result.label);
+			assert.equal((await state(editorPage)).current, "aside-1-hide", result.label);
+			await choose(editorPage, result.label);
+			if (await dialog(editorPage).count() > 0) {
+				await pressInDialog(editorPage, result.label.split(" ")[0]);
+			}
+			const after = await state(editorPage);
+			assert.deepEqual([after.pages, after.undos], [result.names, 1], result.label);
+			await editorPage.evaluate(() => window.testUi.undo());
+			assert.deepEqual((await state(editorPage)).pages, NAMES, result.label);
+		}
+
+		await start(editorPage);
+		await selectRows(editorPage, "intro-1", "table-1");
+		await openMenuOf(editorPage, "plot-1");
+		assert.deepEqual(await menuItems(editorPage), SLIDE_ITEMS);
+		assert.deepEqual((await selection(editorPage)).selected, ["plot-1"]);
+		await editorPage.keyboard.press("Escape");
+
+		await selectRows(editorPage, "intro-1", "table-1");
+		await editorPage.locator(".slide-nav-list").press("ContextMenu");
+		assert.deepEqual(await menuItems(editorPage), ["-2 rows selected", "Duplicate selected rows", "Hide selected rows", "-Show selected rows", "Delete selected rows"]);
+	});
 });
