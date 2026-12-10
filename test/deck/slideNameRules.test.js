@@ -45,6 +45,7 @@ function buildLabels(sections) {
 	);
 	const { numbers, total: everything } = files.numberSlides(pages);
 	const total = files.mainTotal(pages);
+	const backups = files.backupPages(pages);
 	return pages.map((page, index) => [
 		page.pageName,
 		nameRules.fillNumbers(
@@ -53,7 +54,7 @@ function buildLabels(sections) {
 				numbers[index],
 				total,
 				everything,
-				files.isBackupPage(page)
+				backups[index]
 			)
 		),
 	]);
@@ -66,22 +67,23 @@ function editorLabels(sections) {
 			.filter((name) => !editorRules.isHidden(name))
 			.map((name) => ({
 				name,
+				section: sectionName,
 				slide: editorRules.splitStep(name).name,
-				isBackup: editorRules.isBackupSection(sectionName),
 			}))
+	);
+	const backups = editorRules.backupFlags(
+		shown.map((page) => page.section),
+		shown.map((page) => page.slide)
 	);
 	const { numbers, total: everything } = editorRules.numberSlides(
 		shown.map((page) => page.slide)
 	);
-	const total = editorRules.mainTotal(
-		numbers,
-		shown.map((page) => page.isBackup)
-	);
+	const total = editorRules.mainTotal(numbers, backups);
 	return shown.map((page, index) => [
 		page.name,
 		editorRules.fillNumbers(
 			"%slide%/%slides%",
-			editorRules.numberLabels(numbers[index], total, everything, page.isBackup)
+			editorRules.numberLabels(numbers[index], total, everything, backups[index])
 		),
 	]);
 }
@@ -125,6 +127,68 @@ test("the backup slides of the guide read 41/40-54 to 54/40-54", () => {
 		]).map(([, label]) => label),
 		labels
 	);
+});
+
+test("a page whose slide name contains backup-slides starts the backup slides of a deck in one file, and a hidden one starts none", () => {
+	const deck = [
+		[
+			"slides",
+			[
+				"title-slide",
+				"plot-1",
+				"plot-2",
+				"other-backup-slides-1-hide",
+				"thank-you-1",
+				"section-backup-slides-1",
+				"proof-1",
+				"proof-2",
+				"data-1",
+			],
+		],
+	];
+	const expected = [
+		["title-slide", "1/3"],
+		["plot-1", "2/3"],
+		["plot-2", "2/3"],
+		["thank-you-1", "3/3"],
+		["section-backup-slides-1", "4/3-6"],
+		["proof-1", "5/3-6"],
+		["proof-2", "5/3-6"],
+		["data-1", "6/3-6"],
+	];
+	assert.deepEqual(buildLabels(deck), expected);
+	assert.deepEqual(editorLabels(deck), expected);
+	const numbered = editorRules.numberDeck(
+		deck.map(([name, pages]) => ({ name, pages: pages.map((pageName) => ({ name: pageName })) }))
+	);
+	assert.deepEqual([numbered.total, numbered.everything], [3, 6]);
+	assert.deepEqual(
+		numbered.sections[0].pages.map((page) => page.backup),
+		[false, false, false, false, false, true, true, true, true]
+	);
+	assert.equal(numbered.sections[0].backup, false);
+	const outline = files.deckOutline(
+		files.shownPages(deck[0][1].map((name) => deckPage("slides", name)))
+	);
+	assert.deepEqual(
+		outline[0].slides.map((slide) => [slide.number, slide.isBackup]),
+		[[1, false], [2, false], [3, false], [4, true], [5, true], [6, true]]
+	);
+});
+
+test("the backup slides that a page starts end with its section file", () => {
+	const deck = [
+		["results", ["plot-1", "backup-slides-1", "proof-1"]],
+		["closing", ["thank-you-1"]],
+	];
+	const expected = [
+		["plot-1", "1/2"],
+		["backup-slides-1", "2/2-4"],
+		["proof-1", "3/2-4"],
+		["thank-you-1", "4/2"],
+	];
+	assert.deepEqual(buildLabels(deck), expected);
+	assert.deepEqual(editorLabels(deck), expected);
 });
 
 test("the script splits a step, hides a page, finds a backup section and gives a title as deckFiles.ts does", () => {

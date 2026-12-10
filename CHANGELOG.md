@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The up and down arrow keys on the canvas, while no cell is selected, select the page of the row above or below in the Slides list, where draw.io scrolled the page.
 - Cells copied or cut on one slide paste onto another slide at the coordinates that they had on their slide, wherever the mouse pointer is, through the plugin `paste-in-place.plugin.js`.
   A paste onto the slide of the copy, a second paste onto the same slide and *Paste here* keep the paste of draw.io.
+- While the mouse drags a rubber band of selection over the canvas, the cells that the release would select have a blue outline, and the selected cells that it would take out of the selection a dashed red outline, through the plugin `selection-preview.plugin.js`.
+  Without Alt, a cell that the rubber band touches and does not contain has a dashed orange rectangle on the box that the rubber band has to contain to select it, such as the bounding box of a rotated shape.
+  The outlines follow Alt and the keys of a toggle, Shift, Ctrl and Cmd, and go away at the release and at Escape.
 - While a label is edited, the tab Text of the Format panel holds the sections Deck colors and Deck styles right after the section Font.
   A style and the buttons Fill and Line give the cell of the label a style or a color, and a swatch and Font color the selected text, without ending the edit.
 - The setting `drawSlidesCode.undoHistorySize`, 200 by default and at least 10, gives the number of edits that the undo history of the editor keeps, and the editor follows a change of it without a reload.
@@ -71,6 +74,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A deck in one file, `slides.drawio.xml`, leaves its backup slides out of the total of the slides, from a shown page whose slide name contains `backup-slides`, such as `section-backup-slides-1`, to the end of the file.
+  Only the name of a section file marked the backup slides before, so every slide of a deck in one file counted.
+  The build, the numbers of the editor, the status bar and the outline of `npm run outline` read the backup slides alike, and a page marks them in a deck of section files as well.
+- A second click on the button ☰ of the HTML file, or a click on the slide, closes the open outline, where the outline covered the button and a click on the slide left it open.
+  The bar of the buttons stays shown right of the open outline.
 - The previews of the Slides list show the pictures of the deck, such as `image=assets/plot.png`, which they left blank in VS Code.
   draw.io sent each picture through a proxy that the webview lacks, because the pictures have another origin than the page there.
   A preview now draws each picture at the size that it shows, about 1.5 times its pixels, and keeps at most 200 such small copies, where draw.io kept every picture at its full size for the session.

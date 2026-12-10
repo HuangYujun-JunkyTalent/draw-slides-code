@@ -139,7 +139,8 @@ For the units of MIT, https://brand.mit.edu/logos-marks names the files and the 
    The marker therefore has one size in the editor, the PDF and the HTML deck, whichever copy of STIX Two Text each one loads.
    The setting `drawSlidesCode.listStyles` of the extension gives the markers their color and size in the editor and in every build, so the markup leaves out the color and the size of the marker.
    The color of a level may name a color of the setting `drawSlidesCode.colors` of the deck, such as `accent`.
-4. Give the backup slides a copy of `section-divider-1` named `section-backup-1`, with the title Backup slides and no outline.
+4. Give the backup slides a copy of `section-divider-1` named `section-backup-slides-1`, with the title Backup slides and no outline.
+   The name holds `backup-slides`, so the divider and the slides after it in its file stay out of the total, as the section on the slide number of `docs/presentations.md` says.
 5. Break an item of a body list with `<br>` at about 60 characters, because the template writes its lists on one line each and a longer line runs past the right edge of the body.
 
 ## Guidance

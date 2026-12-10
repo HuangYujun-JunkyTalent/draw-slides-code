@@ -190,7 +190,7 @@ Draw.loadPlugin(function (ui) {
       hidden: entry != null && entry.hidden,
       slide: entry != null && entry.labels != null ? entry.labels.slide : null,
       slides: entry != null && entry.labels != null ? entry.labels.slides : null,
-      backup: section != null && section.backup,
+      backup: entry != null ? entry.backup : section != null && section.backup,
       step: entry != null ? entry.stepIndex : 0,
       steps: entry != null ? entry.stepCount : 0,
       section: section != null ? {number: section.number, name: section.name} : null

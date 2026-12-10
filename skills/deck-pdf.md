@@ -25,7 +25,8 @@ The skill uses one file of the extension.
 - The PDF has one page per page of the deck that the build presents, in the order of the deck.
 - Each slide number and each total reads as the build fills in `%slide%` and `%slides%`.
 - A page whose name ends in `-hide` is absent and takes no number, as the section on file names and page names of `docs/presentations.md` says.
-- The total leaves out the slides of a section file whose name contains `backup-slides`, as the section on the slide number of the same guide says.
+- The total leaves out the backup slides, as the section on the slide number of the same guide says.
+  A section file whose name contains `backup-slides` holds backup slides, and so does any file from a page whose slide name contains it.
   Those slides go on with the numbers and show the total with the backup slides after a dash.
 - The formulas render, and no page shows raw TeX.
 - The bookmarks of the PDF have three levels: a section per section file, under it each slide at its first page, and under a slide in steps each of its pages, from the `build/outline.json` that the build writes.

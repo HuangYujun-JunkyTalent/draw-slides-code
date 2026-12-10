@@ -34,9 +34,11 @@
  * number.
  *
  * A section file whose name contains `backup-slides`, such as `7-backup-slides.drawio.xml`, holds
- * backup slides, kept for questions after the talk. Its slides go on with the numbers, so each
- * still has a number of its own to ask for, and `mainTotal` leaves them out of the total, so the
- * total is the length of the talk. On a backup slide the build writes the total with the backup
+ * backup slides, kept for questions after the talk. In any file, a shown page whose slide name
+ * contains `backup-slides`, such as `section-backup-slides-1`, starts the backup slides, which run
+ * to the end of its file, so a deck in one file marks them as well. They go on with the numbers,
+ * so each still has a number of its own to ask for, and `mainTotal` leaves them out of the total,
+ * so the total is the length of the talk. On a backup slide the build writes the total with the backup
  * slides after it: a deck of 40 slides and then 14 backup slides shows 20/40 on a slide of the
  * talk, and 41/40-54 to 54/40-54 on the backup slides.
  *
@@ -163,9 +165,15 @@ export function splitStep(pageName: string): { name: string; step: number } {
 	return nameRules.splitStep(pageName);
 }
 
-/** Whether the page is a backup slide, in a section file whose name contains `backup-slides`. */
-export function isBackupPage(page: DeckPage): boolean {
-	return nameRules.isBackupSection(page.sectionName);
+/**
+ * Whether each shown page of the deck is a backup slide: its section file's name contains
+ * `backup-slides`, or the slide name of the page or of a page before it in its file does.
+ */
+export function backupPages(pages: readonly DeckPage[]): boolean[] {
+	return nameRules.backupFlags(
+		pages.map((page) => `${page.section}-${page.sectionName}`),
+		pages.map((page) => page.name)
+	);
 }
 
 /**
@@ -506,12 +514,9 @@ export function numberSlides(pages: readonly DeckPage[]): SlideNumbers {
 	return nameRules.numberSlides(pages.map((page) => page.name));
 }
 
-/** The number of slides outside the backup sections, which is the total the deck shows. */
+/** The number of slides that are no backup slides, which is the total the deck shows. */
 export function mainTotal(pages: readonly DeckPage[]): number {
-	return nameRules.mainTotal(
-		numberSlides(pages).numbers,
-		pages.map(isBackupPage)
-	);
+	return nameRules.mainTotal(numberSlides(pages).numbers, backupPages(pages));
 }
 
 /**
@@ -521,6 +526,7 @@ export function mainTotal(pages: readonly DeckPage[]): number {
 export function deckOutline(pages: readonly DeckPage[]): Section[] {
 	const { numbers } = numberSlides(pages);
 	const starts = slideStarts(pages);
+	const backups = backupPages(pages);
 	const sections = new Array<{
 		number: number;
 		name: string;
@@ -538,7 +544,7 @@ export function deckOutline(pages: readonly DeckPage[]): Section[] {
 			sections.push({
 				number: page.section,
 				name: page.sectionName,
-				isBackup: isBackupPage(page),
+				isBackup: nameRules.isBackupSection(page.sectionName),
 				slides: [],
 			});
 		}
@@ -546,7 +552,7 @@ export function deckOutline(pages: readonly DeckPage[]): Section[] {
 			slide = {
 				number: numbers[index],
 				name: page.name,
-				isBackup: isBackupPage(page),
+				isBackup: backups[index],
 				pages: [],
 			};
 			sections[sections.length - 1].slides.push(slide);
