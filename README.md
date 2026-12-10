@@ -28,6 +28,7 @@ The plugins play the videos and show the pages of the cells, style the lists of 
 They also draw the pictures named relative to the deck, and keep the page view and the saved files as the build expects.
 The plugins show the Slides list on the left of the editor, with the number, the title and a preview of each slide of the deck.
 A click on a slide of another section file in the list opens that file at the slide.
+The up and down arrow keys go to the row above or below, in the list and on the canvas while nothing is selected there.
 A row of the section file in the editor drags to another place in the list, as a slide or as a step of another slide, and the pages take the names of the new order.
 A right click on a row opens a menu of the operations on its slide, its step or its page, such as *Duplicate slide*, *Rename slide…*, *Hide slide* and *Delete slide*.
 A click with Ctrl, Cmd or Shift selects several rows, which drag together and whose menu duplicates, hides, shows or deletes every selected row.

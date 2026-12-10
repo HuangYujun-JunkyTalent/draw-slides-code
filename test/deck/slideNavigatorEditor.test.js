@@ -317,6 +317,19 @@ test("in the theme kennedy, the tab Slides of the pane on the left lists the pag
 		await editorPage.locator(".slide-nav-list").press("ArrowUp");
 		assert.equal(await currentPageName(editorPage), "plot-2");
 
+		// On the canvas without a selected cell, the keys up and down step through the rows as well,
+		// where the editor would scroll the page.
+		const container = editorPage.locator(".geDiagramContainer");
+		await container.focus();
+		await container.press("ArrowDown");
+		assert.equal(await currentPageName(editorPage), "aside-1-hide");
+		assert.deepEqual(await currentRow(editorPage), ["aside-1-hide"]);
+		await container.press("ArrowUp");
+		await container.press("ArrowUp");
+		assert.equal(await currentPageName(editorPage), "plot-1");
+		await container.press("ArrowUp");
+		assert.equal(await currentPageName(editorPage), "plot-1");
+
 		// A switch of pages through the tabs of draw.io moves the frame of the list as well.
 		await editorPage.evaluate(() => {
 			const ui = window.testUi;
@@ -334,6 +347,19 @@ test("in the theme kennedy, the tab Slides of the pane on the left lists the pag
 
 		assert.equal(await fileData(), before);
 		assert.equal(await editorPage.evaluate(() => window.autosaves), autosaves);
+
+		// With a selected cell, the keys up and down on the canvas move the cell, as in draw.io.
+		await editorPage.evaluate(() => {
+			const ui = window.testUi;
+			ui.selectPage(ui.pages.find((each) => each.getName() === "plot-1"));
+			ui.editor.graph.setSelectionCell(ui.editor.graph.model.getCell("box-plot-1"));
+		});
+		await container.focus();
+		await container.press("ArrowDown");
+		await editorPage.waitForFunction(
+			() => window.testUi.editor.graph.model.getCell("box-plot-1").geometry.y > 400
+		);
+		assert.equal(await currentPageName(editorPage), "plot-1");
 	});
 });
 

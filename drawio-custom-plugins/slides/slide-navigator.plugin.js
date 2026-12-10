@@ -30,7 +30,8 @@
 //
 // A click on a row selects its page, as a click on its page tab does, and the list follows the
 // current page.  The keys up and down select the page of the row above or below while the list
-// has the focus.
+// has the focus, and also while the canvas has the focus and no cell is selected, where the editor
+// would scroll the page.  A drawing without rows then selects the page before or after.
 //
 // The rows of the drawing also form a selection of several rows, as the slide navigators of
 // Keynote and PowerPoint do.  A click with Ctrl or Cmd adds a row to the selection or takes it out,
@@ -1003,6 +1004,14 @@ Draw.loadPlugin(function (ui) {
       return;
     }
 
+    stepRow(evt.key == 'ArrowUp', evt.shiftKey);
+    evt.preventDefault();
+    evt.stopPropagation();
+  });
+
+  // Selects the row above or below the current row and its page, or extends the selection by it.
+  // While the list holds no row of the drawing, the key selects the page before or after.
+  function stepRow(up, extend) {
     var shown = entries.filter(function (entry) {
       return rowsById[entry.id] != null;
     });
@@ -1013,17 +1022,45 @@ Draw.loadPlugin(function (ui) {
       index = shown.indexOf(current.slide);
     }
 
-    var next = shown[index + (evt.key == 'ArrowUp' ? -1 : 1)];
+    if (shown.length == 0) {
+      var pageIndex = (ui.pages || []).indexOf(ui.currentPage);
 
-    if (next != null && evt.shiftKey) {
+      if (pageIndex >= 0 && ui.pages[pageIndex + (up ? -1 : 1)] != null) {
+        ui.selectNextPage(!up);
+      }
+
+      return;
+    }
+
+    var next = shown[index + (up ? -1 : 1)];
+
+    if (next != null && extend) {
       selectRange(next);
     } else if (next != null) {
       selectOnly(next);
     }
+  }
 
-    evt.preventDefault();
-    evt.stopPropagation();
-  });
+  // The keys up and down on the canvas without a selected cell step through the rows as in the
+  // list, where the editor would scroll the page.  The key handler of the editor takes only the
+  // keys of the canvas, and none while a label is edited.
+  if (ui.keyHandler != null) {
+    var getKeyFunction = ui.keyHandler.getFunction;
+
+    ui.keyHandler.getFunction = function (evt) {
+      if ((evt.keyCode == 38 || evt.keyCode == 40) && graph.isEnabled() &&
+        graph.isSelectionEmpty() && !graph.isEditing() && !mxEvent.isShiftDown(evt) &&
+        !mxEvent.isControlDown(evt) && !mxEvent.isAltDown(evt) && !mxEvent.isMetaDown(evt)) {
+        var up = evt.keyCode == 38;
+
+        return function () {
+          stepRow(up, false);
+        };
+      }
+
+      return getKeyFunction.apply(this, arguments);
+    };
+  }
 
   // The pages of the drawing, as their ids and names, to notice a page added, removed, renamed or
   // moved.

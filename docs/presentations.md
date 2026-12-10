@@ -229,6 +229,7 @@ A backup section heads its slides as the other sections do, and its slides carry
 
 The rows of the section file in the editor follow its page tabs.
 A click on a row selects its page, as a click on its page tab does, and the up and down arrow keys select the page of the row above or below while the list has the focus.
+The same keys do so on the canvas while no shape, line or text is selected, where draw.io would scroll the page, and they move the selected cells otherwise.
 The row of the current page has a frame, and the list scrolls to it after each switch of pages.
 The previews are drawn while the editor is idle, for the rows in view and the rows near them.
 A preview draws the slide number of its page, as the page draws it, and the linked colors and the pictures of the deck.
