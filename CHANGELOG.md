@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The slide numbers, the total and the Slides list follow the unsaved edits of the section files, about 100 ms after each edit, where they waited for a save.
+  A rename of a page renumbers the deck at once, also with `files.autoSave` set to `onFocusChange` or `off`, and the warnings of unsaved changes in the status bar and the header of the Slides list are gone.
 - A hidden page of the section file in the editor shows its preview in the Slides list, faded, under its gray title, where its row held the title alone.
   The pages of a hidden slide after its first one and a hidden last step of the slide name of its slide are indented as steps.
   The triangle of the slide hides such a step, and the drag and the items of the slide carry it with the slide, under the new slide name of a drop as a step or of a split.

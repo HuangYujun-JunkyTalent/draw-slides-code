@@ -19,14 +19,14 @@
 // title, and the pages of a hidden slide after its first one, a hidden page between two steps of a
 // slide and a hidden page of its slide name after its last step are indented as steps.  The section
 // of the drawing heads its slides, a backup section included.  The numbers come from
-// deckNumbering() of deck-numbering.js, the numbering of the deck as saved on disk, so a page that
-// the saved section file lacks shows no number.  A slide row of the drawing shows its number while
-// its page starts a slide in the saved deck and its saved number keeps the order of the most rows,
-// so a slide moved since the save shows no number.  A drawing that receives no outline, such as a
+// deckNumbering() of deck-numbering.js, the numbering of the deck as the documents of its section
+// files hold it, unsaved changes included, so a page that the outline lacks yet shows no number.
+// A slide row of the drawing shows its number while its page starts a slide in the outline and its
+// number there keeps the order of the most rows, so a slide moved since the last outline shows no
+// number.  A drawing that receives no outline, such as a
 // template, shows its rows alone, with neither numbers nor a section.  The header of the list warns
-// while a section file of the deck has unsaved changes, because the numbers then leave those
-// changes out, and while a section file is not in the form that the editor writes, because the
-// first edit of one of its pages then writes that page in that form.
+// while a section file is not in the form that the editor writes, because the first edit of one of
+// its pages then writes that page in that form.
 //
 // A click on a row selects its page, as a click on its page tab does, and the list follows the
 // current page.  The keys up and down select the page of the row above or below while the list
@@ -68,7 +68,7 @@
 // when its row leaves the list.
 //
 // The slides of the other section files of the deck show in gray, in the order of the sections, as
-// the outline gives them from the files saved on disk.  Their previews draw their saved pages,
+// the outline gives them from their documents and files.  Their previews draw those pages,
 // which the plugin asks the extension for with the event drawSlidesCodeSectionPages, the rows in
 // view of each file at once, and the extension answers with the action of the same name and the
 // text of the <diagram> of each page.  The list keeps a saved page until its preview is drawn, and
@@ -490,10 +490,6 @@ Draw.loadPlugin(function (ui) {
 
     if (numbered.problem != null) {
       lines.push('⚠ No slide numbers: ' + numbered.problem);
-    } else if (numbered.unsaved.length > 0) {
-      lines.push('⚠ Unsaved changes in ' + numbered.unsaved.map(fileName).join(', ') +
-        '. The numbers count the saved section files.');
-      titles = titles.concat(numbered.unsaved);
     }
 
     if (numbered.outOfForm.length > 0) {
@@ -566,10 +562,10 @@ Draw.loadPlugin(function (ui) {
       row.classList.add('slide-nav-other');
       row.setAttribute('data-file', entry.file);
       row.setAttribute('title', entry.name + '\nIn ' + fileName(entry.file) +
-        ', as saved. A click opens the file at this slide.');
+        '. A click opens the file at this slide.');
     } else {
       row.setAttribute('title', entry.name + (numbering() != null && saved == null ?
-        '\nNot in the saved section file' : ''));
+        '\nNot in the outline of the deck yet' : ''));
 
       if (moves != null) {
         row.setAttribute('draggable', 'true');
@@ -680,12 +676,11 @@ Draw.loadPlugin(function (ui) {
     schedulePreviews(0);
   }, {root: list, rootMargin: '200px 0px'}) : null;
 
-  function appendSection(section, unsaved) {
+  function appendSection(section) {
     var item = document.createElement('div');
 
     item.className = 'slide-nav-section' + (section.current ? '' : ' slide-nav-other');
-    item.setAttribute('title', section.file + (unsaved.indexOf(section.file) >= 0 ?
-      '\nHas unsaved changes. The rows show the saved file.' : ''));
+    item.setAttribute('title', section.file);
     mxUtils.write(item, section.number + ' ' + section.title);
     list.appendChild(item);
   }
@@ -762,7 +757,7 @@ Draw.loadPlugin(function (ui) {
       }
 
       if (group.section != null) {
-        appendSection(group.section, numbered.unsaved);
+        appendSection(group.section);
       }
 
       appendRows(group.entries);

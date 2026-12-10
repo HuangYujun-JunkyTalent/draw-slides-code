@@ -25,12 +25,11 @@ function position(fields = {}) {
 		step: 2,
 		steps: 3,
 		section: { number: 2, name: "results" },
-		unsaved: [],
 		...fields,
 	};
 }
 
-test("the status bar shows the slide and the total, the backup total, a hidden page, a page not saved and a deck that does not read", () => {
+test("the status bar shows the slide and the total, the backup total, a hidden page, a page not numbered and a deck that does not read", () => {
 	assert.deepEqual(slideStatus(position()), {
 		text: "Slide 12/61",
 		tooltip: "Slide 12 of 61, step 2 of 3, in section 2 results.",
@@ -59,7 +58,7 @@ test("the status bar shows the slide and the total, the backup total, a hidden p
 			tooltip: "The name of the page ends in -hide, so the page takes no number, in section 2 results.",
 		}
 	);
-	assert.equal(slideStatus(position({ saved: false, slide: null, slides: null })).text, "Page not saved");
+	assert.equal(slideStatus(position({ saved: false, slide: null, slides: null })).text, "Page not numbered");
 	assert.deepEqual(
 		slideStatus(position({ saved: false, slide: null, section: null, problem: "two files of number 2" })),
 		{
@@ -67,19 +66,6 @@ test("the status bar shows the slide and the total, the backup total, a hidden p
 			tooltip:
 				"The deck does not read, so the editor draws %slide% and %slides%: two files of number 2",
 		}
-	);
-});
-
-test("the status bar warns when a section file has unsaved changes", () => {
-	assert.deepEqual(slideStatus(position({ unsaved: ["sections/2-results.drawio.xml"] })), {
-		text: "$(warning) Slide 12/61",
-		tooltip:
-			"Slide 12 of 61, step 2 of 3, in section 2 results. The numbers count the saved section files, and sections/2-results.drawio.xml has unsaved changes.",
-	});
-	assert.match(
-		slideStatus(position({ unsaved: ["sections/1-a.drawio.xml", "sections/2-results.drawio.xml"] }))
-			.tooltip,
-		/sections\/1-a\.drawio\.xml, sections\/2-results\.drawio\.xml have unsaved changes\.$/
 	);
 });
 

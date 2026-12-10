@@ -90,9 +90,9 @@ export function slideStatus(position: SlidePosition): {
 		text = "No slide numbers";
 		tooltip = `The deck does not read, so the editor draws %slide% and %slides%: ${position.problem}`;
 	} else if (!position.saved) {
-		text = "Page not saved";
+		text = "Page not numbered";
 		tooltip =
-			"The saved section file lacks this page, so it draws %slide% and %slides% until the file is saved.";
+			"The outline of the deck lacks this page, so it draws %slide% and %slides% until the next outline.";
 	} else if (position.hidden || position.slide === null) {
 		text = "Hidden page";
 		tooltip = `The name of the page ends in -hide, so the page takes no number${section}.`;
@@ -103,12 +103,7 @@ export function slideStatus(position: SlidePosition): {
 			? `Backup slide ${position.slide}, of ${position.slides} slides with the backup slides, ${steps}.`
 			: `Slide ${position.slide} of ${position.slides}, ${steps}.`;
 	}
-	if (position.unsaved.length > 0) {
-		text = `$(warning) ${text}`;
-		tooltip += ` The numbers count the saved section files, and ${position.unsaved.join(
-			", "
-		)} ${position.unsaved.length === 1 ? "has" : "have"} unsaved changes.`;
-	} else if (position.problem !== undefined) {
+	if (position.problem !== undefined) {
 		text = `$(warning) ${text}`;
 	}
 	return { text, tooltip };

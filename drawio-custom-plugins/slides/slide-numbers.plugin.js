@@ -1,9 +1,9 @@
-// Draws %slide% and %slides% as the numbers of the saved deck in the editor of a section file, while
+// Draws %slide% and %slides% as the numbers of the deck in the editor of a section file, while
 // every cell keeps the tokens, for the VS Code extension yujunhuang.drawslidescode.
 //
 // The numbers come from deckNumbering() of deck-numbering.js, which numbers the outline of the deck
-// as saved on disk.  The current page takes the numbers of the page of the same id in its saved
-// section file.  A page that the saved file lacks, such as a page added since the last save, a
+// as its documents hold it, unsaved changes included.  The current page takes the numbers of the
+// page of the same id in its section file.  A page that the outline lacks, such as one just added, a
 // hidden page, and a drawing without an outline draw the tokens.
 //
 // The plugin wraps the function getLabelValue of the renderer of the graph of the editor, which
@@ -193,8 +193,7 @@ Draw.loadPlugin(function (ui) {
       backup: section != null && section.backup,
       step: entry != null ? entry.stepIndex : 0,
       steps: entry != null ? entry.stepCount : 0,
-      section: section != null ? {number: section.number, name: section.name} : null,
-      unsaved: numbering.unsaved
+      section: section != null ? {number: section.number, name: section.name} : null
     };
 
     if (numbering.problem != null) {

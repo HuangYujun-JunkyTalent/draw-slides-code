@@ -20,7 +20,6 @@ const CURRENT = "sections/2-results.drawio.xml";
 function outline(sections) {
 	return {
 		currentFile: CURRENT,
-		unsaved: [],
 		sections: sections.map(([file, number, name, pages]) => ({
 			file,
 			number,

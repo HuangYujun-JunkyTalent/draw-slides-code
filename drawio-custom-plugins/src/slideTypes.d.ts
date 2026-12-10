@@ -117,10 +117,11 @@ declare interface SlideListLevelStyle {
 }
 
 /**
- * The deck as saved on disk, which the extension sends each editor of a section file of the deck at
- * the event init of draw.io, and again after a section file is saved, added, renamed, deleted or
- * changed outside VS Code, after a document of a section file is closed, and after a section file
- * gains or loses unsaved changes, whenever the outline differs from the one sent before.
+ * The deck as the documents of its section files hold it, unsaved changes included, which the
+ * extension sends each editor of a section file of the deck at the event init of draw.io, and
+ * again after a section file is saved, added, renamed, deleted or changed outside VS Code, after a
+ * document of a section file is closed, and after an edit of a section file, whenever the outline
+ * differs from the one sent before.
  */
 declare interface DeckOutlineAction {
     action: "drawSlidesCodeDeckOutline";
@@ -135,13 +136,9 @@ declare interface DeckOutline {
     /**
      * The section files on disk in the order of their section numbers, or the multi-page file of
      * the deck as section 1, each with its pages in the order of their tabs, hidden pages included.
+     * A file whose document in VS Code has unsaved changes gives the pages of that document.
      */
     sections: DeckOutlineSection[];
-    /**
-     * The section files whose documents in VS Code have unsaved changes, relative to the deck folder,
-     * in the order of their section numbers, which `sections` holds as they are on disk.
-     */
-    unsaved: string[];
     /**
      * The section files that the last build found out of the form of the editor, relative to the
      * deck folder, left out when there is none.
@@ -158,7 +155,7 @@ declare interface DeckOutlineSection {
     name: string;
     /**
      * The first 12 hexadecimal digits of the SHA-1 of the texts of the `<diagram>` elements of the
-     * pages as saved, joined by newlines, which changes with any change of a page on disk.
+     * pages as the outline reads them, joined by newlines, which changes with any change of a page.
      */
     revision: string;
     /**
@@ -178,7 +175,7 @@ declare interface SlidePositionEvent {
 }
 
 declare interface SlidePosition {
-    /** Whether the saved section file of the drawing holds the current page, by its id. */
+    /** Whether the outline holds the current page in the section file of the drawing, by its id. */
     saved: boolean;
     hidden: boolean;
     /** The labels that `%slide%` and `%slides%` take on the page, or null on a page that draws the tokens. */
@@ -190,8 +187,6 @@ declare interface SlidePosition {
     steps: number;
     /** The section file of the drawing. */
     section: { number: number; name: string } | null;
-    /** The section files with unsaved changes, as the outline names them. */
-    unsaved: string[];
     /** The reason why the deck does not read, as the outline gives it. */
     problem?: string;
 }

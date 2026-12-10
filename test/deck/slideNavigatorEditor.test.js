@@ -67,11 +67,10 @@ const SAVED_RESULTS = ["plot-1", "plot-2", "aside-1-hide", "plot-3", "table-1"];
  */
 const FILE = drawing(...[...SAVED_RESULTS, "new-1"].map((name) => page(name, cells(name))));
 
-/** The deck of three files whose second file the editor holds, with unsaved changes in the first. */
+/** The deck of three files whose second file the editor holds. */
 const DECK = {
 	version: 1,
 	currentFile: "sections/2-results.drawio.xml",
-	unsaved: ["sections/1-opening.drawio.xml"],
 	sections: [
 		["sections/1-opening.drawio.xml", 1, "opening", ["title-1", "outline-1"]],
 		["sections/2-results.drawio.xml", 2, "results", SAVED_RESULTS],
@@ -279,10 +278,7 @@ test("in the theme kennedy, the tab Slides of the pane on the left lists the pag
 			}),
 			{ tabs: [["Slides", true], ["Shapes", false]], shown: true }
 		);
-		assert.match(
-			await editorPage.locator(".slide-nav-header").textContent(),
-			/Unsaved changes in 1-opening\.drawio\.xml\. The numbers count the saved section files\./
-		);
+		assert.equal(await editorPage.locator(".slide-nav-header").textContent(), "");
 		assert.deepEqual(await listItems(editorPage), [
 			["other section", "1 Opening"],
 			["other slide", "1", "Title"],
@@ -789,7 +785,6 @@ test("in the theme min, the list is a window on the left, shown at the start, be
 const WIDE_DECK = {
 	version: 1,
 	currentFile: "sections/2-results.drawio.xml",
-	unsaved: [],
 	sections: [
 		["sections/1-opening.drawio.xml", 1, "opening", ["title-1", "intro-1", "intro-2", "note-1-hide"]],
 		["sections/2-results.drawio.xml", 2, "results", SAVED_RESULTS],
@@ -1151,11 +1146,9 @@ test("the rows of the other section files are gray with a box for the preview of
 		await sendOutline(editorPage, {
 			...WIDE_DECK,
 			version: 2,
-			unsaved: ["sections/1-opening.drawio.xml"],
 			outOfForm: ["sections/2-results.drawio.xml"],
 		});
 		const headerText = await editorPage.locator(".slide-nav-header").textContent();
-		assert.match(headerText, /Unsaved changes in 1-opening/);
 		assert.match(
 			headerText,
 			/2-results\.drawio\.xml is not in the form that the editor writes, so the first edit of a slide writes that slide in that form\. DrawSlidesCode: Normalize Section Files writes the form\./
@@ -1172,7 +1165,6 @@ function outlineOf(currentFile, sections) {
 	return {
 		version: 1,
 		currentFile,
-		unsaved: [],
 		sections: sections.map(([file, number, name, pages]) => ({
 			file,
 			number,
