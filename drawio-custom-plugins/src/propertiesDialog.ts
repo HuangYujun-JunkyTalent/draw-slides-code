@@ -1,4 +1,3 @@
-import "./styles.css";
 import * as m from "mithril";
 
 export function showDialog(ui: DrawioUI) {
