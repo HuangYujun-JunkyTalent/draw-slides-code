@@ -30,6 +30,8 @@ The plugins show the Slides list on the left of the editor, with the number, the
 A click on a slide of another section file in the list opens that file at the slide.
 The up and down arrow keys go to the row above or below, in the list and on the canvas while nothing is selected there.
 Cells copied on one slide paste onto another slide at the same place on the slide.
+While the mouse drags a rubber band of selection, the cells that the release would select have a blue outline, and the selected cells that it would drop a dashed red one.
+A cell that the rubber band touches without containing it has a dashed orange rectangle on the box that the rubber band has to contain.
 A row of the section file in the editor drags to another place in the list, as a slide or as a step of another slide, and the pages take the names of the new order.
 A right click on a row opens a menu of the operations on its slide, its step or its page, such as *Duplicate slide*, *Rename slide…*, *Hide slide* and *Delete slide*.
 A click with Ctrl, Cmd or Shift selects several rows, which drag together and whose menu duplicates, hides, shows or deletes every selected row.
