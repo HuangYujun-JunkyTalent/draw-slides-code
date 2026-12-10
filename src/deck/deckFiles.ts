@@ -194,12 +194,20 @@ export function readPagesOfText(
 	});
 }
 
+/**
+ * The text of a file that a reader of the deck takes in place of the file on disk, such as the
+ * text of a document with unsaved changes, or undefined to read the disk.
+ */
+export type TextOf = (file: string) => string | undefined;
+
 function readPages(
 	file: string,
 	section: number,
-	sectionName: string
+	sectionName: string,
+	textOf?: TextOf
 ): DeckPage[] {
-	return readPagesOfText(readTextFile(file), section, sectionName, file);
+	const text = textOf?.(file) ?? readTextFile(file);
+	return readPagesOfText(text, section, sectionName, file);
 }
 
 /** The section number and the section name that the name of a section file starts with. */
@@ -416,7 +424,10 @@ export interface SectionFile {
  * Every section file of the folder with its pages, in the order of the section numbers.
  * Two files of one section number would leave their order to chance, so they are refused.
  */
-export function readSectionFiles(folder: string): SectionFile[] {
+export function readSectionFiles(
+	folder: string,
+	textOf?: TextOf
+): SectionFile[] {
 	const owners = new Map<number, string>();
 	const files = new Array<SectionFile>();
 	for (const name of inSectionOrder(fs.readdirSync(folder))) {
@@ -425,7 +436,7 @@ export function readSectionFiles(folder: string): SectionFile[] {
 		}
 		const file = path.join(folder, name);
 		const { section, sectionName } = sectionOfFile(file);
-		const pages = readPages(file, section, sectionName);
+		const pages = readPages(file, section, sectionName, textOf);
 		if (pages.length > 0) {
 			const other = owners.get(section) ?? name;
 			owners.set(section, other);
@@ -442,16 +453,25 @@ export function readSectionFiles(folder: string): SectionFile[] {
 
 /**
  * The files from which a deck reads its pages, each with its pages: the section files of its
- * slides folder, or its multi-page file as one section.
+ * slides folder, or its multi-page file as one section. A text that `textOf` gives for a file
+ * takes the place of the file on disk.
  */
-export function readLocationFiles(location: SlidesLocation): SectionFile[] {
+export function readLocationFiles(
+	location: SlidesLocation,
+	textOf?: TextOf
+): SectionFile[] {
 	return location.isFolder
-		? readSectionFiles(location.location)
+		? readSectionFiles(location.location, textOf)
 		: [
 				{
 					file: location.location,
 					...SINGLE_SECTION,
-					pages: readSingleFile(location.location),
+					pages: readPages(
+						location.location,
+						SINGLE_SECTION.section,
+						SINGLE_SECTION.sectionName,
+						textOf
+					),
 				},
 		  ];
 }

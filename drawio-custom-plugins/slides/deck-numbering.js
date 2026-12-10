@@ -2,10 +2,10 @@
 // VS Code extension yujunhuang.drawslidescode.
 //
 // The extension sends the editor of each section file of a deck the action
-// drawSlidesCodeDeckOutline with the outline of the deck as saved on disk: the section files in the
-// order of their numbers, each with the id and the name of every page, the section file of the
-// editor, and the section files with unsaved changes.  The script numbers the pages of the outline
-// with numberDeck of slide-name-rules.js, so that each page takes the number that the build gives
+// drawSlidesCodeDeckOutline with the outline of the deck, unsaved changes included: the section
+// files in the order of their numbers, each with the id and the name of every page, and the section
+// file of the editor.  The script numbers the pages of the outline with numberDeck of
+// slide-name-rules.js, so that each page takes the number that the build gives
 // it, and keeps the latest numbering.  An outline of a lower version than the one kept changes
 // nothing.  A drawing that receives no outline, such as a template, has no numbering.
 //
@@ -18,7 +18,7 @@
 // the extension sends, parsed, which the slide plugins read their actions through.
 //
 // The numbering holds the outline, total and everything, the totals without and with the backup
-// slides, unsaved, outOfForm and problem as the outline gives them, the sections, the section of
+// slides, outOfForm and problem as the outline gives them, the sections, the section of
 // the drawing as currentSection, and the pages of that section by their ids as pagesById.  Each
 // section holds file, number, name, title, backup, current, the revision of its saved pages and
 // its numbered pages, as numberDeck gives them.
@@ -42,7 +42,6 @@ var onDrawSlidesCodeAction;
       version: outline.version,
       total: numbered.total,
       everything: numbered.everything,
-      unsaved: outline.unsaved || [],
       outOfForm: outline.outOfForm || [],
       problem: outline.problem,
       sections: sections.map(function (section, index) {

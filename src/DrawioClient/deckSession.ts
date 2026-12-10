@@ -4,22 +4,22 @@
  * The file belongs to the fork alone, so that `DrawioClientFactory.ts`, which upstream changes
  * often, holds one call of the session of a deck.
  *
- * The outline holds the section files as they are on disk, each page with its id and its name,
- * because the build reads the disk, and the numbers in the editor are the numbers that the build
- * gives. Each page also names the pages that its links lead to, so that the menu of a row of the
- * Slides list warns before it removes or hides a page that another section file links to. The
- * outline also names the section files whose documents in VS Code have unsaved
- * changes, so that the editor can warn that the numbers leave those changes out, and the section
- * files that the last build found out of the form of the editor, so that the editor can warn that
- * a click on one of their pages changes the file.
+ * The outline holds the section files as their documents in VS Code hold them, each page with its
+ * id and its name: a document with unsaved changes gives its text, and every other file gives the
+ * text on disk, so that a rename of a page renumbers the deck at once, and the numbers in the
+ * editor are those that the build gives once the files are saved. Each page also names the pages
+ * that its links lead to, so that the menu of a row of the Slides list warns before it removes or
+ * hides a page that another section file links to. The outline also names the section files that
+ * the last build found out of the form of the editor, so that the editor can warn that a click on
+ * one of their pages changes the file.
  *
  * The slide plugins number the pages from the outline, and the editor sends back the place of its
  * current page, which the status bar shows while the editor is active, as `slideNumbers.ts` says.
  *
  * One watch per deck folder reads the outline again after a save, after a section file is added,
  * renamed, deleted or changed outside VS Code, after a build writes the cache of the forms, after
- * a document of a section file is closed, and after a document of a section file gains or loses
- * unsaved changes. The watch sends the outline
+ * a document of a section file is closed, and after each edit of a document of a section file.
+ * The watch sends the outline
  * to each editor of a section file of the deck when the outline differs from the one sent before,
  * and at the event init of the editor, which a reload of the webview sends again.
  *
@@ -49,6 +49,7 @@ import {
 	readPagesOfText,
 	SlidesLocation,
 	SUFFIX,
+	TextOf,
 } from "../deck/deckFiles";
 import {
 	noteDeckOutline,
@@ -140,7 +141,10 @@ export const SLIDE_PLUGIN_USERS: Readonly<Record<string, readonly string[]>> = {
 	"media-bar.js": ["media.plugin.js"],
 };
 
-/** The wait after a change of the files of a deck, so that the deletion and the creation of a rename give one outline. */
+/**
+ * The wait after a change of the files or the documents of a deck, so that the deletion and the
+ * creation of a rename give one outline, and a run of edits gives one at its end.
+ */
 const OUTLINE_DELAY = 100;
 
 /** The time within which an editor opened for a click in the Slides list selects the page of the click. */
@@ -195,7 +199,7 @@ interface DeckEditor {
 	isListening: boolean;
 }
 
-/** The deck as saved on disk, before the outline adds its version, its receiving file and its unsaved files. */
+/** The deck as its documents and its files hold it, before the outline adds its version and its receiving file. */
 export interface SavedDeck {
 	/** The slides folder or the multi-page file of the deck, or undefined when it holds neither. */
 	readonly location: SlidesLocation | undefined;
@@ -221,23 +225,38 @@ function pagesRevision(diagrams: string[]): string {
 	return createHash("sha1").update(diagrams.join("\n")).digest("hex").slice(0, 12);
 }
 
+/**
+ * The text of the open document of the file when it has unsaved changes, with the line ends that
+ * `readTextFile` gives, or undefined, so that the outline follows the editor before a save.
+ */
+function unsavedText(file: string): string | undefined {
+	const document = workspace.textDocuments.find(
+		(open) =>
+			open.isDirty &&
+			open.uri.scheme === "file" &&
+			open.uri.fsPath === file
+	);
+	return document?.getText().replace(/\r\n?/g, "\n");
+}
+
 /** A path relative to the deck folder, with "/". */
 function relativeToDeck(deckFolder: string, file: string): string {
 	return path.relative(deckFolder, file).split(path.sep).join("/");
 }
 
 /**
- * The section files of the deck folder as saved on disk, in the order of their section numbers,
- * each page with its id, its name and the pages that it links to, or the problem that stops the
- * deck from reading.
+ * The section files of the deck folder, in the order of their section numbers, each page with its
+ * id, its name and the pages that it links to, or the problem that stops the deck from reading.
+ * A text that `textOf` gives for a file, such as that of a document with unsaved changes, takes
+ * the place of the file on disk.
  */
-export function readSavedDeck(deckFolder: string): SavedDeck {
+export function readSavedDeck(deckFolder: string, textOf?: TextOf): SavedDeck {
 	const location = deckSlidesLocation(deckFolder);
 	if (location === undefined) {
 		return { location, sections: [], outOfForm: [] };
 	}
 	try {
-		const files = readLocationFiles(location);
+		const files = readLocationFiles(location, textOf);
 		return {
 			location,
 			outOfForm: filesOutOfForm(
@@ -408,9 +427,9 @@ export class DeckSessions {
 	}
 
 	/**
-	 * Sends the editor the saved pages of the ids in the section file, each with the text of its
-	 * `<diagram>`, for the previews of the rows of that file in the Slides list. A file that the
-	 * outline last read does not name sends nothing.
+	 * Sends the editor the pages of the ids in the section file, as the outline reads them, each
+	 * with the text of its `<diagram>`, for the previews of the rows of that file in the Slides
+	 * list. A file that the outline last read does not name sends nothing.
 	 */
 	private sendSectionPages(
 		watch: DeckOutlineWatch,
@@ -447,7 +466,7 @@ export class DeckSessions {
 		const ids = new Set(asked.slice(0, SECTION_PAGES_LIMIT));
 		let text: string;
 		try {
-			text = readTextFile(target);
+			text = unsavedText(target) ?? readTextFile(target);
 		} catch (error) {
 			this.log(`The section file ${target} does not read: ${error}`);
 			return;
@@ -498,8 +517,6 @@ class DeckOutlineWatch {
 	private isStale = true;
 	/** The outline last sent, without its version and its receiving file, as JSON. */
 	private sent: string | undefined;
-	/** The files that the outline last sent names as unsaved. */
-	private sentUnsaved = new Set<string>();
 	private version = 0;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	/** The problem last written into the log, so that the log names each problem once. */
@@ -533,17 +550,15 @@ class DeckOutlineWatch {
 					this.schedule(true);
 				}
 			}),
+			// A document closed with unsaved changes leaves the text on disk.
 			workspace.onDidCloseTextDocument((document) => {
 				if (this.isSectionDocument(document)) {
-					this.schedule(false);
+					this.schedule(true);
 				}
 			}),
 			workspace.onDidChangeTextDocument(({ document }) => {
-				if (
-					this.isSectionDocument(document) &&
-					document.isDirty !== this.isSentAsUnsaved(document)
-				) {
-					this.schedule(false);
+				if (this.isSectionDocument(document)) {
+					this.schedule(true);
 				}
 			}),
 		];
@@ -600,13 +615,7 @@ class DeckOutlineWatch {
 		);
 	}
 
-	private isSentAsUnsaved(document: TextDocument): boolean {
-		return this.sentUnsaved.has(
-			relativeToDeck(this.deckFolder, document.uri.fsPath)
-		);
-	}
-
-	/** Reads the outline again after the delay, from disk when the files of the deck changed. */
+	/** Reads the outline again after the delay, from the files and the documents when they changed. */
 	private schedule(isDiskChanged: boolean): void {
 		this.isStale ||= isDiskChanged;
 		if (this.timer !== undefined) {
@@ -622,8 +631,9 @@ class DeckOutlineWatch {
 	}
 
 	/**
-	 * The outline of the deck without its receiving file, read from disk when the files changed,
-	 * and whether it differs from the one sent before, which gives it a new version.
+	 * The outline of the deck without its receiving file, read again when the files or the
+	 * documents changed, and whether it differs from the one sent before, which gives it a new
+	 * version.
 	 */
 	private outline(): {
 		outline: Omit<DeckOutline, "currentFile"> | undefined;
@@ -631,7 +641,7 @@ class DeckOutlineWatch {
 	} {
 		try {
 			if (this.isStale || this.saved === undefined) {
-				this.saved = readSavedDeck(this.deckFolder);
+				this.saved = readSavedDeck(this.deckFolder, unsavedText);
 				this.isStale = false;
 			}
 		} catch (error) {
@@ -645,24 +655,8 @@ class DeckOutlineWatch {
 			this.log(`The outline of the deck ${this.deckFolder}: ${problem}`);
 		}
 		this.loggedProblem = problem;
-		const unsaved = workspace.textDocuments
-			.filter(
-				(document) =>
-					document.isDirty && this.isSectionDocument(document)
-			)
-			.map((document) =>
-				relativeToDeck(this.deckFolder, document.uri.fsPath)
-			);
-		const order = new Map(sections.map(({ file }, index) => [file, index]));
-		unsaved.sort(
-			(first, second) =>
-				(order.get(first) ?? Infinity) -
-					(order.get(second) ?? Infinity) ||
-				(first < second ? -1 : first > second ? 1 : 0)
-		);
 		const body = {
 			sections,
-			unsaved,
 			...(outOfForm.length === 0 ? {} : { outOfForm }),
 			...(problem === undefined ? {} : { problem }),
 		};
@@ -670,7 +664,6 @@ class DeckOutlineWatch {
 		const isNew = content !== this.sent;
 		if (isNew) {
 			this.sent = content;
-			this.sentUnsaved = new Set(unsaved);
 			this.version++;
 		}
 		return {

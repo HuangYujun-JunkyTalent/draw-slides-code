@@ -147,15 +147,15 @@ test("each editor of a section file receives the saved deck at its init, in the 
 	results.client.received = results.client.received.map(withoutRevisions);
 	end.client.received = end.client.received.map(withoutRevisions);
 	assert.deepEqual(results.client.received, [
-		{ version: 1, sections, unsaved: [], currentFile: "sections/2-results.drawio.xml" },
+		{ version: 1, sections, currentFile: "sections/2-results.drawio.xml" },
 	]);
 	assert.deepEqual(end.client.received, [
-		{ version: 1, sections, unsaved: [], currentFile: "sections/10-end.drawio.xml" },
+		{ version: 1, sections, currentFile: "sections/10-end.drawio.xml" },
 	]);
 	assert.deepEqual(template.client.received, []);
 });
 
-test("the outline holds the disk and names a section file with unsaved changes, and a save sends the saved pages", async () => {
+test("the outline follows the unsaved edits of a document, and a request of the Slides list receives its unsaved pages", async () => {
 	standIn.resetState();
 	const deck = deckWith({
 		"1-opening.drawio.xml": ["title-1"],
@@ -178,34 +178,31 @@ test("the outline holds the disk and names a section file with unsaved changes, 
 	await standIn.vscode.workspace.applyEdit(edit);
 	await settled();
 	assert.equal(client.received.length, 2);
-	assert.deepEqual(client.received[1].unsaved, ["sections/2-results.drawio.xml"]);
 	assert.equal(client.received[1].version, 2);
+	assert.equal(client.received[1].unsaved, undefined);
 	assert.deepEqual(
 		client.received[1].sections[1].pages.map((onePage) => onePage.name),
-		["plot-1"]
+		["plot-1", "plot-2"]
 	);
+	client.askPages("sections/2-results.drawio.xml", ["plot-2"]);
+	assert.deepEqual(client.pages[0].pages.map((each) => each.id), ["plot-2"]);
 
 	// A second autosave keeps the outline, so nothing is sent.
 	await standIn.vscode.workspace.applyEdit(edit);
 	await settled();
 	assert.equal(client.received.length, 2);
 
-	// The save writes the file, which the watcher of the files reports as well.
+	// The save writes the same pages, so nothing is sent either.
 	await document.save();
 	standIn.state().watchers[0].fire("change", document.uri);
 	await settled();
-	assert.equal(client.received.length, 3);
-	assert.deepEqual(client.received[2].unsaved, []);
-	assert.deepEqual(
-		client.received[2].sections[1].pages.map((onePage) => onePage.name),
-		["plot-1", "plot-2"]
-	);
+	assert.equal(client.received.length, 2);
 
 	// A change of the file outside VS Code that keeps the text of the pages sends nothing.
 	fs.appendFileSync(file, "\n");
 	standIn.state().watchers[0].fire("change", document.uri);
 	await settled();
-	assert.equal(client.received.length, 3);
+	assert.equal(client.received.length, 2);
 
 	// A change of the cells of a page outside VS Code, such as by an agent or by git, keeps the
 	// names and gives the section a new revision, so that the Slides list asks for its pages again.
@@ -215,11 +212,11 @@ test("the outline holds the disk and names a section file with unsaved changes, 
 	);
 	standIn.state().watchers[0].fire("change", document.uri);
 	await settled();
-	assert.equal(client.received.length, 4);
-	assert.deepEqual(client.received[3].sections[1].pages, client.received[2].sections[1].pages);
-	assert.match(client.received[3].sections[1].revision, /^[0-9a-f]{12}$/);
-	assert.notEqual(client.received[3].sections[1].revision, client.received[2].sections[1].revision);
-	assert.equal(client.received[3].sections[0].revision, client.received[2].sections[0].revision);
+	assert.equal(client.received.length, 3);
+	assert.deepEqual(client.received[2].sections[1].pages, client.received[1].sections[1].pages);
+	assert.match(client.received[2].sections[1].revision, /^[0-9a-f]{12}$/);
+	assert.notEqual(client.received[2].sections[1].revision, client.received[1].sections[1].revision);
+	assert.equal(client.received[2].sections[0].revision, client.received[1].sections[0].revision);
 });
 
 test("a request of the Slides list for more than 100 pages of another section file receives the first 100 ids asked, and the log names the rest", () => {
@@ -280,15 +277,19 @@ test("a document closed with unsaved changes, a section file added or deleted an
 	const logged = [];
 	const sessions = new DeckSessions((line) => logged.push(line), 0);
 	const { client } = openEditor(sessions, deck, "sections/1-opening.drawio.xml");
-	const dirty = standIn.textDocument(path.join(deck, "sections/1-opening.drawio.xml"), "<mxfile/>", true);
+	const dirty = standIn.textDocument(
+		path.join(deck, "sections/1-opening.drawio.xml"),
+		drawing(page("title-1"), page("title-2")),
+		true
+	);
 	standIn.state().textDocuments.push(dirty);
 	client.init();
-	assert.deepEqual(client.received[0].unsaved, ["sections/1-opening.drawio.xml"]);
+	assert.deepEqual(client.received[0].sections[0].pages.map((onePage) => onePage.name), ["title-1", "title-2"]);
 
 	standIn.state().textDocuments = [];
 	standIn.fireDocumentEvent("close", dirty);
 	await settled();
-	assert.deepEqual(client.received[1].unsaved, []);
+	assert.deepEqual(client.received[1].sections[0].pages.map((onePage) => onePage.name), ["title-1"]);
 
 	const added = path.join(deck, "sections/2-more.drawio.xml");
 	fs.writeFileSync(added, drawing(page("more-1")));

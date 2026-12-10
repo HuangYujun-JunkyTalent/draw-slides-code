@@ -34,7 +34,7 @@ const FILE = drawing(
 const SAVED_RESULTS = ["plot-1", "plot-2", "aside-1-hide"];
 
 /** An outline of the version whose sections are each a file, a number, a name and page names. */
-function outline(version, currentFile, sections, unsaved = []) {
+function outline(version, currentFile, sections) {
 	return {
 		version,
 		currentFile,
@@ -44,7 +44,6 @@ function outline(version, currentFile, sections, unsaved = []) {
 			name,
 			pages: pages.map((pageName) => ({ id: pageName, name: pageName })),
 		})),
-		unsaved,
 	};
 }
 
@@ -237,7 +236,7 @@ test("the editor draws the numbers of the saved deck in place of the tokens, whi
 		assert.equal((await numberLabel(editorPage)).drawn, TOKENS);
 		assert.deepEqual(await size(), measured);
 
-		await sendOutline(editorPage, { ...DECK, version: 3, unsaved: ["sections/1-opening.drawio.xml"] });
+		await sendOutline(editorPage, { ...DECK, version: 3 });
 		assert.equal((await numberLabel(editorPage)).drawn, "3/3");
 		assert.equal(await fileData(), before);
 		// draw.io posts an autosave in the task of a change of the model, so the wait is the means
@@ -288,9 +287,8 @@ test("a drawing without an outline draws the tokens and sends no place", async (
 test("the editor sends the place of the current page in the saved deck after an outline and after a switch of pages", async (t) => {
 	await withEditor(t, async (editorPage) => {
 		await load(editorPage, FILE);
-		await sendOutline(editorPage, { ...DECK, unsaved: ["sections/2-results.drawio.xml"] });
+		await sendOutline(editorPage, DECK);
 		const section = { number: 2, name: "results" };
-		const unsaved = ["sections/2-results.drawio.xml"];
 		assert.deepEqual(await lastPosition(editorPage), {
 			saved: true,
 			hidden: false,
@@ -300,7 +298,6 @@ test("the editor sends the place of the current page in the saved deck after an 
 			step: 1,
 			steps: 2,
 			section,
-			unsaved,
 		});
 		await selectPage(editorPage, "plot-2");
 		assert.equal((await lastPosition(editorPage)).step, 2);
@@ -314,7 +311,6 @@ test("the editor sends the place of the current page in the saved deck after an 
 			step: 0,
 			steps: 0,
 			section,
-			unsaved,
 		});
 		await selectPage(editorPage, "new-1");
 		assert.equal((await lastPosition(editorPage)).saved, false);
@@ -323,7 +319,6 @@ test("the editor sends the place of the current page in the saved deck after an 
 			version: 2,
 			currentFile: DECK.currentFile,
 			sections: [],
-			unsaved: [],
 			problem: "two section files of number 2",
 		});
 		assert.equal((await lastPosition(editorPage)).problem, "two section files of number 2");

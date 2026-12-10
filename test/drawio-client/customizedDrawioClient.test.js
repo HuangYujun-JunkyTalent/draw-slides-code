@@ -47,7 +47,7 @@ function actionsOfPlugins() {
 
 test("each action of the slide plugins starts with the name of the action and carries the fields that the plugins read", async () => {
 	const { client, sent, receive } = clientOnStream();
-	client.updateDeckOutline({ version: 3, currentFile: "sections/1-a.drawio.xml", sections: [], unsaved: [] });
+	client.updateDeckOutline({ version: 3, currentFile: "sections/1-a.drawio.xml", sections: [] });
 	client.selectDeckPage({ pageId: "plot-2", pageName: "plot-2" });
 	client.armExportNumbers("placeholders");
 	client.endExportNumbers();

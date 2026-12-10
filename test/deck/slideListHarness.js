@@ -61,7 +61,6 @@ function outlineOf(
 ) {
 	return {
 		currentFile: CURRENT_FILE,
-		unsaved: [],
 		sections: [
 			{ file: CURRENT_FILE, number: 1, name: "talk", pages: names.map((name) => ({ id: name, name })) },
 			{ file: "sections/2-results.drawio.xml", number: 2, name: "results", pages: results },

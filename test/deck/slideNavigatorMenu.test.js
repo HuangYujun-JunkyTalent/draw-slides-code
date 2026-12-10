@@ -618,7 +618,6 @@ test("Rename slide is disabled on a step whose slide starts in the section file 
 			file: drawing(...names.map((name) => page(name, cells(name)))),
 			outline: {
 				currentFile: current,
-				unsaved: [],
 				sections: [
 					{ file: "sections/1-opening.drawio.xml", number: 1, name: "opening", pages: ["title-1", "plot-1"].map((id) => ({ id, name: id })) },
 					{ file: current, number: 2, name: "results", pages: names.map((id) => ({ id, name: id })) },
