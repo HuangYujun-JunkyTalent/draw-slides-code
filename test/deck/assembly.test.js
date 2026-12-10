@@ -158,6 +158,7 @@ test("a deck without its slides is refused, and a deck of one file is read as on
 		title: "Talk",
 		slidesDir: "sections",
 		deck: "talk.drawio.xml",
+		main: "slides.deck.txt",
 	});
 	const { slides, source } = assembly.readDeckSlides(single, options);
 	assert.equal(source, "talk.drawio.xml");

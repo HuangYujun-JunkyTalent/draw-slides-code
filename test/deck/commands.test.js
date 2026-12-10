@@ -312,6 +312,8 @@ test("every command on a presentation refuses an untrusted workspace", async () 
 		"drawSlidesCode.checkDeck",
 		"drawSlidesCode.outlineDeck",
 		"drawSlidesCode.normalizeSections",
+		"drawSlidesCode.splitDeck",
+		"drawSlidesCode.joinDeck",
 		"drawSlidesCode.importColorsFromTex",
 		"drawSlidesCode.exportColorsToTex",
 	]) {
@@ -455,6 +457,50 @@ test("the command Normalize Section Files writes the section files out of the fo
 		lastMessageOf("information").text,
 		`Every section file of ${path.basename(folder)} is in the form of the editor.`
 	);
+});
+
+test("the commands Split the Presentation into Slide Files and Join the Slide Files into Section Files change the files after a confirmation that names them, and refuse a file with unsaved changes", async () => {
+	const folder = smallDeck();
+	const name = path.basename(folder);
+	const section = path.join(folder, "sections/1-start.drawio.xml");
+
+	resetState({ workspaceFolders: [folder], answers: { warning: [undefined] } });
+	await runCommand("drawSlidesCode.splitDeck");
+	const question = messagesOf("warning").find((shown) => shown.modal);
+	assert.equal(question.text, `Write 3 files and remove 1 of ${name}, to split it into slide files?`);
+	assert.equal(
+		question.detail,
+		"write slides.deck.txt\nwrite slides/title.drawio.xml\nwrite slides/body.drawio.xml\nremove sections/1-start.drawio.xml"
+	);
+	assert.deepEqual(question.buttons, ["Write"]);
+	assert.deepEqual(listFiles(folder), ["package.json", "sections/1-start.drawio.xml"]);
+
+	resetState({
+		workspaceFolders: [folder],
+		textDocuments: [{ uri: Uri.file(section), isDirty: true }],
+		answers: { warning: ["Write"] },
+	});
+	await runCommand("drawSlidesCode.splitDeck");
+	assert.match(lastMessageOf("error").text, /^sections.1-start\.drawio\.xml of .* has unsaved changes, so Split the Presentation into Slide Files changes nothing/);
+	assert.deepEqual(listFiles(folder), ["package.json", "sections/1-start.drawio.xml"]);
+
+	resetState({ workspaceFolders: [folder], answers: { warning: ["Write"] } });
+	await runCommand("drawSlidesCode.splitDeck");
+	assert.equal(
+		lastMessageOf("information").text,
+		`Split the Presentation into Slide Files on ${name}: 3 files written and 1 removed.`
+	);
+	assert.deepEqual(listFiles(folder), ["package.json", "slides.deck.txt", "slides/body.drawio.xml", "slides/title.drawio.xml"]);
+	assert.equal(fs.readFileSync(path.join(folder, "slides.deck.txt"), "utf8"), "# start\ntitle\nbody\n");
+
+	resetState({ workspaceFolders: [folder], answers: { warning: ["Write"] } });
+	await runCommand("drawSlidesCode.splitDeck");
+	assert.match(lastMessageOf("error").text, /stopped: .* is a deck of slide files already/);
+
+	resetState({ workspaceFolders: [folder], answers: { warning: ["Write"] } });
+	await runCommand("drawSlidesCode.joinDeck");
+	assert.deepEqual(listFiles(folder), ["package.json", "sections/1-start.drawio.xml"]);
+	assert.match(fs.readFileSync(section, "utf8"), /value="Hello"/);
 });
 
 test("a build with a browser path that does not start offers the installation and the setting", async () => {

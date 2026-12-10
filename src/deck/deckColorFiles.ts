@@ -25,6 +25,8 @@ import {
 	DIAGRAM,
 	inSectionOrder,
 	isSectionFileName,
+	slideFolderFiles,
+	SlidesLocationKind,
 } from "./deckFiles";
 
 /** The text of a drawing file after the edit of the uses of a color, page by page. */
@@ -83,20 +85,26 @@ export function deckDrawingFiles(
 }
 
 /**
- * The section files of a deck folder, or its multi-page file, as `config` of its `package.json`
- * names them, in the order of their section numbers, or none for a folder that holds neither.
+ * The files of the slides of a deck folder, as `config` of its `package.json` names them: every
+ * slide file of the folder of its main file in the order of the names, so that a slide file that
+ * the main file leaves out takes a change of a color as well, or else its section files in the
+ * order of their section numbers, or else its multi-page file, or none for a folder that holds
+ * none of them.
  */
 export function deckSectionFiles(folder: string): string[] {
 	const location = deckSlidesLocation(folder);
-	if (location === undefined) {
-		return [];
+	switch (location?.kind) {
+		case undefined:
+			return [];
+		case SlidesLocationKind.MAIN_FILE:
+			return slideFolderFiles(location.location);
+		case SlidesLocationKind.SINGLE_FILE:
+			return [location.location];
+		case SlidesLocationKind.SECTION_FOLDER:
+			return inSectionOrder(
+				fs.readdirSync(location.location).filter(isSectionFileName)
+			).map((name) => path.join(location.location, name));
 	}
-	if (!location.isFolder) {
-		return [location.location];
-	}
-	return inSectionOrder(
-		fs.readdirSync(location.location).filter(isSectionFileName)
-	).map((name) => path.join(location.location, name));
 }
 
 function definesColor(page: string, name: string): boolean {

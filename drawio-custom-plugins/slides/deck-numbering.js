@@ -21,7 +21,11 @@
 // slides, outOfForm and problem as the outline gives them, the sections, the section of
 // the drawing as currentSection, and the pages of that section by their ids as pagesById.  Each
 // section holds file, number, name, title, backup, current, the revision of its saved pages and
-// its numbered pages, as numberDeck gives them.
+// its numbered pages, as numberDeck gives them.  A section is current when its file is the file of
+// the drawing.  In the editor of the main file of a deck of slide files, which holds every page of
+// the deck, every section names the main file and is current: currentSection is the first of
+// them, currentSections lists them all, pagesById holds the pages of all of them, and
+// sectionsByPageId gives the section of each of those pages by its id.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.
@@ -57,15 +61,19 @@ var onDrawSlidesCodeAction;
         };
       }),
       currentSection: null,
-      pagesById: {}
+      currentSections: [],
+      pagesById: {},
+      sectionsByPageId: {}
     };
 
     result.sections.forEach(function (section) {
       if (section.current) {
-        result.currentSection = section;
+        result.currentSection = result.currentSection || section;
+        result.currentSections.push(section);
         section.pages.forEach(function (page) {
           if (page.id != null) {
             result.pagesById[page.id] = page;
+            result.sectionsByPageId[page.id] = section;
           }
         });
       }

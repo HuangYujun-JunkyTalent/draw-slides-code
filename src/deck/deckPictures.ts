@@ -18,7 +18,7 @@
  */
 import * as fs from "fs";
 import * as path from "path";
-import { isFile, slideFiles } from "./deckFiles";
+import { isFile, slideFiles, SlidesPlaces } from "./deckFiles";
 import { escapeHtml, readTextFile, unescapeHtml } from "./textFormats";
 
 const MEDIA: Readonly<Record<string, string>> = {
@@ -110,13 +110,12 @@ export interface SlideFilePictures {
  */
 export function embedSlideFilePictures(
 	deck: string,
-	slidesDir: string,
-	single: string
+	places: SlidesPlaces
 ): SlideFilePictures {
 	const folder = path.resolve(deck);
 	const lines = new Array<string>();
 	const missing = new Set<string>();
-	for (const file of slideFiles(folder, slidesDir, single)) {
+	for (const file of slideFiles(folder, places)) {
 		const text = readTextFile(file);
 		const embedded = embedPictures(text, folder);
 		if (embedded.text !== text) {

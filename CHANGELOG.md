@@ -38,6 +38,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - While a label is edited, the tab Text of the Format panel holds the sections Deck colors and Deck styles right after the section Font.
   A style and the buttons Fill and Line give the cell of the label a style or a color, and a swatch and Font color the selected text, without ending the edit.
 - The setting `drawSlidesCode.undoHistorySize`, 200 by default and at least 10, gives the number of edits that the undo history of the editor keeps, and the editor follows a change of it without a reload.
+- A deck may keep one file per slide, `slides/<slide name>.drawio.xml`, behind the main file `slides.deck.txt`, whose lines name the slides in the order of the deck under the headings `# <section name>`.
+  A slide file holds the steps of its slide and the hidden pages of its slide name, so whether a slide is hidden stays in the names of its pages, and the main file orders the slides alone.
+  The build, the outline, the colors of the deck and the pictures read the main file before a slides folder and a multi-page file.
+  They give such a deck the numbers, the sections and the backup slides of the same deck in section files.
+  The build stops on a missing slide file, a slide named twice, a page of another slide in a slide file and two pages of one id.
+  It warns of a slide file that the main file leaves out.
+  The key `main` of `config` and the option `--main` name another main file.
+- The commands *Split the Presentation into Slide Files* and *Join the Slide Files into Section Files*, and the modes `split` and `join` of the command line, turn a deck of section files or of one file into a deck of slide files and back.
+  A dialog or a question lists the files that they write and remove before they change them.
+  A split keeps the shown pages in their order, and moves a hidden page to the file of its slide name.
+- The Slides list of the editor of a slide file shows the slides of the other slide files of the deck as gray rows, under one heading per section.
+- The editor of the main file `*.deck.txt` shows every page of a deck of slide files in one draw.io editor, with a heading per section between the rows of the Slides list and the numbers of the build.
+  A save writes the slide files whose pages changed, the new slide files and the main file, and removes the slide files of the slides that left the deck.
+  A renamed slide takes a file of its new name and keeps its section.
+  A moved slide takes the section of the slide before it, unless it stays in the longest run of slides whose sections keep their order.
+  A save that would lose or repeat a page stops with a message and keeps the unsaved changes.
+  A change of a slide file on disk reaches the drawing unless the drawing holds unsaved changes of that slide, and a message then says that a save overwrites the file.
 
 ### Changed
 

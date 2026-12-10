@@ -152,3 +152,40 @@ test("the list asks for the saved pages of the rows of another section file in v
 		}
 	);
 });
+
+test("in a deck of slide files, each section heads the rows of its slide files once, and the heading names its files", async (t) => {
+	const current = "slides/plot.drawio.xml";
+	const sections = [
+		["slides/title.drawio.xml", 1, "opening", ["title-1"]],
+		["slides/intro.drawio.xml", 2, "results", ["intro-1"]],
+		[current, 2, "results", ["plot-1", "plot-2"]],
+		["slides/proof.drawio.xml", 3, "backup-slides", ["proof-1"]],
+		["slides/extra.drawio.xml", 3, "backup-slides", ["extra-1"]],
+	];
+	await withEditor(
+		t,
+		"kennedy",
+		async (editorPage) => {
+			const headings = await editorPage.evaluate(() =>
+				Array.from(document.querySelectorAll(".slide-nav-section")).map((heading) => [
+					heading.textContent,
+					heading.getAttribute("title"),
+					heading.classList.contains("slide-nav-other"),
+				])
+			);
+			assert.deepEqual(headings, [
+				["1 Opening", "slides/title.drawio.xml", true],
+				["2 Results", "slides/intro.drawio.xml\nslides/plot.drawio.xml", true],
+				["3 Backup slides", "slides/proof.drawio.xml\nslides/extra.drawio.xml", true],
+			]);
+			const numbers = await editorPage.evaluate(() =>
+				Array.from(document.querySelectorAll(".slide-nav-row")).map((row) => row.querySelector(".slide-nav-number").textContent)
+			);
+			assert.deepEqual(numbers, ["1", "2", "3", "step 2", "4", "5"]);
+		},
+		{
+			file: drawing(page("plot-1", cells("plot-1")), page("plot-2", cells("plot-2"))),
+			outline: { ...outline(sections), currentFile: current },
+		}
+	);
+});

@@ -19,6 +19,7 @@ import {
 	DrawioClientOptions,
 } from "./DrawioClient";
 import { DrawioBinaryDocument } from "./DrawioEditorProviderBinary";
+import type { DrawioDeckDocument } from "./DrawioEditorProviderDeck";
 import {
 	withExportNumbers,
 	withPlaceholderNumbers,
@@ -27,6 +28,15 @@ import { BufferImpl } from "./utils/buffer";
 import { registerFailableCommand } from "./utils/registerFailableCommand";
 
 const drawioChangeThemeCommand = "drawSlidesCode.changeTheme";
+
+/**
+ * The document of an editor of draw.io: the text document of a drawing of a text format, the
+ * document of a `.drawio.png`, or the document of the main file of a deck of slide files.
+ */
+export type DrawioEditorDocument =
+	| { kind: "text"; document: TextDocument }
+	| { kind: "drawio"; document: DrawioBinaryDocument }
+	| { kind: "deck"; document: DrawioDeckDocument };
 
 /**
  * The argument of `drawSlidesCode.export` for exporting a diagram file
@@ -159,9 +169,7 @@ export class DrawioEditorService {
 
 	public async createDrawioEditorInWebview(
 		webviewPanel: WebviewPanel,
-		document:
-			| { kind: "text"; document: TextDocument }
-			| { kind: "drawio"; document: DrawioBinaryDocument },
+		document: DrawioEditorDocument,
 		options: DrawioClientOptions
 	): Promise<DrawioEditor> {
 		const instance =
@@ -353,9 +361,7 @@ export class DrawioEditor {
 		_constructorGuard: typeof PrivateSymbol,
 		public readonly webviewPanel: WebviewPanel,
 		public readonly drawioClient: CustomizedDrawioClient,
-		public readonly document:
-			| { kind: "text"; document: TextDocument }
-			| { kind: "drawio"; document: DrawioBinaryDocument },
+		public readonly document: DrawioEditorDocument,
 		public readonly config: DiagramConfig
 	) {
 		this._isActive = webviewPanel.active;
@@ -460,6 +466,12 @@ export class DrawioEditor {
 	}
 
 	public async handleConvertCommand(): Promise<void> {
+		if (this.document.kind === "deck") {
+			await window.showInformationMessage(
+				"A deck of slide files keeps its slides in its slide files, so it converts into no other file. The command Join the Slide Files into Section Files gives section files."
+			);
+			return;
+		}
 		const result = await window.showQuickPick(
 			[
 				{

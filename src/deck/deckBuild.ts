@@ -63,8 +63,11 @@ import {
 	DeckPage,
 	findSlidesLocation,
 	mainTotal,
+	noSlidesText,
 	Section,
 	slideFiles,
+	slideFolderOf,
+	SlidesLocationKind,
 } from "./deckFiles";
 import { DeckError, failureText } from "./deckError";
 import { loadDeckStyleRules, readDeckStyles } from "./deckStyles";
@@ -208,11 +211,15 @@ function readSlides(
 	options: DeckBuildOptions,
 	deck: DeckOptions
 ): { slides: readonly DeckPage[]; source: string } {
-	const { slides, source, hidden } = readDeckSlides(projectOf(options), deck);
+	const { slides, source, hidden, warnings } = readDeckSlides(
+		projectOf(options),
+		deck
+	);
 	const line = hiddenLine(hidden);
 	if (line !== undefined) {
 		reportLine(options.reporter, line);
 	}
+	reportWarnings(options.reporter, warnings);
 	return { slides, source };
 }
 
@@ -231,7 +238,7 @@ async function reportSlideFileForms(
 		reportWarnings(
 			options.reporter,
 			await slideFileFormWarnings(
-				slideFiles(project, deck.slidesDir, deck.deck),
+				slideFiles(project, deck),
 				project,
 				path.join(project, FORM_CACHE),
 				{
@@ -462,18 +469,12 @@ function filesBelow(folder: string): string[] {
  */
 function deckState(options: DeckBuildOptions, deck: DeckOptions): string {
 	const project = projectOf(options);
-	const found = findSlidesLocation(project, deck.slidesDir, deck.deck);
+	const found = findSlidesLocation(project, deck);
 	if (found === undefined) {
-		throw new DeckError(
-			`${project} holds neither ${deck.slidesDir}/ nor ${deck.deck}. Run the command Set Up a Presentation in This Folder to start a presentation.`
-		);
+		throw new DeckError(noSlidesText(project, deck));
 	}
 	const files = [
-		...(found.isFolder
-			? fs
-					.readdirSync(found.location)
-					.map((name) => path.join(found.location, name))
-			: [found.location]),
+		...slideLocationFiles(found.location, found.kind),
 		...filesBelow(path.join(project, "assets")),
 		path.join(project, DECK_SETTINGS),
 	];
@@ -482,6 +483,28 @@ function deckState(options: DeckBuildOptions, deck: DeckOptions): string {
 			.sort()
 			.map((file) => [file, changedAt(file) ?? null])
 	);
+}
+
+/**
+ * The files of a slides location whose change the watch looks for: every file of a slides
+ * folder, the main file with every file of the folder of its slide files, or the multi-page file.
+ */
+function slideLocationFiles(
+	location: string,
+	kind: SlidesLocationKind
+): string[] {
+	const filesIn = (folder: string) =>
+		fs.existsSync(folder)
+			? fs.readdirSync(folder).map((name) => path.join(folder, name))
+			: [];
+	switch (kind) {
+		case SlidesLocationKind.MAIN_FILE:
+			return [location, ...filesIn(slideFolderOf(location))];
+		case SlidesLocationKind.SECTION_FOLDER:
+			return filesIn(location);
+		case SlidesLocationKind.SINGLE_FILE:
+			return [location];
+	}
 }
 
 /** Waits the milliseconds, or less when the signal is aborted. */
@@ -515,11 +538,7 @@ async function watchWith(
 	session: BrowserSession
 ): Promise<void> {
 	const deck = deckOptions(projectOf(options), options.given);
-	const found = findSlidesLocation(
-		projectOf(options),
-		deck.slidesDir,
-		deck.deck
-	);
+	const found = findSlidesLocation(projectOf(options), deck);
 	reportLine(
 		options.reporter,
 		`watching ${
@@ -601,11 +620,7 @@ export async function checkDeck(options: CheckOptions): Promise<number> {
  */
 export function embedDeckPictures(options: DeckBuildOptions): void {
 	const deck = deckOptions(projectOf(options), options.given);
-	const result = embedSlideFilePictures(
-		projectOf(options),
-		deck.slidesDir,
-		deck.deck
-	);
+	const result = embedSlideFilePictures(projectOf(options), deck);
 	result.lines.forEach((line) => reportLine(options.reporter, line));
 	reportWarnings(options.reporter, result.warnings);
 }
@@ -620,7 +635,7 @@ export function readDeckSlideFileForms(
 	const project = projectOf(options);
 	const deck = deckOptions(project, options.given);
 	return withBrowser(options, (session) =>
-		readSlideFileForms(slideFiles(project, deck.slidesDir, deck.deck), {
+		readSlideFileForms(slideFiles(project, deck), {
 			extensionRoot: options.extensionRoot,
 			browser: session.browser,
 			signal: options.signal,

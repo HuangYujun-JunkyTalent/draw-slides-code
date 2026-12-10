@@ -54,6 +54,15 @@ import {
 	SlideFileForm,
 	writeNormalForms,
 } from "../../deck/slideFileForms";
+import { deckOptions } from "../../deck/deckAssembly";
+import { SlidesPlaces } from "../../deck/deckFiles";
+import {
+	applyDeckFileChange,
+	DeckFileChange,
+	deckFileChangeLines,
+	planJoin,
+	planSplit,
+} from "../../deck/slideFileSplit";
 import { registerFailableCommand } from "../../utils/registerFailableCommand";
 import {
 	cellPlace,
@@ -104,6 +113,30 @@ const buildCommands: readonly BuildCommand[] = [
 	},
 ];
 
+/** A command that changes the layout of the files of a deck, as `slideFileSplit.ts` says. */
+interface LayoutCommand {
+	readonly command: string;
+	readonly title: string;
+	/** The purpose of the change, at the end of the question that the command asks. */
+	readonly purpose: string;
+	readonly plan: (project: string, places: SlidesPlaces) => DeckFileChange;
+}
+
+const layoutCommands: readonly LayoutCommand[] = [
+	{
+		command: "drawSlidesCode.splitDeck",
+		title: "Split the Presentation into Slide Files",
+		purpose: "split it into slide files",
+		plan: planSplit,
+	},
+	{
+		command: "drawSlidesCode.joinDeck",
+		title: "Join the Slide Files into Section Files",
+		purpose: "join its slide files into section files",
+		plan: planJoin,
+	},
+];
+
 /** A watch of a deck, which its controller stops. */
 interface DeckWatch {
 	readonly controller: AbortController;
@@ -112,8 +145,8 @@ interface DeckWatch {
 
 /**
  * The commands that build a presentation, watch it, check its language, show its outline,
- * convert its colors from and to TeX, write its section files in the form of the editor, and
- * install the browser of the build. A command runs on the deck of the drawing of the active
+ * convert its colors from and to TeX, write its section files in the form of the editor, split it
+ * into slide files and join them back, and install the browser of the build. A command runs on the deck of the drawing of the active
  * editor, or else of a workspace folder, the one that the user picks when the workspace has
  * several. The output goes to the output channel, the issues of the check to the Problems view,
  * and a build shows its progress in a notification whose button Cancel stops it.
@@ -155,6 +188,11 @@ export class DeckBuildFeature {
 		this.register("drawSlidesCode.normalizeSections", (target) =>
 			this.normalize(target)
 		);
+		for (const layout of layoutCommands) {
+			this.register(layout.command, (target) =>
+				this.changeLayout(layout, target)
+			);
+		}
 		this.dispose.track({
 			dispose: () => {
 				for (const watch of this.watches.values()) {
@@ -775,6 +813,83 @@ export class DeckBuildFeature {
 			this.showErrorWithOutput(
 				`${summary}, with ${warnings.length} warning${
 					warnings.length > 1 ? "s" : ""
+				} in the output.`
+			);
+		} else {
+			window.showInformationMessage(`${summary}.`);
+		}
+	}
+
+	/**
+	 * Splits the deck into slide files, or joins its slide files into section files, after a
+	 * confirmation that names the files written and removed. A file that the change removes and
+	 * that has unsaved changes stops the command before the confirmation, since the change reads
+	 * the text on disk.
+	 */
+	private async changeLayout(
+		layout: LayoutCommand,
+		target: unknown
+	): Promise<void> {
+		const deck = await this.chooseDeck(target, layout.title);
+		if (deck === undefined || !this.isFree(deck)) {
+			return;
+		}
+		const name = path.basename(deck);
+		this.log.appendLine(`${layout.title}: ${deck}`);
+		let change: DeckFileChange;
+		try {
+			change = layout.plan(deck, deckOptions(deck));
+		} catch (error) {
+			return this.showStop(`${layout.title} on ${name}`, error);
+		}
+		const unsaved = change.removals.filter(isUnsaved);
+		if (unsaved.length > 0) {
+			window.showErrorMessage(
+				`${unsaved
+					.map((file) => path.relative(deck, file))
+					.join(", ")} of ${name} ${
+					unsaved.length > 1 ? "have" : "has"
+				} unsaved changes, so ${
+					layout.title
+				} changes nothing. Save or revert the files, then run the command again.`
+			);
+			return;
+		}
+		const lines = deckFileChangeLines(change);
+		const answer = await window.showWarningMessage(
+			`Write ${change.writes.length} file${
+				change.writes.length === 1 ? "" : "s"
+			} and remove ${change.removals.length} of ${name}, to ${
+				layout.purpose
+			}?`,
+			{
+				modal: true,
+				detail: [
+					...lines,
+					...change.warnings.map((warning) => `warning: ${warning}`),
+				].join("\n"),
+			},
+			writeButton
+		);
+		if (answer !== writeButton) {
+			return;
+		}
+		try {
+			applyDeckFileChange(change);
+		} catch (error) {
+			return this.showStop(`${layout.title} on ${name}`, error);
+		}
+		lines.forEach((line) => this.log.appendLine(line));
+		change.warnings.forEach((warning) =>
+			this.log.appendLine(`warning: ${warning}`)
+		);
+		const summary = `${layout.title} on ${name}: ${change.writes.length} file${
+			change.writes.length === 1 ? "" : "s"
+		} written and ${change.removals.length} removed`;
+		if (change.warnings.length > 0) {
+			this.showErrorWithOutput(
+				`${summary}, with ${change.warnings.length} warning${
+					change.warnings.length > 1 ? "s" : ""
 				} in the output.`
 			);
 		} else {

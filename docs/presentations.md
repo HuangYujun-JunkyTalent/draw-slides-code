@@ -1,6 +1,6 @@
 # Presentations with DrawSlidesCode: the slide template, the build and the editor set-up
 
-A presentation, or deck, is a folder of draw.io files, one per section, that a person edits in the draw.io editor of this extension and an agent edits as XML text.
+A presentation, or deck, is a folder of draw.io files, one per section, or one per slide behind a main file, that a person edits in the draw.io editor of this extension and an agent edits as XML text.
 The build of the extension turns the folder into two things, both made of the same SVG of each page.
 The first is one HTML file that presents the slides in a browser with their links, videos and interactive pages, and the second is a PDF.
 The commands of the extension in VS Code and its command line `dist/cli.js` run the same build, so a person, an agent, a script and a CI job build a deck alike.
@@ -132,6 +132,7 @@ The facts of the presentation that the scripts share stand once, under the key `
 ```
 
 `init` writes `title`, and writes `slides-dir` and `deck` only for a slides folder other than `sections` or a file other than `slides.drawio.xml`, the values of `--slides-dir` and `--deck`.
+The key `main` names the main file of a deck of slide files, `slides.deck.txt` by default, as the section on slide files below says.
 An option given after the `--` of `npm run` takes the place of its key, so `npm run html -- --title "Another title"` gives the HTML file another title.
 An unknown key of `config`, or a value of the wrong kind, such as a list in place of a title, stops each of the six scripts with a message that names the key.
 
@@ -205,6 +206,121 @@ Moving a page tab moves a slide, and renaming a file moves a section.
 A name that ends in no `-<step>` is step 1.
 Give two different slides two different names, or the build takes them for the steps of one slide.
 A page whose name ends in `-hide`, such as `reset-metrics-example-1-hide`, stays in its file and out of the deck, and takes no slide number.
+
+## A deck of slide files keeps one file per slide behind a main file
+
+A deck may keep each slide in a file of its own, so that an agent reads and writes one slide in place of a whole section, and several agents write different files:
+
+```
+my-talk/
+├── slides.deck.txt                        the main file, which orders the slides
+└── slides/
+    ├── title-slide.drawio.xml             the slide title-slide
+    ├── point-wise-probability.drawio.xml  its steps and its hidden pages
+    └── summary.drawio.xml
+```
+
+The main file `slides.deck.txt` holds one entry per line.
+A line `# <section name>` starts a section, and every other line that is not blank names a slide, in the order of the deck:
+
+```
+# opening
+title-slide
+
+# results
+point-wise-probability
+summary
+```
+
+The sections take the numbers of their headings in that order.
+The name of a section gives its title, as the name of a section file does, so `# results` reads `2 Results` in the Slides list, the outline of the HTML file and the bookmarks of the PDF.
+A section whose name contains `backup-slides` holds backup slides.
+A main file without headings holds one section, as a deck of one file does, and a main file with headings starts with one.
+The slide files lie in the folder of the name of the main file without `.deck.txt`, and the name of each is its slide name followed by `.drawio.xml`.
+A slide file is a draw.io file of every page of its slide: its steps, such as `point-wise-probability-1` and `point-wise-probability-2`, and the hidden pages of its slide name, such as `point-wise-probability-3-hide`.
+Whether a slide is hidden stays in the names of its pages, so the main file orders the slides and nothing else, and a move of a slide is a move of its line.
+The build reads the main file before a slides folder and a multi-page file, and the key `main` of `config` and the option `--main` of the command line name another main file.
+
+A slide or a section name becomes the name of a file.
+The build therefore refuses a name with one of the characters `/ \ : * ? " < > |`, a name that starts with `.` or `#` or ends with `.`, and a name that Windows keeps for a device, such as `con`.
+It also refuses two slide names that differ only in case, because a file system that ignores case, as macOS and Windows do by default, holds one file for both.
+The build stops as well on each of the following:
+
+- a slide that the main file names twice;
+- a missing slide file;
+- a page of a slide file whose slide name differs from the name of its file;
+- two pages of the deck with one id, because draw.io opens no drawing whose pages share an id.
+
+It warns of a slide file of the folder that the main file does not name, and leaves that file out of the deck.
+
+The command *DrawSlidesCode: Split the Presentation into Slide Files* writes the slides of the section files, or of the multi-page file, as slide files behind a main file, and removes the files that it read.
+*DrawSlidesCode: Join the Slide Files into Section Files* writes one section file `<number>-<section name>.drawio.xml` per heading, or the multi-page file for a main file without headings, and removes the main file and the slide files that it names.
+Both commands list the files that they write and remove in a dialog, and change them after Write.
+Both refuse to remove a file that has unsaved changes, and then change nothing.
+`node drawslidescode.cjs split` and `node drawslidescode.cjs join` do the same, and ask before they change the files, or change them at once with `--yes`.
+A split places each slide where its first shown page was, and in the section of that page, so the shown pages keep their order and their numbers, and the build of the split deck gives the same pages.
+A hidden page moves to the other pages of its slide name, such as `aside-1-hide` between two steps of `plot`, which goes to `slides/aside.drawio.xml` after the slide `plot`.
+The split refuses a slide name that starts two slides apart from each other, two sections apart from each other with one name, and a folder of slide files that holds files already.
+
+The editor opens a slide file as it opens a section file.
+The Slides list shows the slides of the other slide files of the deck as gray rows, with one heading per section above the rows of its files.
+A rename of the slide of a slide file in that editor gives its pages a slide name other than the name of the file, so the build stops until the file takes the new name and the main file names it.
+The editor of the main file, in the next section, renames the file at the save.
+
+## The editor of the main file edits every slide of a deck of slide files in one drawing
+
+A click on `slides.deck.txt` opens the editor of the deck, which shows every page of every slide file in one draw.io editor, in the order of the main file.
+*Reopen Editor With…* and *Text Editor* open the main file as text.
+The Slides list heads each section between the rows of its slides.
+Every row is a row of the drawing, so a row drags to any place of the deck, and the menu of a row works on every slide.
+The numbers of the list, of the number cells and of the status bar are those that the build gives, and they follow the drawing before a save.
+
+An edit in the editor marks its tab as having unsaved changes, and the files change only at a save.
+A save writes each slide file whose pages changed and each new slide file.
+It writes the main file when the order or the sections of the slides changed, and then removes the slide file of each slide that left the deck.
+The other slide files stay as they are, so after a save git shows the files of the edited slides alone.
+A slide file out of the form that the editor writes, which the header of the Slides list names, takes that form at the first save after an edit, as the section on the command Normalize Section Files says.
+A page goes to the slide file of its slide name.
+*Rename slide…* therefore gives the slide a file of the new name at the save, and *Split into a new slide here…* gives the new slide a file of its own.
+An undo back to the files on disk saves the deck, which writes nothing and clears the mark of unsaved changes.
+
+A slide keeps its section through a save while it stays among the slides around it.
+After a move, the longest run of slides whose sections never go down along the deck keeps its sections, and every other slide takes the section of the slide before it, as a new slide does.
+A renamed slide keeps the section of its pages.
+In a deck of the sections a, b and c, a slide u of c moved between the two slides of a joins a, and the slides of b stay in b:
+
+```
+before   # a  x y     # b  z w     # c  u v
+moved    x u y z w v
+after    # a  x u y   # b  z w     # c  v
+```
+
+Two neighbors that swap across the boundary of two sections keep the slide of the earlier section in place, so the other one joins that section.
+A section left without slides drops out of the main file.
+The headings of the Slides list show the sections that the save gives, so a moved slide shows its section before the save.
+
+The save stops with a message and keeps every unsaved change in each of the following cases:
+
+- the split of the drawing into slide files fails, such as on a slide name that starts two slides apart from each other, or on a slide name that holds `/`;
+- the slide files would not read back as the pages of the drawing, each once;
+- a new slide takes the file of a slide file that lies in the folder outside the deck, which the main file does not name;
+- a new slide takes a name that differs only in case from the name of a slide of the files, which a file system that ignores case holds as one file.
+
+The header of the Slides list names a problem of the first kind before the save, in place of the numbers.
+A save that stops on the way, such as on a full disk, names the file, and a save again writes the rest.
+
+The editor takes a change of a slide file or of the main file on disk from outside, such as from an agent, a script or a checkout of git, as a merge of its whole drawing.
+A change of a slide that the drawing holds no unsaved change of reaches the drawing, also while other slides have unsaved changes.
+A change of a slide with unsaved changes, or of the main file while the order of the slides has unsaved changes, leaves the drawing as it is.
+A message then names the file and says that a save overwrites it.
+A save asks before it writes over a file that changed on disk while no message named it, and writes the files only after the answer *Overwrite*.
+The command *Revert File* reads the files again, and hot exit keeps the unsaved changes when VS Code closes.
+A deck that the build cannot read, such as a main file that names a missing slide file, opens with the reason in place of the drawing, and opens its drawing once its files read.
+
+A change of a color or of a style of the deck writes the slide files on disk, which reaches the editor of the main file as a change on disk.
+A slide with unsaved changes in that editor therefore keeps its uses of the color or of the style as they were, and a save writes them so.
+The editor of a slide file and the editor of the main file each hold their own drawing, and a save of one is a change on disk for the other.
+The command *Convert To…* leaves a deck of slide files as it is.
 
 ## The Slides list on the left of the editor shows the slides of the deck
 
@@ -981,7 +1097,9 @@ Every slide is uncompressed XML: a `<diagram name="...">` per page, and inside i
 - After a change, run `npm run build` in the presentation folder and read its warnings.
 - After the changes, `node drawslidescode.cjs normalize` writes the changed files in the form of the editor, as the next section says, so that an edit in the editor changes only the lines that it edits.
 
-An agent changes only the files in `sections/`, `assets/` and `templates/`, and `.vscode/settings.json` for a setting of the slides.
+In a deck of slide files, a new slide is a slide file whose pages carry its slide name, and a line of the main file at its place, as the section on slide files above says.
+
+An agent changes only the files in `sections/`, or the main file and the files in its folder of slide files, and the files in `assets/` and `templates/`, and `.vscode/settings.json` for a setting of the slides.
 The page `every-construct-1` of the template shows each kind of object with the style keys that make it.
 The skills in `skills/` of the extension give an agent the steps to start a deck, to build its HTML file and to build its PDF.
 
@@ -1034,6 +1152,14 @@ Commit the normalized files alone, so that the commit holds no other change.
 | `names the picture assets/a.png, which does not exist` | the path of a picture `image=assets/<name>` names no file | fix the path, relative to the presentation folder |
 | `3-a.drawio.xml and 3-b.drawio.xml both carry the section number 3` | two files share a section number | renumber one of them |
 | `notes.drawio.xml does not start with its section number` | a file in `sections/` without its number | name it `<number>-<name>.drawio.xml` |
+| `slides.deck.txt names the slide plot, whose file slides/plot.drawio.xml does not exist` | a line of the main file without its slide file, and the build stops | write the slide file, or take the line out |
+| `slides.deck.txt names the slide plot on the lines 3 and 7`, or `names the section results on the lines 1 and 9` | a slide or a section that the main file names twice, and the build stops | take one of the lines out |
+| `slides.deck.txt, line 1: the slide plot comes before the first section heading, on line 2` | a main file with headings whose first entry is a slide, and the build stops | put a heading first, or take every heading out |
+| `slides.deck.txt, line 4: the slide name "a/b" holds the character "/", which a file name cannot hold on every system` | a slide or a section name that cannot be the name of a file, and the build stops | rename the slide and its file, or the section |
+| `the slide names Plot, on line 2 of slides.deck.txt, and plot, on line 5 of slides.deck.txt, differ only in case` | two slide names that one file system that ignores case reads as one file, and the build stops | rename one of the slides and its file |
+| `slides/plot.drawio.xml holds the page table-1, of the slide table, which belongs in table.drawio.xml` | a page of a slide file whose slide name is not the name of the file, such as after a rename of the slide in the editor, and the build stops | rename the file and its line in the main file, or move the page to the file of its slide |
+| `the page plot-1 of slides/plot.drawio.xml and the page table-1 of slides/table.drawio.xml have the id p` | two pages of the deck with one id, such as after a copy of a slide file, and the build stops | give one of them a new `id` |
+| `slides/old.drawio.xml is a slide file that slides.deck.txt does not name, so the deck leaves it out` | a slide file of the folder that the main file does not name | name it in the main file, or remove it |
 | `page 3 was not ready within 15000 ms; exported as it stood and kept out of the cache` | the page did not finish drawing in time, or it shows `\(` or `$$` as text with mathematical typesetting on, which the export takes for a formula still to typeset, as the sources beside the constructs on the last three pages of the template do | look at the SVG of the page, and fix the page or set a longer `PAGE_WAIT` |
 | `page 3 produced no SVG`, then `1 of 3 pages produced no SVG` | the viewer drew nothing, such as a viewer on the web without a network connection, and the build stops | fix the viewer or the connection, and build again |
 | `the viewer v does not exist` | the path of `DRAWIO_VIEWER` names no file, and the build stops | name a file, or leave the variable out |

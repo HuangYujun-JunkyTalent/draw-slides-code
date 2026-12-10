@@ -18,7 +18,11 @@
 // the build numbers them.  A page whose name ends in -hide shows its preview faded under a gray
 // title, and the pages of a hidden slide after its first one, a hidden page between two steps of a
 // slide and a hidden page of its slide name after its last step are indented as steps.  The section
-// of the drawing heads its slides, a backup section included.  The numbers come from
+// of the drawing heads its slides, a backup section included, and in a deck of slide files, whose
+// outline gives several files one after another under one section, the section heads the rows of
+// its files once.  The editor of the main file of a deck of slide files holds every page of the
+// deck, and every section of its outline is current, so each heading of a section stands between
+// the rows of the drawing, before the pages that the outline gives that section.  The numbers come from
 // deckNumbering() of deck-numbering.js, the numbering of the deck as the documents of its section
 // files hold it, unsaved changes included, so a page that the outline lacks yet shows no number.
 // A slide row of the drawing shows its number while its page starts a slide in the outline and its
@@ -352,6 +356,28 @@ Draw.loadPlugin(function (ui) {
     });
   }
 
+  // The items of the pages of the drawing, split among the current sections of the numbering in
+  // their order.  A drawing of one current section gives it every item.  In the editor of the main
+  // file of a deck of slide files, each page goes to the section that the outline gives its id, or,
+  // for a page that the outline lacks yet, to the section of the page before it, and never to a
+  // section before that of the page before it, so that each section holds a run of the pages.
+  function drawingItemsBySection(items, numbered) {
+    var sections = numbered.currentSections;
+    var parts = sections.map(function () {
+      return [];
+    });
+    var at = 0;
+
+    items.forEach(function (item) {
+      var index = sections.indexOf(numbered.sectionsByPageId[item.id]);
+
+      at = Math.max(at, index);
+      parts[at].push(item);
+    });
+
+    return parts;
+  }
+
   // Gives the entries their numbers.  A slide row of the drawing shows the number of its page in
   // the saved deck only when the page starts a slide there and the row lies on the longest run of
   // slide rows whose saved numbers rise in the order of the rows, so that a slide moved since the
@@ -412,9 +438,14 @@ Draw.loadPlugin(function (ui) {
   // of a hidden slide have no shown slide above them, so no triangle hides them.
   function rowGroups(numbered) {
     var current = pageItems(numbered);
-    var groups = (numbered != null && numbered.currentSection != null) ?
+    var parts = numbered != null && numbered.currentSection != null ?
+      drawingItemsBySection(current, numbered) : null;
+    var groups = parts != null ?
       numbered.sections.map(function (section) {
-        return {section: section, items: section.current ? current : sectionItems(section)};
+        return {
+          section: section,
+          items: section.current ? parts[numbered.currentSections.indexOf(section)] : sectionItems(section)
+        };
       }) : [{section: null, items: current}];
     var live = rules.numberDeck(groups.map(function (group) {
       return {
@@ -711,13 +742,28 @@ Draw.loadPlugin(function (ui) {
     schedulePreviews(0);
   }, {root: list, rootMargin: '200px 0px'}) : null;
 
-  function appendSection(section) {
+  // Appends the heading of the section of the group, which names its file, or, in a deck of slide
+  // files, the files of the groups of its section.  The heading of a section of the drawing keeps
+  // the index of the first page of the section, the gap of a drop on the heading.
+  function appendSection(section, files, gap) {
     var item = document.createElement('div');
 
     item.className = 'slide-nav-section' + (section.current ? '' : ' slide-nav-other');
-    item.setAttribute('title', section.file);
+    item.setAttribute('title', files.join('\n'));
+
+    if (section.current) {
+      item.setAttribute('data-gap', String(gap));
+    }
+
     mxUtils.write(item, section.number + ' ' + section.title);
     list.appendChild(item);
+  }
+
+  // Whether two groups of rows belong to one section, as the slide files of one section of a deck
+  // of slide files do.
+  function isSameSection(group, other) {
+    return group.section != null && other != null && other.section != null &&
+      group.section.number == other.section.number && group.section.name == other.section.name;
   }
 
   function appendRows(rowEntries) {
@@ -784,15 +830,21 @@ Draw.loadPlugin(function (ui) {
     }
 
     list.innerHTML = '';
-    groups.forEach(function (group) {
-      if (group.section == null || group.section.current) {
-        entries = group.entries;
-      } else {
-        otherEntries = otherEntries.concat(group.entries);
+    groups.forEach(function (group, index) {
+      if (group.section != null && !isSameSection(group, groups[index - 1])) {
+        var files = [];
+
+        for (var next = index; next < groups.length && isSameSection(groups[next], group); next++) {
+          files.push(groups[next].section.file);
+        }
+
+        appendSection(group.section, files, entries.length);
       }
 
-      if (group.section != null) {
-        appendSection(group.section);
+      if (group.section == null || group.section.current) {
+        entries = entries.concat(group.entries);
+      } else {
+        otherEntries = otherEntries.concat(group.entries);
       }
 
       appendRows(group.entries);
@@ -1074,7 +1126,8 @@ Draw.loadPlugin(function (ui) {
 
   // The deck in the form that slideMoves() takes: the sections of the outline with the pages of the
   // drawing in its section, or one section of the pages of the drawing without an outline or with
-  // an outline that holds a problem.
+  // an outline that holds a problem.  The current sections of the editor of the main file of a deck
+  // of slide files give one section of the pages of the drawing, in the place of the first of them.
   function currentDeck() {
     var numbered = numbering();
     var pages = (ui.pages || []).map(function (page) {
@@ -1086,20 +1139,28 @@ Draw.loadPlugin(function (ui) {
       return {sections: [{name: '', file: null, pages: pages}], current: 0, plain: true, links: []};
     }
 
-    return {
-      sections: numbered.sections.map(function (each) {
-        return {
-          name: each.name,
-          file: each.file,
-          pages: each.current ? pages : each.pages.map(function (page) {
-            return {id: page.id, name: page.name || ''};
-          })
-        };
-      }),
-      current: numbered.sections.indexOf(section),
-      plain: false,
-      links: []
-    };
+    var sections = [];
+    var current = -1;
+
+    numbered.sections.forEach(function (each) {
+      if (each.current && current >= 0) {
+        return;
+      }
+
+      if (each.current) {
+        current = sections.length;
+      }
+
+      sections.push({
+        name: each.name,
+        file: each.file,
+        pages: each.current ? pages : each.pages.map(function (page) {
+          return {id: page.id, name: page.name || ''};
+        })
+      });
+    });
+
+    return {sections: sections, current: current, plain: false, links: []};
   }
 
   function entryById(id) {
@@ -1139,8 +1200,8 @@ Draw.loadPlugin(function (ui) {
   // The gap of the drawing at the height of the pointer, as the index of the page before which a
   // drop puts the pages, with the height of its line in the list, or null where nothing drops.
   // Over a row of the drawing, the upper half gives the gap above the row and the lower half the
-  // gap below its last page.  The heading of the section of the drawing gives the gap before the
-  // first page, and the space below a row counts as its lower half.
+  // gap below its last page.  The heading of a section of the drawing gives the gap before the
+  // first page of the section, and the space below a row counts as its lower half.
   function gapAt(clientY) {
     var element = null;
     var isLower = true;
@@ -1167,7 +1228,7 @@ Draw.loadPlugin(function (ui) {
 
     if (element.classList.contains('slide-nav-section')) {
       return element.classList.contains('slide-nav-other') ? null :
-        {gap: 0, y: element.offsetTop + element.offsetHeight};
+        {gap: Number(element.getAttribute('data-gap')) || 0, y: element.offsetTop + element.offsetHeight};
     }
 
     var entry = drawingEntryOf(element);

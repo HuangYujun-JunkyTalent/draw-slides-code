@@ -37,6 +37,9 @@ function resetState(options = {}) {
 		appliedEdits: [],
 		/** The paths of the documents saved, in the order of the saves. */
 		saved: [],
+		/** The paths of the files that `workspace.fs` wrote and deleted, in their order. */
+		written: [],
+		deleted: [],
 		/** The file system watchers created, each with its pattern and whether it is disposed. */
 		watchers: [],
 		/** The listeners of the events of the documents, by the kind of event: save, close and change. */
@@ -63,8 +66,34 @@ class Uri {
 	static joinPath(base, ...parts) {
 		return new Uri(base.scheme, path.join(base.fsPath, ...parts));
 	}
+	/** The URI of a text of `toString`, `<scheme>://<path>`. */
+	static parse(text) {
+		const [, scheme, fsPath] = /^([^:]+):\/\/(.*)$/.exec(text);
+		return new Uri(scheme, fsPath);
+	}
 	toString() {
 		return `${this.scheme}://${this.fsPath}`;
+	}
+}
+
+/** An event emitter of VS Code, whose `event` subscribes a listener and returns its disposal. */
+class EventEmitter {
+	constructor() {
+		this.listeners = [];
+		this.event = (listener) => {
+			this.listeners.push(listener);
+			return {
+				dispose: () => {
+					this.listeners = this.listeners.filter((other) => other !== listener);
+				},
+			};
+		};
+	}
+	fire(value) {
+		[...this.listeners].forEach((listener) => listener(value));
+	}
+	dispose() {
+		this.listeners = [];
 	}
 }
 
@@ -316,6 +345,7 @@ function createStatusBarItem() {
 
 const vscode = {
 	Uri,
+	EventEmitter,
 	RelativePattern,
 	TabInputCustom,
 	TabInputText,
@@ -375,6 +405,20 @@ const vscode = {
 					size: stats.size,
 				})),
 			readFile: (uri) => fs.promises.readFile(uri.fsPath).then((bytes) => new Uint8Array(bytes)),
+			// A write creates the folders of the file, and records the path in `state.written`,
+			// unless `state.answers.writeFile` answers false, which makes the write fail.
+			writeFile: async (uri, bytes) => {
+				if ((await answer("writeFile", uri.fsPath)) === false) {
+					throw new Error(`The stand-in refuses to write ${uri.fsPath}.`);
+				}
+				await fs.promises.mkdir(path.dirname(uri.fsPath), { recursive: true });
+				await fs.promises.writeFile(uri.fsPath, bytes);
+				state.written.push(uri.fsPath);
+			},
+			delete: async (uri) => {
+				await fs.promises.rm(uri.fsPath);
+				state.deleted.push(uri.fsPath);
+			},
 			// The files of the disk and of a virtual workspace of the web host can be written, the
 			// files of the scheme git of the views of a change cannot, and a scheme without a file
 			// system, such as untitled, gives undefined.  The stand-in reads each scheme from the disk.

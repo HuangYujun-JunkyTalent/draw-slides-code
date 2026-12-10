@@ -10,6 +10,8 @@
  *                                                            framework moved to the launcher
  *     node dist/cli.js normalize ../my-talk                    the section files in the form of
  *                                                            the editor
+ *     node dist/cli.js split ../my-talk --yes                  one file per slide behind
+ *                                                            slides.deck.txt, and join back
  *
  * The environment variables of the build are read here alone, and become the options of the
  * modes, as `ENVIRONMENT` lists them.
@@ -40,7 +42,16 @@ import {
 } from "./deckMigration";
 import { initDeck, setUpEditor } from "./deckSetUp";
 import { LogoRow, placeLogos, TITLE_SLIDE_ROW } from "./logoPlacement";
+import { deckOptions } from "./deckAssembly";
+import { SlidesPlaces } from "./deckFiles";
 import { isNormal } from "./slideFileForms";
+import {
+	applyDeckFileChange,
+	DeckFileChange,
+	deckFileChangeLines,
+	planJoin,
+	planSplit,
+} from "./slideFileSplit";
 import { screenshotSlides } from "./slideScreenshots";
 
 /** The modes of the command line, by their names on it. */
@@ -59,6 +70,8 @@ export enum CommandLineMode {
 	COLOR_CONFIG = "color-config",
 	MIGRATE = "migrate",
 	NORMALIZE = "normalize",
+	SPLIT = "split",
+	JOIN = "join",
 	PLACE_LOGOS = "place-logos",
 	SCREENSHOTS = "screenshots",
 }
@@ -115,6 +128,12 @@ modes:
                    after a confirmation, or at once with --yes
   normalize        write each section file in the form that the editor writes, which the editor
                    would otherwise write at the first edit of each page, with no change to a cell
+  split            write the slides of the section files or of the multi-page file as one file
+                   per slide in slides/, behind the main file slides.deck.txt, and remove the
+                   files read, after a confirmation, or at once with --yes
+  join             write the slide files back into one section file per heading of the main
+                   file, or into the multi-page file, and remove the main file and the slide
+                   files, after a confirmation, or at once with --yes
   place-logos <section file> <page name> <cell id>=<logo.png>...
                    write a row of logos, from left to right, into the page
   screenshots --out <folder>   write a PNG of each built slide and contact sheets of twelve
@@ -125,6 +144,8 @@ options:
   --slides-dir <folder>  the folder of one file per section, from config.slides-dir, or sections
   --deck <file>          a multi-page file, read when the slides folder is absent, from
                          config.deck, or slides.drawio.xml
+  --main <file>          the main file of a deck of one file per slide, read before the slides
+                         folder, from config.main, or slides.deck.txt
   --outline              for build, html, pdf and watch, print the outline as well
   --html <file>          for build, html and watch, the HTML file, build/<folder>.html by default
   --pdf <file>           for build and pdf, the PDF, build/<folder>.pdf by default
@@ -138,7 +159,7 @@ options:
   --definecolor <file>   for color-config, a TeX file whose \\definecolor lines name colors,
                          which may be given more than once
   --least <count>        for color-config, leave out a color used fewer times, 8 by default
-  --yes                  for migrate, make the changes without asking
+  --yes                  for migrate, split and join, make the changes without asking
   --check                for normalize, write nothing, and exit with status 1 when a section file
                          is not in the form of the editor
   --height <px>          for place-logos, the height of each logo on the slide, 100 by default
@@ -167,6 +188,7 @@ export interface CommandLine {
 	readonly title?: string;
 	readonly slidesDir?: string;
 	readonly deck?: string;
+	readonly main?: string;
 	readonly isOutlineReported: boolean;
 	readonly htmlFile?: string;
 	readonly pdfFile?: string;
@@ -190,6 +212,7 @@ const OPTIONS = {
 	title: { type: "string" },
 	"slides-dir": { type: "string" },
 	deck: { type: "string" },
+	main: { type: "string" },
 	outline: { type: "boolean" },
 	html: { type: "string" },
 	pdf: { type: "string" },
@@ -274,6 +297,7 @@ export function parseCommandLine(args: readonly string[]): CommandLine {
 		title: values.title,
 		slidesDir: values["slides-dir"],
 		deck: values.deck,
+		main: values.main,
 		isOutlineReported: values.outline === true,
 		htmlFile: values.html,
 		pdfFile: values.pdf,
@@ -331,6 +355,7 @@ export function buildOptions(
 			title: line.title,
 			slidesDir: line.slidesDir,
 			deck: line.deck,
+			main: line.main,
 		},
 		htmlFile: line.htmlFile,
 		pdfFile: line.pdfFile,
@@ -409,6 +434,40 @@ async function migrate(
 		warnings: result.warnings,
 	});
 	return ExitStatus.DONE;
+}
+
+/**
+ * A mode that changes the layout of the files of a deck, as `slideFileSplit.ts` says: it prints the
+ * files that the change writes and removes, and makes the change after a confirmation, or at once
+ * with `--yes`. Without `--yes` and without a terminal to ask on, the run changes nothing.
+ */
+function layoutMode(
+	plan: (project: string, places: SlidesPlaces) => DeckFileChange
+): ModeAction {
+	return async ({ line, options, output, confirm }) => {
+		const change = plan(
+			options.project,
+			deckOptions(options.project, options.given)
+		);
+		output.out(`The ${line.mode} of ${change.project} changes:`);
+		deckFileChangeLines(change).forEach((entry) => output.out(`  ${entry}`));
+		change.warnings.forEach((warning) => output.err(`warning: ${warning}`));
+		if (!line.isConfirmed) {
+			if (confirm === undefined) {
+				output.err(
+					`nothing changed: run ${line.mode} again with --yes to make the changes`
+				);
+				return ExitStatus.STOPPED;
+			}
+			if (!(await confirm("Make the changes? [y/N] "))) {
+				output.out("nothing changed");
+				return ExitStatus.DONE;
+			}
+		}
+		applyDeckFileChange(change);
+		output.out("the changes are made");
+		return ExitStatus.DONE;
+	};
 }
 
 /** The logos of the operands of place-logos after the section file and the page name. */
@@ -582,6 +641,8 @@ const MODE_ACTIONS: Readonly<Record<CommandLineMode, ModeAction>> = {
 	[CommandLineMode.MIGRATE]: ({ line, options, output, confirm }) =>
 		migrate(line, options, output, confirm),
 	[CommandLineMode.NORMALIZE]: normalizeMode,
+	[CommandLineMode.SPLIT]: layoutMode(planSplit),
+	[CommandLineMode.JOIN]: layoutMode(planJoin),
 	[CommandLineMode.PLACE_LOGOS]: placeLogosMode,
 	[CommandLineMode.SCREENSHOTS]: screenshotsMode,
 };

@@ -131,7 +131,10 @@ declare interface DeckOutlineAction {
 declare interface DeckOutline {
     /** Raised at each new outline of the deck, so that a plugin keeps the latest one. */
     version: number;
-    /** The section file of the receiving editor, relative to the deck folder, with "/". */
+    /**
+     * The section file of the receiving editor, relative to the deck folder, with "/", or the main
+     * file of a deck of slide files for its editor, which is then the file of every section.
+     */
     currentFile: string;
     /**
      * The section files on disk in the order of their section numbers, or the multi-page file of
@@ -185,7 +188,7 @@ declare interface SlidePosition {
     /** The place of the page among the shown pages of its slide, from 1, or 0 when the page has no number. */
     step: number;
     steps: number;
-    /** The section file of the drawing. */
+    /** The section of the current page, the section file of the drawing in the editor of a section file. */
     section: { number: number; name: string } | null;
     /** The reason why the deck does not read, as the outline gives it. */
     problem?: string;

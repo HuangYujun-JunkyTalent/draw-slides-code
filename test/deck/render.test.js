@@ -310,11 +310,8 @@ test("the pictures of assets/ are written into the slide files as data, and a mi
 			)
 		),
 	});
-	const first = pictures.embedSlideFilePictures(
-		folder,
-		"sections",
-		"slides.drawio.xml"
-	);
+	const places = { main: "slides.deck.txt", slidesDir: "sections", deck: "slides.drawio.xml" };
+	const first = pictures.embedSlideFilePictures(folder, places);
 	assert.deepEqual(first.lines, [
 		`${path.normalize("sections/1-start.drawio.xml")}: 1 picture written as data`,
 	]);
@@ -330,8 +327,7 @@ test("the pictures of assets/ are written into the slide files as data, and a mi
 		/image=data:image\/png,cG5n;assetSource=assets\/a\.png;/
 	);
 	assert.deepEqual(
-		pictures.embedSlideFilePictures(folder, "sections", "slides.drawio.xml")
-			.lines,
+		pictures.embedSlideFilePictures(folder, places).lines,
 		[]
 	);
 });

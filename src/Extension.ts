@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { Disposable } from "@hediet/std/disposable";
 import { DrawioEditorProviderBinary } from "./DrawioEditorProviderBinary";
 import { DrawioEditorProviderText } from "./DrawioEditorProviderText";
+import { DrawioEditorProviderDeck } from "./DrawioEditorProviderDeck";
 import { Config } from "./Config";
 import { DrawioEditorService } from "./DrawioEditorService";
 import { LinkCodeWithSelectedNodeService } from "./features/CodeLinkFeature";
@@ -58,6 +59,17 @@ export class Extension {
 			vscode.window.registerCustomEditorProvider(
 				"drawSlidesCode.binaryEditor",
 				new DrawioEditorProviderBinary(this.editorService),
+				{
+					supportsMultipleEditorsPerDocument: false,
+					webviewOptions: { retainContextWhenHidden: true },
+				}
+			)
+		);
+
+		this.dispose.track(
+			vscode.window.registerCustomEditorProvider(
+				"drawSlidesCode.deckEditor",
+				new DrawioEditorProviderDeck(this.editorService),
 				{
 					supportsMultipleEditorsPerDocument: false,
 					webviewOptions: { retainContextWhenHidden: true },

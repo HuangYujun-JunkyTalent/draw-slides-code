@@ -28,13 +28,17 @@ import {
 	numberSlides,
 	PAGE_NAME,
 	readDeckConfig,
+	noSlidesText,
 	readLocationFiles,
 	repeatedNames,
 	Section,
 	sectionPages,
 	shownPages,
+	SlidesLocationKind,
+	SlidesPlaces,
 	stepProblems,
 	titleOf,
+	unlistedSlideFileWarnings,
 } from "./deckFiles";
 import { withLinkedColorValues } from "./deckColorLinks";
 import { DeckStyles, unknownStyleLinks } from "./deckStyles";
@@ -87,18 +91,21 @@ thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen`.split
 );
 
 /** The facts of `config` with each one that the command line leaves out taken from `package.json` or its default. */
-export interface DeckOptions {
+export interface DeckOptions extends SlidesPlaces {
 	readonly title: string | undefined;
-	readonly slidesDir: string;
-	readonly deck: string;
 }
 
-/** The pages that a deck presents, where they were read from, and the names of the hidden pages. */
+/**
+ * The pages that a deck presents, where they were read from, the names of the hidden pages, and
+ * the warnings of the reading.
+ */
 export interface DeckSlides {
 	readonly slides: readonly DeckPage[];
-	/** The slides folder or the multi-page file, as the options name it. */
+	/** The main file, the slides folder or the multi-page file, as the options name it. */
 	readonly source: string;
 	readonly hidden: readonly string[];
+	/** A warning for each slide file that the main file of the deck does not name. */
+	readonly warnings: readonly string[];
 }
 
 /** The size of a page of the assembled deck, and its name as the page writes it. */
@@ -142,28 +149,41 @@ export function deckOptions(
 		title: configSetting("title", given.title, config),
 		slidesDir: configSetting("slides-dir", given.slidesDir, config)!,
 		deck: configSetting("deck", given.deck, config)!,
+		main: configSetting("main", given.main, config)!,
 	};
 }
 
+/** The place of the slides of each kind of location, as the options name it. */
+const SOURCE_OF_KIND: Readonly<
+	Record<SlidesLocationKind, (options: DeckOptions) => string>
+> = {
+	[SlidesLocationKind.MAIN_FILE]: (options) => options.main,
+	[SlidesLocationKind.SECTION_FOLDER]: (options) => options.slidesDir,
+	[SlidesLocationKind.SINGLE_FILE]: (options) => options.deck,
+};
+
 /**
  * The pages that the deck presents and where they were read from. Pages whose name ends in
- * `-hide` are left out and listed. Raises `DeckError` for a deck that holds neither its slides
- * folder nor its multi-page file, and for a section file that the reading refuses.
+ * `-hide` are left out and listed. Raises `DeckError` for a deck that holds none of its main file,
+ * its slides folder and its multi-page file, and for a slide file or a section file that the
+ * reading refuses.
  */
 export function readDeckSlides(
 	project: string,
 	options: DeckOptions
 ): DeckSlides {
 	const folder = path.resolve(project);
-	const found = findSlidesLocation(folder, options.slidesDir, options.deck);
+	const found = findSlidesLocation(folder, options);
 	if (found === undefined) {
-		throw new DeckError(
-			`${folder} holds neither ${options.slidesDir}/ nor ${options.deck}. Run the command Set Up a Presentation in This Folder to start a presentation.`
-		);
+		throw new DeckError(noSlidesText(folder, options));
 	}
 	let pages: DeckPage[];
+	let warnings: string[] = [];
 	try {
 		pages = readLocationFiles(found).flatMap((file) => file.pages);
+		if (found.kind === SlidesLocationKind.MAIN_FILE) {
+			warnings = unlistedSlideFileWarnings(found.location);
+		}
 	} catch (error) {
 		if (error instanceof DeckError) {
 			throw new DeckError(`${found.location}: ${error.message}`);
@@ -172,8 +192,9 @@ export function readDeckSlides(
 	}
 	return {
 		slides: shownPages(pages),
-		source: found.isFolder ? options.slidesDir : options.deck,
+		source: SOURCE_OF_KIND[found.kind](options),
 		hidden: pages.filter(isHiddenPage).map((page) => page.pageName),
+		warnings,
 	};
 }
 

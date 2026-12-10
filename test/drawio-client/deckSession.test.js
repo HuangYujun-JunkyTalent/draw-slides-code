@@ -334,8 +334,9 @@ test("a reload of the webview receives the outline again, and the last editor of
 		first.client.received.map((outline) => outline.version),
 		[1, 1]
 	);
-	// The watchers of the section files, of the multi-page file and of the cache of the forms.
-	assert.equal(standIn.state().watchers.length, 3);
+	// The watchers of the section files, of the multi-page file, of the main file, of the slide
+	// files and of the cache of the forms.
+	assert.equal(standIn.state().watchers.length, 5);
 
 	first.panel.dispose();
 	assert.equal(standIn.state().watchers.some((watcher) => watcher.disposed), false);
@@ -442,6 +443,61 @@ test("a deck of one multi-page file is section 1", () => {
 		},
 	]);
 	assert.equal(client.received[0].currentFile, "slides.drawio.xml");
+});
+
+test("a deck of slide files gives each slide file of its main file as a file of the section of its heading, and the main file and its folder are watched", async () => {
+	standIn.resetState();
+	const deck = folderWith({
+		"package.json": "{}",
+		"slides.deck.txt": "# opening\ntitle\n\n# results\nplot\ntable\n",
+		"slides/title.drawio.xml": drawing(page("title-1")),
+		"slides/plot.drawio.xml": drawing(page("plot-1"), page("plot-2-hide")),
+		"slides/table.drawio.xml": drawing(page("table-1")),
+		"templates/slides.drawio.xml": drawing(page("layout-1")),
+	});
+	const sessions = new DeckSessions(() => {}, 0);
+	const plot = openEditor(sessions, deck, "slides/plot.drawio.xml");
+	const template = openEditor(sessions, deck, "templates/slides.drawio.xml");
+	plot.client.init();
+	template.client.init();
+	assert.deepEqual(plot.client.received[0].sections.map(({ revision, ...section }) => section), [
+		{ file: "slides/title.drawio.xml", number: 1, name: "opening", pages: [{ id: "title-1", name: "title-1" }] },
+		{
+			file: "slides/plot.drawio.xml",
+			number: 2,
+			name: "results",
+			pages: [
+				{ id: "plot-1", name: "plot-1" },
+				{ id: "plot-2-hide", name: "plot-2-hide" },
+			],
+		},
+		{ file: "slides/table.drawio.xml", number: 2, name: "results", pages: [{ id: "table-1", name: "table-1" }] },
+	]);
+	assert.equal(plot.client.received[0].currentFile, "slides/plot.drawio.xml");
+	assert.deepEqual(template.client.received, []);
+	assert.deepEqual(
+		standIn.state().watchers.map((watcher) => watcher.pattern.pattern),
+		["sections/*.drawio.xml", "slides.drawio.xml", "slides.deck.txt", "slides/*.drawio.xml", "build/slide-file-forms.json"]
+	);
+
+	const main = standIn.textDocument(path.join(deck, "slides.deck.txt"), "# opening\ntitle\ntable\n\n# results\nplot\n", true);
+	standIn.state().textDocuments.push(main);
+	standIn.fireDocumentEvent("change", { document: main, contentChanges: [] });
+	await settled();
+	assert.deepEqual(
+		plot.client.received[1].sections.map((section) => [section.file, section.number]),
+		[
+			["slides/title.drawio.xml", 1],
+			["slides/table.drawio.xml", 1],
+			["slides/plot.drawio.xml", 2],
+		]
+	);
+
+	fs.writeFileSync(path.join(deck, "slides/table.drawio.xml"), drawing(page("plot-3")));
+	standIn.state().watchers[3].fire("change", Uri.file(path.join(deck, "slides/table.drawio.xml")));
+	await settled();
+	assert.deepEqual(plot.client.received[2].sections, []);
+	assert.match(plot.client.received[2].problem, /^slides\/table\.drawio\.xml holds the page plot-3, of the slide plot/);
 });
 
 test("the editor loads each plain script of the slides before the plugins that use its globals, and each plugin of the folder once", () => {

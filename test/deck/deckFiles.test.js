@@ -230,7 +230,7 @@ test("a key of config that the deck cannot hold is refused with its reason", () 
 	);
 	assert.throws(
 		refusal({ color: "red" }),
-		/holds "color", which is none of title, slides-dir, deck/
+		/holds "color", which is none of title, slides-dir, deck, main/
 	);
 	assert.throws(
 		refusal({ title: 3 }),
@@ -243,32 +243,38 @@ test("a key of config that the deck cannot hold is refused with its reason", () 
 	);
 });
 
-test("the slides folder comes before the multi-page file, and a deck with neither has no location", () => {
+const PLACES = { main: "slides.deck.txt", slidesDir: "sections", deck: "slides.drawio.xml" };
+
+test("the main file comes before the slides folder, which comes before the multi-page file, and a deck with none has no location", () => {
+	const all = folderWith({
+		"slides.deck.txt": "",
+		"sections/1-a.drawio.xml": "",
+		"slides.drawio.xml": "",
+	});
+	assert.deepEqual(
+		{ ...files.findSlidesLocation(all, PLACES) },
+		{
+			location: path.join(all, "slides.deck.txt"),
+			kind: files.SlidesLocationKind.MAIN_FILE,
+		}
+	);
 	const both = folderWith({
 		"sections/1-a.drawio.xml": "",
 		"slides.drawio.xml": "",
 	});
 	assert.deepEqual(
-		{ ...files.findSlidesLocation(both, "sections", "slides.drawio.xml") },
+		{ ...files.findSlidesLocation(both, PLACES) },
 		{
 			location: path.join(both, "sections"),
-			isFolder: true,
+			kind: files.SlidesLocationKind.SECTION_FOLDER,
 		}
 	);
 	const single = folderWith({ "slides.drawio.xml": "" });
 	assert.equal(
-		files.findSlidesLocation(single, "sections", "slides.drawio.xml")
-			.isFolder,
-		false
+		files.findSlidesLocation(single, PLACES).kind,
+		files.SlidesLocationKind.SINGLE_FILE
 	);
-	assert.equal(
-		files.findSlidesLocation(
-			folderWith({}),
-			"sections",
-			"slides.drawio.xml"
-		),
-		undefined
-	);
+	assert.equal(files.findSlidesLocation(folderWith({}), PLACES), undefined);
 });
 
 test("a title reads from a name, and a name from a title", () => {
@@ -341,8 +347,11 @@ test("the section files read in the order of their numbers, an empty one with it
 			[names[3], 10, "end", ["thanks-1"]],
 		]
 	);
-	assert.deepEqual(files.slideFiles(folder, "sections", "slides.drawio.xml"), names);
-	assert.deepEqual(files.deckSlidesLocation(folder), { location: sections, isFolder: true });
+	assert.deepEqual(files.slideFiles(folder, PLACES), names);
+	assert.deepEqual(files.deckSlidesLocation(folder), {
+		location: sections,
+		kind: files.SlidesLocationKind.SECTION_FOLDER,
+	});
 	assert.deepEqual(
 		loadTsModule("deck/deckColorFiles.ts").deckSectionFiles(folder),
 		names
@@ -357,7 +366,10 @@ test("a multi-page file reads as section 1, and two section files of one number 
 	const single = folderWith({ "slides.drawio.xml": drawing(page("a-1"), page("b-1")) });
 	assert.deepEqual(
 		files
-			.readLocationFiles({ location: path.join(single, "slides.drawio.xml"), isFolder: false })
+			.readLocationFiles({
+				location: path.join(single, "slides.drawio.xml"),
+				kind: files.SlidesLocationKind.SINGLE_FILE,
+			})
 			.map((found) => [found.section, found.sectionName, found.pages.length]),
 		[[1, "slides", 2]]
 	);

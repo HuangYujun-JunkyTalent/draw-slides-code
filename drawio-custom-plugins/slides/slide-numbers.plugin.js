@@ -184,7 +184,8 @@ Draw.loadPlugin(function (ui) {
     }
 
     var entry = currentEntry();
-    var section = numbering.currentSection;
+    var section = (ui.currentPage != null && numbering.sectionsByPageId[ui.currentPage.getId()]) ||
+      numbering.currentSection;
     var result = {
       saved: entry != null,
       hidden: entry != null && entry.hidden,

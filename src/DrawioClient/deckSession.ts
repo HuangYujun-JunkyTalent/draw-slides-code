@@ -16,12 +16,21 @@
  * The slide plugins number the pages from the outline, and the editor sends back the place of its
  * current page, which the status bar shows while the editor is active, as `slideNumbers.ts` says.
  *
+ * In a deck of slide files, the outline holds each slide file that the main file names, as a
+ * section file of the section of its heading, so that several files follow one another under one
+ * section number, and the Slides list shows one heading per section. The editor of the main file
+ * holds every page of the deck in one drawing, so its outline gives each section once, with the
+ * main file as its file and as the current file, and every row of its Slides list is a row of the
+ * drawing. The drawing of that editor takes the place of the files on disk, as a document with
+ * unsaved changes does, through `DeckDrawings`.
+ *
  * One watch per deck folder reads the outline again after a save, after a section file is added,
  * renamed, deleted or changed outside VS Code, after a build writes the cache of the forms, after
- * a document of a section file is closed, and after each edit of a document of a section file.
- * The watch sends the outline
- * to each editor of a section file of the deck when the outline differs from the one sent before,
- * and at the event init of the editor, which a reload of the webview sends again.
+ * a document of a section file is closed, after each edit of a document of a section file, and
+ * after each change of the drawing of the editor of the main file. The watch sends the outline
+ * to each editor of a section file or of the main file of the deck when the outline differs from
+ * the one sent before, and at the event init of the editor, which a reload of the webview sends
+ * again.
  *
  * A click on a row of another section file in the Slides list reveals the editor of that file, or
  * opens one, and selects the page there. An editor that has not sent the event init yet, such as
@@ -41,13 +50,15 @@ import { DeckError } from "../deck/deckError";
 import { readTextFile } from "../deck/textFormats";
 import { filesOutOfForm, FORM_CACHE } from "../deck/slideFileForms";
 import {
-	configSetting,
+	configuredPlaces,
 	deckSlidesLocation,
 	isSectionFileName,
+	MAIN_SUFFIX,
 	readDeckConfigOrDefaults,
 	readLocationFiles,
 	readPagesOfText,
 	SlidesLocation,
+	SlidesLocationKind,
 	SUFFIX,
 	TextOf,
 } from "../deck/deckFiles";
@@ -247,6 +258,98 @@ function relativeToDeck(deckFolder: string, file: string): string {
 }
 
 /**
+ * The texts of a deck of slide files as the drawing of the editor of its main file holds them,
+ * unsaved changes included: the text of its main file and of each slide file of the drawing by
+ * its path, or the problem that stops the drawing from splitting into slide files.
+ */
+export type DeckDrawingTexts =
+	| { readonly texts: ReadonlyMap<string, string> }
+	| { readonly problem: string };
+
+/** The drawing of a deck of slide files that an editor of its main file holds. */
+export interface DeckDrawingSource {
+	/** The path of the main file. */
+	readonly mainFile: string;
+	/** The texts of the drawing, or undefined while it holds no unsaved change. */
+	unsavedTexts(): DeckDrawingTexts | undefined;
+}
+
+/**
+ * The drawings of the decks of slide files that the editors of their main files hold, whose texts
+ * the outline of a deck reads in the place of the files on disk, and whose changes give a new
+ * outline.
+ */
+export class DeckDrawings {
+	private readonly drawings = new Set<DeckDrawingSource>();
+	private readonly listeners = new Set<(mainFile: string) => void>();
+
+	/** Adds the drawing until the disposal that it returns. */
+	public add(drawing: DeckDrawingSource): { dispose(): void } {
+		this.drawings.add(drawing);
+		return {
+			dispose: () => {
+				this.drawings.delete(drawing);
+				this.changed(drawing);
+			},
+		};
+	}
+
+	/** Tells the watch of the deck of the drawing that its texts changed. */
+	public changed(drawing: DeckDrawingSource): void {
+		this.listeners.forEach((listener) => listener(drawing.mainFile));
+	}
+
+	/** Calls the listener with the path of the main file of each drawing that changes. */
+	public onDidChange(listener: (mainFile: string) => void): { dispose(): void } {
+		this.listeners.add(listener);
+		return { dispose: () => this.listeners.delete(listener) };
+	}
+
+	/** The unsaved texts of the drawing of the main file, or undefined without one. */
+	public unsavedTexts(mainFile: string): DeckDrawingTexts | undefined {
+		for (const drawing of this.drawings) {
+			if (drawing.mainFile === mainFile) {
+				const texts = drawing.unsavedTexts();
+				if (texts !== undefined) {
+					return texts;
+				}
+			}
+		}
+		return undefined;
+	}
+}
+
+/** The drawings of the decks of slide files of the window. */
+export const deckDrawings = new DeckDrawings();
+
+/**
+ * The outline that the editor of the main file of a deck of slide files receives: the slide files
+ * of each section joined into one section of its pages, with the main file, relative to the deck
+ * folder, as the file of every section and as the current file, so that every section is current.
+ */
+export function deckEditorOutline(
+	outline: Omit<DeckOutline, "currentFile">,
+	mainFile: string
+): DeckOutline {
+	const sections = new Array<DeckOutlineSection>();
+	const revisions = new Array<string[]>();
+	for (const section of outline.sections) {
+		const last = sections[sections.length - 1];
+		if (last !== undefined && last.number === section.number) {
+			last.pages = [...last.pages, ...section.pages];
+			revisions[revisions.length - 1].push(section.revision);
+		} else {
+			sections.push({ ...section, file: mainFile });
+			revisions.push([section.revision]);
+		}
+	}
+	sections.forEach((section, index) => {
+		section.revision = pagesRevision(revisions[index]);
+	});
+	return { ...outline, sections, currentFile: mainFile };
+}
+
+/**
  * The section files of the deck folder, in the order of their section numbers, each page with its
  * id, its name and the pages that it links to, or the problem that stops the deck from reading.
  * A text that `textOf` gives for a file, such as that of a document with unsaved changes, takes
@@ -293,18 +396,31 @@ export function readSavedDeck(deckFolder: string, textOf?: TextOf): SavedDeck {
 	}
 }
 
-/** Whether the file is a section file of the deck that reads its pages from the location. */
+/**
+ * Whether the file is a file of the pages of the deck that reads its pages from the location: a
+ * slide file of the folder of its main file, a section file of its slides folder, or its
+ * multi-page file.
+ */
 export function isSectionFileOf(
 	location: SlidesLocation | undefined,
 	file: string
 ): boolean {
-	if (location === undefined) {
-		return false;
-	}
-	return location.isFolder
-		? path.dirname(file) === location.location &&
+	switch (location?.kind) {
+		case undefined:
+			return false;
+		case SlidesLocationKind.MAIN_FILE:
+			return (
+				path.dirname(file) + MAIN_SUFFIX === location.location &&
 				isSectionFileName(path.basename(file))
-		: file === location.location;
+			);
+		case SlidesLocationKind.SECTION_FOLDER:
+			return (
+				path.dirname(file) === location.location &&
+				isSectionFileName(path.basename(file))
+			);
+		case SlidesLocationKind.SINGLE_FILE:
+			return file === location.location;
+	}
 }
 
 /** The sessions of the decks with an open drawing, one per deck folder. */
@@ -322,7 +438,8 @@ export class DeckSessions {
 	constructor(
 		private readonly log: (line: string) => void,
 		private readonly delay = OUTLINE_DELAY,
-		private readonly selectionTimeout = SELECTION_TIMEOUT
+		private readonly selectionTimeout = SELECTION_TIMEOUT,
+		private readonly drawings = deckDrawings
 	) {}
 
 	/**
@@ -347,7 +464,7 @@ export class DeckSessions {
 		const key = deckFolder.fsPath;
 		const watch =
 			this.watches.get(key) ??
-			new DeckOutlineWatch(key, this.log, this.delay);
+			new DeckOutlineWatch(key, this.log, this.delay, this.drawings);
 		this.watches.set(key, watch);
 		const editor: DeckEditor = {
 			file: drawing.fsPath,
@@ -524,15 +641,24 @@ class DeckOutlineWatch {
 	/** The problem last written into the log, so that the log names each problem once. */
 	private loggedProblem: string | undefined;
 
+	/** The path of the main file of the deck, which a deck of section files lacks. */
+	private readonly mainFile: string;
+
 	constructor(
 		private readonly deckFolder: string,
 		private readonly log: (line: string) => void,
-		private readonly delay: number
+		private readonly delay: number,
+		private readonly drawings: DeckDrawings
 	) {
-		const config = readDeckConfigOrDefaults(deckFolder);
+		const places = configuredPlaces(readDeckConfigOrDefaults(deckFolder));
+		this.mainFile = path.join(deckFolder, places.main);
 		const patterns = [
-			`${configSetting("slides-dir", undefined, config)}/*${SUFFIX}`,
-			configSetting("deck", undefined, config)!,
+			`${places.slidesDir}/*${SUFFIX}`,
+			places.deck,
+			places.main,
+			...(places.main.endsWith(MAIN_SUFFIX)
+				? [`${places.main.slice(0, -MAIN_SUFFIX.length)}/*${SUFFIX}`]
+				: []),
 			FORM_CACHE.split(path.sep).join("/"),
 		];
 		const watchers = patterns.map((pattern) => {
@@ -560,6 +686,11 @@ class DeckOutlineWatch {
 			}),
 			workspace.onDidChangeTextDocument(({ document }) => {
 				if (this.isSectionDocument(document)) {
+					this.schedule(true);
+				}
+			}),
+			drawings.onDidChange((mainFile) => {
+				if (mainFile === this.mainFile) {
 					this.schedule(true);
 				}
 			}),
@@ -610,10 +741,14 @@ class DeckOutlineWatch {
 		this.disposables.forEach((disposable) => disposable.dispose());
 	}
 
+	/** Whether the document is a file of the pages of the deck, or its main file. */
 	private isSectionDocument(document: TextDocument): boolean {
+		const location = this.saved?.location;
 		return (
 			document.uri.scheme === "file" &&
-			isSectionFileOf(this.saved?.location, document.uri.fsPath)
+			(isSectionFileOf(location, document.uri.fsPath) ||
+				(location?.kind === SlidesLocationKind.MAIN_FILE &&
+					document.uri.fsPath === location.location))
 		);
 	}
 
@@ -643,7 +778,19 @@ class DeckOutlineWatch {
 	} {
 		try {
 			if (this.isStale || this.saved === undefined) {
-				this.saved = readSavedDeck(this.deckFolder, unsavedText);
+				const drawing = this.drawings.unsavedTexts(this.mainFile);
+				this.saved =
+					drawing !== undefined && "problem" in drawing
+						? {
+								location: deckSlidesLocation(this.deckFolder),
+								sections: [],
+								outOfForm: [],
+								problem: drawing.problem,
+						  }
+						: readSavedDeck(
+								this.deckFolder,
+								(file) => drawing?.texts.get(file) ?? unsavedText(file)
+						  );
 				this.isStale = false;
 			}
 		} catch (error) {
@@ -682,19 +829,27 @@ class DeckOutlineWatch {
 		this.members.forEach((editor) => this.send(editor, outline));
 	}
 
-	/** Sends the outline to the editor when it listens and its drawing is a section file of the deck. */
+	/**
+	 * Sends the outline to the editor when it listens and its drawing is a section file of the deck,
+	 * or the outline of `deckEditorOutline` when its drawing is the main file of the deck.
+	 */
 	private send(
 		editor: DeckEditor,
 		outline: Omit<DeckOutline, "currentFile">
 	): void {
+		if (!editor.isListening) {
+			return;
+		}
+		const location = this.saved?.location;
+		const currentFile = relativeToDeck(this.deckFolder, editor.file);
 		if (
-			editor.isListening &&
-			isSectionFileOf(this.saved?.location, editor.file)
+			location?.kind === SlidesLocationKind.MAIN_FILE &&
+			editor.file === location.location
 		) {
-			editor.client.updateDeckOutline({
-				...outline,
-				currentFile: relativeToDeck(this.deckFolder, editor.file),
-			});
+			editor.client.updateDeckOutline(deckEditorOutline(outline, currentFile));
+			noteDeckOutline(editor.client);
+		} else if (isSectionFileOf(location, editor.file)) {
+			editor.client.updateDeckOutline({ ...outline, currentFile });
 			noteDeckOutline(editor.client);
 		}
 	}

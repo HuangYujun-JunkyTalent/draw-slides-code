@@ -2,12 +2,13 @@ import * as fs from "fs";
 import * as jsoncParser from "jsonc-parser";
 import * as path from "path";
 import {
-	configSetting,
+	configuredPlaces,
 	PACKAGE,
 	readDeckConfigOrDefaults,
-	SINGLE_FILE,
 	SLIDES_DIR,
 	SUFFIX,
+	SINGLE_FILE,
+	SlidesPlaces,
 } from "../../deck/deckFiles";
 import { DECK_SETTINGS as SETTINGS } from "../../deck/deckSettings";
 import {
@@ -52,13 +53,14 @@ export type DeckFolderSurvey =
 
 /**
  * The state of a folder.
- * A presentation is a folder that holds its slides, as a slides folder that holds a file ending in
- * .drawio.xml or as a multi-page file, under the names that the key `config` of its `package.json` gives or else
- * under the default names, as the build reads them.
+ * A presentation is a folder that holds its slides, as a main file of slide files, as a slides
+ * folder that holds a file ending in .drawio.xml or as a multi-page file, under the names that the
+ * key `config` of its `package.json` gives or else under the default names, as the build reads them.
  */
 export function surveyDeckFolder(folder: string): DeckFolderSurvey {
-	const { slidesDir, deck } = deckConfig(folder);
+	const { main, slidesDir, deck } = deckConfig(folder);
 	const holdsSlides =
+		isFile(path.join(folder, main)) ||
 		holdsSectionFiles(path.join(folder, slidesDir)) ||
 		isFile(path.join(folder, deck));
 	if (holdsSlides) {
@@ -147,12 +149,8 @@ export function firstSectionFile(folder: string): string | undefined {
 }
 
 /** Where the slides of the folder are, as the build reads `config`, or the default places. */
-function deckConfig(folder: string): { slidesDir: string; deck: string } {
-	const config = readDeckConfigOrDefaults(folder);
-	return {
-		slidesDir: configSetting("slides-dir", undefined, config) ?? SLIDES_DIR,
-		deck: configSetting("deck", undefined, config) ?? SINGLE_FILE,
-	};
+function deckConfig(folder: string): SlidesPlaces {
+	return configuredPlaces(readDeckConfigOrDefaults(folder));
 }
 
 function settingsLoadSlidePlugins(file: string): boolean {

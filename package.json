@@ -58,7 +58,7 @@
 	"capabilities": {
 		"untrustedWorkspaces": {
 			"supported": "limited",
-			"description": "In Restricted Mode, workspace settings cannot load custom libraries or plugins, change the Draw.io configuration, or change which Draw.io app the editor loads, and the commands that set up, build, watch, check, outline or normalize a presentation or convert its colors do not run.",
+			"description": "In Restricted Mode, workspace settings cannot load custom libraries or plugins, change the Draw.io configuration, or change which Draw.io app the editor loads, and the commands that set up, build, watch, check, outline, normalize, split or join a presentation or convert its colors do not run.",
 			"restrictedConfigurations": [
 				"drawSlidesCode.config",
 				"drawSlidesCode.customLibraries",
@@ -120,6 +120,16 @@
 					},
 					{
 						"filenamePattern": "*.drawio.xml"
+					}
+				],
+				"priority": "default"
+			},
+			{
+				"viewType": "drawSlidesCode.deckEditor",
+				"displayName": "DrawSlidesCode Deck",
+				"selector": [
+					{
+						"filenamePattern": "*.deck.txt"
 					}
 				],
 				"priority": "default"
@@ -228,6 +238,16 @@
 			{
 				"command": "drawSlidesCode.normalizeSections",
 				"title": "Normalize Section Files",
+				"category": "DrawSlidesCode"
+			},
+			{
+				"command": "drawSlidesCode.splitDeck",
+				"title": "Split the Presentation into Slide Files",
+				"category": "DrawSlidesCode"
+			},
+			{
+				"command": "drawSlidesCode.joinDeck",
+				"title": "Join the Slide Files into Section Files",
 				"category": "DrawSlidesCode"
 			},
 			{
