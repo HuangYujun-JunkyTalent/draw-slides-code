@@ -1,7 +1,9 @@
 # DrawSlidesCode: a fork of the Draw.io VS Code Integration that edits and builds slide decks drawn in draw.io
 
 This fork of [hediet/vscode-drawio](https://github.com/hediet/vscode-drawio), by Henning Dieterichs, edits slide decks drawn in draw.io and builds them into one HTML file and a PDF.
-A deck is a folder of draw.io files, one per section, whose slides are draw.io XML that version control tracks and an agent can edit.
+A deck is a folder of draw.io files, one per section or one per slide, whose slides are draw.io XML that version control tracks and an agent can edit.
+A deck of one file per slide keeps the order of its slides in a main file, `slides.deck.txt`, and names each slide file after its slide, such as `slides/point-wise-probability.drawio.xml`.
+A person or an agent then edits one slide in its own file.
 The HTML file presents the slides in a browser with their links, videos and interactive pages, and the PDF holds the same slides.
 The fork installs beside the original, because every command, editor, setting and context key carries the prefix `drawSlidesCode.` and the extension is `yujunhuang.drawslidescode`.
 The README of the original follows the sections of the fork, and its commands and settings read `drawSlidesCode.<name>` here in place of `hediet.vscode-drawio.<name>`.
@@ -28,6 +30,8 @@ The plugins play the videos and show the pages of the cells, style the lists of 
 They also draw the pictures named relative to the deck, and keep the page view and the saved files as the build expects.
 The plugins show the Slides list on the left of the editor, with the number, the title and a preview of each slide of the deck.
 A click on a slide of another section file in the list opens that file at the slide.
+The main file of a deck of slide files opens every slide in one editor, with the sections of the main file as headings of the list.
+A save there writes the slide files that changed, renames the file of a renamed slide and rewrites the main file after a move.
 The up and down arrow keys go to the row above or below, in the list and on the canvas while nothing is selected there.
 Cells copied on one slide paste onto another slide at the same place on the slide.
 While the mouse drags a rubber band of selection, the cells that the release would select have a blue outline, and the selected cells that it would drop a dashed red one.
