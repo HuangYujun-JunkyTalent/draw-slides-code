@@ -61,16 +61,28 @@ function waitForPaste(editorPage, name) {
 
 const KEY = process.platform === "darwin" ? "Meta" : "Control";
 
+/**
+ * Presses the shortcut of the key with Ctrl, or Cmd on macOS, and waits until draw.io has taken
+ * away the hidden input that it shows for the shortcut. The editor shows the input when Ctrl or Cmd
+ * goes down and takes it away in a timer after the key goes up, and ignores a shortcut that comes
+ * before the timer has run, as a person never types, so a shortcut pressed at once after another
+ * would be lost.
+ */
+async function pressShortcut(editorPage, key) {
+	await editorPage.keyboard.press(`${KEY}+${key}`);
+	await editorPage.waitForFunction(() => window.testUi.clipboardElt.parentNode == null);
+}
+
 test("the keys paste a box copied on another slide at its own coordinates, with the pointer over the canvas, and twice in a row", async (t) => {
 	await run(t, async (editorPage) => {
 		await selectPage(editorPage, "intro-1");
 		await selectBox(editorPage, "intro-1");
 		await pointAtCanvas(editorPage);
-		await editorPage.keyboard.press(`${KEY}+c`);
+		await pressShortcut(editorPage, "c");
 
 		await selectPage(editorPage, "summary-1");
 		await pointAtCanvas(editorPage);
-		await editorPage.keyboard.press(`${KEY}+v`);
+		await pressShortcut(editorPage, "v");
 		await waitForPaste(editorPage, "summary-1");
 		const [pasted] = await selectedGeometries(editorPage);
 		assert.deepEqual({ x: pasted.x, y: pasted.y }, { x: 300, y: 400 });
@@ -78,7 +90,7 @@ test("the keys paste a box copied on another slide at its own coordinates, with 
 		// A paste on a third slide is again in place, also after the paste above.
 		await selectPage(editorPage, "table-1");
 		await pointAtCanvas(editorPage);
-		await editorPage.keyboard.press(`${KEY}+v`);
+		await pressShortcut(editorPage, "v");
 		await waitForPaste(editorPage, "table-1");
 		const [again] = await selectedGeometries(editorPage);
 		assert.deepEqual({ x: again.x, y: again.y }, { x: 300, y: 400 });
@@ -104,8 +116,8 @@ test("a paste onto the slide of the copy keeps the paste at the pointer of draw.
 		await selectPage(editorPage, "intro-1");
 		await selectBox(editorPage, "intro-1");
 		await pointAtCanvas(editorPage);
-		await editorPage.keyboard.press(`${KEY}+c`);
-		await editorPage.keyboard.press(`${KEY}+v`);
+		await pressShortcut(editorPage, "c");
+		await pressShortcut(editorPage, "v");
 		await waitForPaste(editorPage, "intro-1");
 		const [pasted] = await selectedGeometries(editorPage);
 		assert.notDeepEqual({ x: pasted.x, y: pasted.y }, { x: 300, y: 400 });
