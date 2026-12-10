@@ -89,6 +89,7 @@ export const SLIDE_PLUGINS = [
 	"undo-history.plugin.js",
 	"slide-navigator.plugin.js",
 	"insert-slide.plugin.js",
+	"paste-in-place.plugin.js",
 	"media-bar.js",
 	"media.plugin.js",
 ];

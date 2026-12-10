@@ -798,6 +798,8 @@ With `drawSlidesCode.slides` on, the extension loads the plugins in its folder `
 - `slide-navigator.plugin.js` shows the Slides list, as the section on the Slides list above says.
 - `insert-slide.plugin.js` adds *Insert slide* to the menus *Insert* and *Pages*, with one entry per page of each template, as the paragraph after the list styles says.
   The plugin gives the menu of a slide in the Slides list the same layouts for *Insert slide after*.
+- `paste-in-place.plugin.js` pastes cells copied or cut on another slide at the coordinates that they had there, wherever the mouse pointer is, so a shape keeps its place on the slide.
+  A paste onto the slide of the copy, a second paste onto the same slide and *Paste here* of the context menu keep the paste of draw.io, at the pointer or one grid step further.
 - `deck-files.js` gives the plugins that read a file of the presentation, such as a video or a picture, the address of the file in the editor.
 - `media-bar.js` holds the bars of controls of a video and of a page, which `media.plugin.js` uses and the HTML file shares.
 - `media.plugin.js` plays the video of a shape with the property `video` and shows the page of a shape with the property `html`, inside the shape, as the HTML file shows them.

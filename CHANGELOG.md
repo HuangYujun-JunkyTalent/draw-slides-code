@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A right click on a row of the selection opens a menu of *Duplicate selected rows*, *Hide selected rows*, *Show selected rows* and *Delete selected rows*.
   Each item does to every selected row what the item of that row does, in one edit of the undo history.
 - The up and down arrow keys on the canvas, while no cell is selected, select the page of the row above or below in the Slides list, where draw.io scrolled the page.
+- Cells copied or cut on one slide paste onto another slide at the coordinates that they had on their slide, wherever the mouse pointer is, through the plugin `paste-in-place.plugin.js`.
+  A paste onto the slide of the copy, a second paste onto the same slide and *Paste here* keep the paste of draw.io.
 - While a label is edited, the tab Text of the Format panel holds the sections Deck colors and Deck styles right after the section Font.
   A style and the buttons Fill and Line give the cell of the label a style or a color, and a swatch and Font color the selected text, without ending the edit.
 - The setting `drawSlidesCode.undoHistorySize`, 200 by default and at least 10, gives the number of edits that the undo history of the editor keeps, and the editor follows a change of it without a reload.
