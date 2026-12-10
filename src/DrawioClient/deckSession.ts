@@ -90,6 +90,7 @@ export const SLIDE_PLUGINS = [
 	"slide-navigator.plugin.js",
 	"insert-slide.plugin.js",
 	"paste-in-place.plugin.js",
+	"selection-preview.plugin.js",
 	"media-bar.js",
 	"media.plugin.js",
 ];

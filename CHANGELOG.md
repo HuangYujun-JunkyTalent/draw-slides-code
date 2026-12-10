@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The up and down arrow keys on the canvas, while no cell is selected, select the page of the row above or below in the Slides list, where draw.io scrolled the page.
 - Cells copied or cut on one slide paste onto another slide at the coordinates that they had on their slide, wherever the mouse pointer is, through the plugin `paste-in-place.plugin.js`.
   A paste onto the slide of the copy, a second paste onto the same slide and *Paste here* keep the paste of draw.io.
+- While the mouse drags a rubber band of selection over the canvas, the cells that the release would select have a blue outline, and the selected cells that it would take out of the selection a dashed red outline, through the plugin `selection-preview.plugin.js`.
+  Without Alt, a cell that the rubber band touches and does not contain has a dashed orange rectangle on the box that the rubber band has to contain to select it, such as the bounding box of a rotated shape.
+  The outlines follow Alt and the keys of a toggle, Shift, Ctrl and Cmd, and go away at the release and at Escape.
 - While a label is edited, the tab Text of the Format panel holds the sections Deck colors and Deck styles right after the section Font.
   A style and the buttons Fill and Line give the cell of the label a style or a color, and a swatch and Font color the selected text, without ending the edit.
 - The setting `drawSlidesCode.undoHistorySize`, 200 by default and at least 10, gives the number of edits that the undo history of the editor keeps, and the editor follows a change of it without a reload.

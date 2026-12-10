@@ -804,6 +804,11 @@ With `drawSlidesCode.slides` on, the extension loads the plugins in its folder `
   The plugin gives the menu of a slide in the Slides list the same layouts for *Insert slide after*.
 - `paste-in-place.plugin.js` pastes cells copied or cut on another slide at the coordinates that they had there, wherever the mouse pointer is, so a shape keeps its place on the slide.
   A paste onto the slide of the copy, a second paste onto the same slide and *Paste here* of the context menu keep the paste of draw.io, at the pointer or one grid step further.
+- `selection-preview.plugin.js` shows, while the mouse drags a rubber band of selection over the canvas, which cells the release of the mouse would select.
+  A cell that the release adds to the selection or keeps in it has a blue outline, and a selected cell that the release takes out of the selection has a dashed red outline.
+  Without Alt, the release selects the cells whose box lies inside the rubber band, so a cell that the rubber band touches and does not contain has a dashed orange rectangle with a light orange tint on that box.
+  The box is the bounds of a shape, the bounding box of a rotated shape, or the box of the points of a connector, and the rubber band has to reach its edges to select the cell.
+  The outlines follow Alt, which turns to the cells that the rubber band touches, and Shift, Ctrl or Cmd, which add the cells of the rubber band to the selection or take them out of it, also when the key goes down or up without a move of the mouse.
 - `deck-files.js` gives the plugins that read a file of the presentation, such as a video or a picture, the address of the file in the editor.
 - `media-bar.js` holds the bars of controls of a video and of a page, which `media.plugin.js` uses and the HTML file shares.
 - `media.plugin.js` plays the video of a shape with the property `video` and shows the page of a shape with the property `html`, inside the shape, as the HTML file shows them.
