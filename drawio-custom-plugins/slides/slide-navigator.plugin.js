@@ -134,6 +134,9 @@ Draw.loadPlugin(function (ui) {
   var otherPages = {};
   var otherAsked = {};
   var imageCache = {};
+  // The pictures of the deck at the sizes of the previews, by address and size, oldest first.
+  var smallPictures = new Map();
+  var SMALL_PICTURES_KEPT = 200;
   var settingsVersion = 0;
   var lastChange = 0;
   var isDrawing = false;
@@ -1946,6 +1949,119 @@ Draw.loadPlugin(function (ui) {
     return svg;
   }
 
+  // The address of the folder of the deck, under which deck-pictures.plugin.js gives the pictures
+  // their addresses, or null.
+  function deckPrefix() {
+    var folders = window.mediaPluginDeckFolders || [];
+
+    return (folders.length > 0 && typeof deckFileAddress == 'function') ?
+      deckFileAddress(folders[0], '') : null;
+  }
+
+  // The picture of the address as a data URI of a PNG of the size, or null when it does not load in
+  // 10 seconds or cannot be read.  The picture keeps its own proportions, which the SVG fits into
+  // its box as before.
+  function smallPicture(address, width, height, done) {
+    var key = address + '\u0000' + width + 'x' + height;
+    var known = smallPictures.get(key);
+
+    if (known != null) {
+      // The picture used last is the one kept longest.
+      smallPictures.delete(key);
+      smallPictures.set(key, known);
+      done(known);
+
+      return;
+    }
+
+    var image = new Image();
+    var isSettled = false;
+    var settle = function (url) {
+      if (!isSettled) {
+        isSettled = true;
+        window.clearTimeout(timer);
+        image.onload = image.onerror = null;
+
+        if (url != null) {
+          smallPictures.set(key, url);
+
+          if (smallPictures.size > SMALL_PICTURES_KEPT) {
+            smallPictures.delete(smallPictures.keys().next().value);
+          }
+        }
+
+        done(url);
+      }
+    };
+    var timer = window.setTimeout(function () {
+      settle(null);
+    }, 10000);
+
+    image.crossOrigin = 'anonymous';
+    image.onload = function () {
+      try {
+        var natural = {width: image.naturalWidth || width, height: image.naturalHeight || height};
+        var factor = Math.min(1, Math.max(width / natural.width, height / natural.height));
+        var canvas = document.createElement('canvas');
+
+        canvas.width = Math.max(1, Math.round(natural.width * factor));
+        canvas.height = Math.max(1, Math.round(natural.height * factor));
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+        settle(canvas.toDataURL('image/png'));
+      } catch (error) {
+        settle(null);
+      }
+    };
+    image.onerror = function () {
+      settle(null);
+    };
+    image.src = address;
+  }
+
+  // Writes each picture of the deck into the SVG as a data URI at the size that the preview shows
+  // it, and calls done.  convertImages of draw.io would load a picture of the deck through the proxy
+  // of draw.io, which the webview of VS Code lacks, because the pictures have another origin than
+  // the page there, and it would keep every picture at its full size.  A picture that fails keeps its
+  // address, and the preview shows it blank.
+  function shrinkDeckPictures(svg, done) {
+    var prefix = deckPrefix();
+    var images = Array.prototype.slice.call(svg.getElementsByTagName('image'));
+    var scale = PREVIEW_WIDTH / (parseFloat(svg.getAttribute('width')) || PREVIEW_WIDTH);
+    // A little more than the pixels of the preview, so that a picture stays sharp.
+    var detail = 1.5 * scale;
+    var next = function () {
+      var image = images.shift();
+
+      if (image == null) {
+        done(svg);
+
+        return;
+      }
+
+      var address = image.getAttribute('xlink:href') || image.getAttribute('href');
+      var width = Math.ceil((parseFloat(image.getAttribute('width')) || 0) * detail);
+      var height = Math.ceil((parseFloat(image.getAttribute('height')) || 0) * detail);
+
+      if (prefix == null || address == null || address.substring(0, prefix.length) != prefix ||
+          width < 1 || height < 1) {
+        next();
+
+        return;
+      }
+
+      smallPicture(address, width, height, function (url) {
+        if (url != null) {
+          image.removeAttribute('href');
+          image.setAttributeNS(mxConstants.NS_XLINK, 'xlink:href', url);
+        }
+
+        next();
+      });
+    };
+
+    next();
+  }
+
   function rasterize(svg, done) {
     var width = parseFloat(svg.getAttribute('width')) || 1;
     var height = parseFloat(svg.getAttribute('height')) || 1;
@@ -2086,22 +2202,30 @@ Draw.loadPlugin(function (ui) {
         detach();
       }
 
+      var convert = function (shrunk) {
+        try {
+          ui.editor.convertImages(shrunk, function (converted) {
+            try {
+              rasterize(converted, function (url) {
+                if (!isSettled) {
+                  isSettled = true;
+                  previews[key] = {digest: digest, url: url};
+                  settleOtherPreview(entry, key, savedAtStart);
+                  showPreview(entry);
+                  done();
+                }
+              });
+            } catch (error) {
+              fail(error);
+            }
+          }, imageCache);
+        } catch (error) {
+          fail(error);
+        }
+      };
+
       try {
-        ui.editor.convertImages(svg, function (converted) {
-          try {
-            rasterize(converted, function (url) {
-              if (!isSettled) {
-                isSettled = true;
-                previews[key] = {digest: digest, url: url};
-                settleOtherPreview(entry, key, savedAtStart);
-                showPreview(entry);
-                done();
-              }
-            });
-          } catch (error) {
-            fail(error);
-          }
-        }, imageCache);
+        shrinkDeckPictures(svg, convert);
       } catch (error) {
         fail(error);
       }

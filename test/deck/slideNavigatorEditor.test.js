@@ -7,7 +7,9 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
-const { page, drawing } = require("./deckHelpers");
+const fs = require("node:fs");
+const path = require("node:path");
+const { page, drawing, extensionRoot } = require("./deckHelpers");
 const { serveEditor, openerBridge, editorAddress, slidePlugins, loadEditor } = require("./editorServer");
 const { startBrowser, browserFor } = require("./testBrowser");
 
@@ -335,7 +337,7 @@ test("in the theme kennedy, the tab Slides of the pane on the left lists the pag
 	});
 });
 
-test("the previews draw detached copies of the pages, so a page never shown stays undecoded and the file keeps an empty page", async (t) => {
+test("the previews draw detached copies of the pages, so a page never shown stays undecoded and the file keeps an empty page, with the pictures of the deck drawn small", async (t) => {
 	await withEditor(t, "kennedy", async (editorPage, baseUrl) => {
 		const file = drawing(
 			page("first-1", cells("first-1")),
@@ -346,8 +348,18 @@ test("the previews draw detached copies of the pages, so a page never shown stay
 					'<mxGeometry x="100" y="100" width="400" height="300" as="geometry" /></mxCell>'
 			)
 		);
+		// The deck serves its picture, a PNG of 128 by 128 pixels, and the test records each request.
+		const pictureRequests = [];
+		await editorPage.route(`${baseUrl}/deck/**`, (route) => {
+			pictureRequests.push(route.request().url());
+			return route.fulfill({
+				contentType: "image/png",
+				body: fs.readFileSync(path.join(extensionRoot, "docs", "logo.drawio.png")),
+			});
+		});
 		await editorPage.evaluate(() => {
-			// The test records the SVG of each preview before its pictures are written as data.
+			// The test records the SVG of each preview after the pictures of the deck are written as
+			// data and before draw.io converts the other images.
 			window.previewSvgs = [];
 			const editor = window.testUi.editor;
 			const convertImages = editor.convertImages;
@@ -371,11 +383,22 @@ test("the previews draw detached copies of the pages, so a page never shown stay
 		assert.match(before, /<diagram id="empty-1" name="empty-1" \/>/);
 		assert.equal(await editorPage.evaluate(() => window.autosaves), autosaves);
 
-		// The hook of deck-pictures.plugin.js gives the picture of the preview its address in the deck.
-		const pictureSvg = (await editorPage.evaluate(() => window.previewSvgs)).find((svg) =>
-			svg.includes("plot.png")
-		);
-		assert.ok(pictureSvg.includes(`${baseUrl}/deck/assets/plot.png`));
+		// The hook of deck-pictures.plugin.js gives the picture of the preview its address in the deck,
+		// and the preview draws the picture as data at the size that it shows, smaller than the file.
+		// The temporary graph of the preview loads the picture as well, as it draws its cells.
+		assert.ok(pictureRequests.length > 0);
+		assert.ok(pictureRequests.every((url) => url == `${baseUrl}/deck/assets/plot.png`));
+		const pictureSize = await editorPage.evaluate(async () => {
+			const xml = window.previewSvgs.find((each) => each.includes("<image"));
+			const svg = mxUtils.parseXml(xml).documentElement;
+			const href = svg.getElementsByTagName("image")[0].getAttribute("xlink:href");
+			const image = new Image();
+			image.src = href;
+			await image.decode();
+			return { isData: href.startsWith("data:image/png"), width: image.naturalWidth };
+		});
+		assert.ok(pictureSize.isData);
+		assert.ok(pictureSize.width > 0 && pictureSize.width < 128, `width ${pictureSize.width}`);
 		assert.match(before, /image=assets\/plot\.png;/);
 
 		// A drawing that receives no outline shows its rows alone, with neither numbers nor a section.
@@ -383,6 +406,45 @@ test("the previews draw detached copies of the pages, so a page never shown stay
 			["slide", "", "First"],
 			["slide", "", "Empty"],
 			["slide", "", "Picture"],
+		]);
+	});
+});
+
+test("the preview of a slide with content past its edge has the size of one slide, as the page of the editor shows", async (t) => {
+	await withEditor(t, "kennedy", async (editorPage) => {
+		await editorPage.evaluate(() => {
+			window.previewSvgs = [];
+			const editor = window.testUi.editor;
+			const convertImages = editor.convertImages;
+			editor.convertImages = function (svg) {
+				window.previewSvgs.push(mxUtils.getXml(svg));
+				return convertImages.apply(this, arguments);
+			};
+		});
+		// The box of the second page reaches past the right and the bottom edge of its slide.
+		await load(
+			editorPage,
+			drawing(
+				page("first-1", cells("first-1")),
+				page(
+					"past-1",
+					'<mxCell id="past" value="past" style="rounded=0;" vertex="1" parent="1">' +
+						'<mxGeometry x="1500" y="900" width="800" height="400" as="geometry" /></mxCell>'
+				)
+			)
+		);
+		await previewsDrawn(editorPage);
+
+		const sizes = await editorPage.evaluate(() =>
+			window.previewSvgs.map((xml) => {
+				const svg = mxUtils.parseXml(xml).documentElement;
+				return [svg.getAttribute("width"), svg.getAttribute("height")];
+			})
+		);
+		assert.equal(sizes.length, 2);
+		assert.deepEqual(sizes, [
+			["1920px", "1080px"],
+			["1920px", "1080px"],
 		]);
 	});
 });
