@@ -88,8 +88,8 @@ The section on VS Code of `docs/presentations.md` says which videos the editor p
 3. Take a screenshot of each slide with a video or a link, and look at it.
 4. Press the key Right through every page, and check that the label at the bottom left reaches the last slide.
    The label reads the number of the last slide over the total, from the counts that the build prints, `N slides on P pages, and B backup slides on Q pages`.
-   Without a backup section the label reads `<total>/<total>`, and with one `<last>/<total>-<total with backup>`.
-   When the last slide has steps, `-<step>` follows the number of the slide, such as `3-2/3`, or `50-2/45-59` with a backup section.
+   Without backup slides the label reads `<total>/<total>`, and with them `<last>/<total>-<total with backup>`.
+   When the last slide has steps, `-<step>` follows the number of the slide, such as `3-2/3`, or `50-2/45-59` with backup slides.
    The number of presses before the label stops changing is the number of pages less one.
 5. Say in the reply that the check ran in Chromium, and name the browser in which the user presents when the user has named one.
 

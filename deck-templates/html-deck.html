@@ -55,9 +55,13 @@ foreignObject > .cell-video, foreignObject > .cell-embed { position: static; dis
 
 #outline { position: fixed; top: 0; bottom: 0; left: 0; width: min(420px, 85vw); overflow-y: auto;
   background: rgba(255, 255, 255, 0.97); box-shadow: 2px 0 16px rgba(0, 0, 0, 0.25);
-  transform: translateX(-105%); transition: transform 0.2s ease; z-index: 3;
+  transform: translateX(-105%); transition: transform 0.2s ease; z-index: 4;
   font-size: 17px; line-height: 1.35; padding: 18px 0 40px; box-sizing: border-box; }
 #outline.open { transform: none; }
+/* The layer under the open outline takes a click on the slide, over a video or an embedded page
+   as well, and closes the outline. */
+#outline-scrim { position: fixed; inset: 0; z-index: 3; display: none; }
+#outline.open ~ #outline-scrim { display: block; }
 #outline h1 { font-size: 20px; margin: 0 20px 14px; }
 #outline ol { list-style: none; margin: 0; padding: 0; }
 #outline a { display: block; color: #1a1a1a; text-decoration: none; padding: 3px 20px; }
@@ -71,12 +75,14 @@ foreignObject > .cell-video, foreignObject > .cell-embed { position: static; dis
 #bar { position: fixed; left: 12px; bottom: 12px; display: flex; gap: 6px; align-items: center;
   z-index: 2; opacity: 0; transition: opacity 0.3s ease; font: 15px/1 Helvetica, Arial, sans-serif; }
 #bar.shown, #bar:hover { opacity: 1; }
+/* While the outline is open, the bar stays shown right of it, so its button closes the outline. */
+#outline.open ~ #bar { left: calc(min(420px, 85vw) + 12px); z-index: 5; opacity: 1; }
 #bar button, #bar span { background: rgba(0, 0, 0, 0.65); color: #fff; border: 0; border-radius: 4px;
   padding: 7px 10px; font: inherit; }
 #bar button { cursor: pointer; }
 
 @media print {
-  #bar, #outline { display: none; }
+  #bar, #outline, #outline-scrim { display: none; }
 }
 </style>
 </head>
@@ -84,6 +90,7 @@ foreignObject > .cell-video, foreignObject > .cell-embed { position: static; dis
 <div id="viewport"><div id="stage"></div></div>
 <div id="bars"></div>
 <nav id="outline" aria-label="Outline"></nav>
+<div id="outline-scrim"></div>
 <div id="bar">
   <button id="outline-button" title="Outline (O)">&#9776;</button>
   <button id="previous-button" title="Previous page (Left)">&#8592;</button>
@@ -655,6 +662,7 @@ foreignObject > .cell-video, foreignObject > .cell-embed { position: static; dis
   outline.addEventListener('click', event => {
     if (event.target.closest('a')) toggleOutline(false);
   });
+  document.getElementById('outline-scrim').addEventListener('click', () => toggleOutline(false));
   document.getElementById('outline-button').addEventListener('click', () =>
     toggleOutline(!outline.classList.contains('open')));
   document.getElementById('previous-button').addEventListener('click', () => show(current - 1));

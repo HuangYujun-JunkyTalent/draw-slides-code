@@ -74,6 +74,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The previews of the Slides list show the pictures of the deck, such as `image=assets/plot.png`, which they left blank in VS Code.
   draw.io sent each picture through a proxy that the webview lacks, because the pictures have another origin than the page there.
   A preview now draws each picture at the size that it shows, about 1.5 times its pixels, and keeps at most 200 such small copies, where draw.io kept every picture at its full size for the session.
+- A deck in one file, `slides.drawio.xml`, leaves its backup slides out of the total of the slides, from a shown page whose slide name contains `backup-slides`, such as `section-backup-slides-1`, to the end of the file.
+  Only the name of a section file marked the backup slides before, so every slide of a deck in one file counted.
+  The build, the numbers of the editor, the status bar and the outline of `npm run outline` read the backup slides alike, and a page marks them in a deck of section files as well.
+- A second click on the button ☰ of the HTML file, or a click on the slide, closes the open outline, where the outline covered the button and a click on the slide left it open.
+  The bar of the buttons stays shown right of the open outline.
 - The preview of a slide with content past its edge has the size of one slide, where it covered the content with pages and showed the slide shrunk into a corner.
 
 ## yujunhuang.drawslidescode [0.3.0]

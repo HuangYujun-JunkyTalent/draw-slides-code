@@ -104,6 +104,33 @@ test("a deck builds into its SVGs, its HTML file and its PDF, and a second build
 	);
 });
 
+test("the outline of the HTML file closes at a second click on its button and at a click on the slide", async (t) => {
+	const launched = await browserFor(t, startBrowser());
+	if (!launched) {
+		return;
+	}
+	const folder = smallDeck();
+	const reporter = { onLine: () => {}, onWarning: () => {} };
+	const result = await build.buildDeckHtml({ project: folder, extensionRoot, reporter });
+	const tab = await launched.newPage({ viewport: { width: 1280, height: 720 } });
+	await tab.goto(require("node:url").pathToFileURL(result.htmlFile).href);
+	const isOpen = () => tab.evaluate(() => document.getElementById("outline").classList.contains("open"));
+	const button = tab.locator("#outline-button");
+
+	await button.click();
+	assert.equal(await isOpen(), true);
+	await button.click();
+	assert.equal(await isOpen(), false);
+
+	await button.click();
+	assert.equal(await isOpen(), true);
+	const before = await tab.evaluate(() => location.hash);
+	await tab.mouse.click(1000, 360);
+	assert.equal(await isOpen(), false);
+	assert.equal(await tab.evaluate(() => location.hash), before, "the click on the slide only closes the outline");
+	await tab.close();
+});
+
 test("a build whose signal is aborted stops with BuildCancelled", async (t) => {
 	if (!(await browserFor(t, browserStarts))) {
 		return;

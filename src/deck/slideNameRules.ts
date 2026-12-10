@@ -18,6 +18,10 @@ export interface SlideNameRules {
 	shownName(pageName: string): string;
 	hiddenName(pageName: string): string;
 	isBackupSection(sectionName: string): boolean;
+	backupFlags(
+		sectionNames: readonly string[],
+		slideNames: readonly string[]
+	): boolean[];
 	slideStarts(slideNames: readonly string[]): boolean[];
 	numberSlides(slideNames: readonly string[]): {
 		numbers: number[];
@@ -53,11 +57,12 @@ export interface SlideNameRules {
 
 /** The numbers of a whole deck, as `numberDeck` gives them. */
 export interface NumberedDeck {
-	/** The number of slides outside the backup sections. */
+	/** The number of slides that are no backup slides. */
 	readonly total: number;
 	/** The number of slides with the backup slides. */
 	readonly everything: number;
 	readonly sections: readonly {
+		/** Whether the name of the section makes all its pages backup slides. */
 		readonly backup: boolean;
 		readonly pages: readonly NumberedPage[];
 	}[];
@@ -70,6 +75,7 @@ export interface NumberedPage {
 	readonly slideName: string;
 	readonly step: number;
 	readonly hidden: boolean;
+	/** Whether the shown page is a backup slide, false on a hidden page. */
 	readonly backup: boolean;
 	readonly number: number | null;
 	readonly labels: NumberLabels | null;

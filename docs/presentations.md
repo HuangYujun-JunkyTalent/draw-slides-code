@@ -225,7 +225,7 @@ A slide whose steps run on from the section file before keeps them under its row
 A page whose name ends in `-hide` is a row without a number whose preview is faded under a gray title, such as `Reset metrics example (hidden)`.
 The pages of a hidden slide after its first one, a hidden page between two steps of a slide, and a hidden page of its slide name after its last step, such as `plot-3-hide` after `plot-2`, are indented as steps.
 The triangle of the slide hides them with its steps.
-A backup section heads its slides as the other sections do, and its slides carry the numbers past the total.
+A backup section heads its slides as the other sections do, and the backup slides carry the numbers past the total.
 
 The rows of the section file in the editor follow its page tabs.
 A click on a row selects its page, as a click on its page tab does, and the up and down arrow keys select the page of the row above or below while the list has the focus.
@@ -432,7 +432,10 @@ The table points to the place of each part of a slide, and the sections below sa
 
 A text cell whose value holds `%slide%` gets the number of the slide, and `%slides%` gets the number of slides.
 The number cell of the template holds `%slide%/%slides%`, so the slide shows `45/61`.
-The number of slides leaves out the slides of a section file whose name contains `backup-slides`, such as `7-backup-slides.drawio.xml`.
+The number of slides leaves out the backup slides.
+The backup slides are the slides of a section file whose name contains `backup-slides`, such as `7-backup-slides.drawio.xml`.
+In any file, a shown page whose slide name contains `backup-slides`, such as the divider `section-backup-slides-1`, starts the backup slides, which run to the end of its file, so a deck in the one file `slides.drawio.xml` marks them by that page.
+A hidden page, whose name ends in `-hide`, starts none.
 Those slides go on with the numbers past the total, and their `%slides%` adds the total with the backup slides, so after 40 slides and 14 backup slides the first backup slide shows `41/40-54`.
 
 The editor of a section file draws the numbers in place of the tokens, as the build would number the deck saved on disk, so the number cell reads `45/61` on screen as well.
@@ -729,6 +732,7 @@ The page of the HTML file takes these keys:
 
 The address of a page is its slide number, `#12`, and `#12.3` or `#12-3` is the third step of slide 12, so a link to the HTML file may open at a slide.
 A move of the mouse shows a bar at the bottom left with the same commands, and the number of the page as the slides number theirs: `12-3/45` for the third step of slide 12, with the step only for a slide in steps, and `50/45-59` for a backup slide, after 45 slides and 14 backup slides.
+While the outline is open, the bar stays shown right of it, and a click on its button ☰ or on the slide closes the outline, the click on the slide doing nothing else.
 The HTML file loads the font STIX Two Text from Google Fonts, so a computer offline shows the text in another serif face where the font is not installed.
 
 The table of keys above is the one place that gives them, and `onKey` of `deck-templates/html-deck.html` handles them.

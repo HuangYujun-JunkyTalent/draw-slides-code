@@ -5,10 +5,11 @@
 // a page named point-wise-probability-2 shows step 2 of the slide point-wise-probability, and a
 // name that ends in no -<step> is step 1.  Pages that follow one another under one name are one
 // slide with one number, also when the steps run on into the next section file.  A page whose name
-// ends in -hide takes no number.  A section file whose name contains backup-slides holds backup
-// slides, which go on with the numbers and stay out of the total: in a deck of 40 slides and 14
-// backup slides, %slide%/%slides% reads 20/40 on a slide of the talk and 41/40-54 on the first
-// backup slide.
+// ends in -hide takes no number.  The backup slides are the pages of a section file whose name
+// contains backup-slides, and the shown pages of any file from a page whose slide name contains
+// backup-slides on, such as section-backup-slides-1 in a deck of one file.  They go on with the
+// numbers and stay out of the total: in a deck of 40 slides and 14 backup slides,
+// %slide%/%slides% reads 20/40 on a slide of the talk and 41/40-54 on the first backup slide.
 //
 // The build of the extension, src/deck/deckFiles.ts and src/deck/deckAssembly.ts, bundles this file
 // through require, numbers the slides of the HTML file and of the PDF with these rules, and warns
@@ -59,6 +60,24 @@ function slideNameRules() {
   // Whether the section file holds backup slides, its name containing backup-slides.
   function isBackupSection(sectionName) {
     return sectionName.indexOf(BACKUP) >= 0;
+  }
+
+  // Whether each shown page is a backup slide, given the section name and the slide name of each
+  // shown page of the whole deck in order: its section name contains backup-slides, or the slide
+  // name of the page or of a page before it in the same section contains backup-slides.  The pages
+  // of one section follow one another, so a new section name ends the backup slides of a page.
+  function backupFlags(sectionNames, slideNames) {
+    var backup = false;
+
+    return slideNames.map(function (name, index) {
+      if (index == 0 || sectionNames[index] != sectionNames[index - 1]) {
+        backup = isBackupSection(sectionNames[index]);
+      }
+
+      backup = backup || name.indexOf(BACKUP) >= 0;
+
+      return backup;
+    });
   }
 
   // Whether each page starts a slide, given the slide names of the shown pages of the whole deck in
@@ -136,7 +155,7 @@ function slideNameRules() {
     });
   }
 
-  // The number of slides outside the backup sections, given the slide number of each shown page and
+  // The number of slides that are no backup slides, given the slide number of each shown page and
   // whether the page is a backup slide, which is the total that the deck shows.
   function mainTotal(numbers, backupFlags) {
     var seen = {};
@@ -179,12 +198,15 @@ function slideNameRules() {
   // The numbers of a whole deck, given its sections in order, each with its name and its pages in
   // the order of their tabs, and each page with its name and, when it has one, its id.  The result
   // holds total and everything, the totals without and with the backup slides, and the sections in
-  // the same order, each with backup and its pages.  Each page holds its id, its name, its slide
-  // name and the step of its name, read from its shownName, and hidden.  A shown page also holds its number, its labels, whether
-  // it starts its slide, and its place among the shown pages of its slide, stepIndex of stepCount.
-  // A hidden page holds null in place of the number and the labels.
+  // the same order, each with backup, whether its name makes it a backup section, and its pages.
+  // Each page holds its id, its name, its slide name and the step of its name, read from its
+  // shownName, and hidden.  A shown page also holds backup, as backupFlags gives it, its number, its
+  // labels, whether it starts its slide, and its place among the shown pages of its slide,
+  // stepIndex of stepCount.  A hidden page holds false in backup and null in place of the number
+  // and the labels.
   function numberDeck(sections) {
     var shown = [];
+    var shownSections = [];
     var numbered = sections.map(function (section) {
       var backup = isBackupSection(section.name);
 
@@ -198,7 +220,7 @@ function slideNameRules() {
             slideName: split.name,
             step: split.step,
             hidden: isHidden(page.name),
-            backup: backup,
+            backup: false,
             number: null,
             labels: null,
             starts: false,
@@ -208,6 +230,7 @@ function slideNameRules() {
 
           if (!entry.hidden) {
             shown.push(entry);
+            shownSections.push(section.name);
           }
 
           return entry;
@@ -219,12 +242,12 @@ function slideNameRules() {
     });
     var numbers = numberSlides(slideNames);
     var starts = slideStarts(slideNames);
-    var total = mainTotal(numbers.numbers, shown.map(function (entry) {
-      return entry.backup;
-    }));
+    var backups = backupFlags(shownSections, slideNames);
+    var total = mainTotal(numbers.numbers, backups);
     var counts = {};
 
     shown.forEach(function (entry, index) {
+      entry.backup = backups[index];
       entry.number = numbers.numbers[index];
       entry.labels = numberLabels(entry.number, total, numbers.total, entry.backup);
       entry.starts = starts[index];
@@ -244,6 +267,7 @@ function slideNameRules() {
     shownName: shownName,
     hiddenName: hiddenName,
     isBackupSection: isBackupSection,
+    backupFlags: backupFlags,
     slideStarts: slideStarts,
     numberSlides: numberSlides,
     repeatedNames: repeatedNames,

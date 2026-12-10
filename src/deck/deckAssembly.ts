@@ -22,7 +22,7 @@ import {
 	deckOutline,
 	DeckPage,
 	findSlidesLocation,
-	isBackupPage,
+	backupPages,
 	isHiddenPage,
 	mainTotal,
 	numberSlides,
@@ -365,6 +365,7 @@ export function assembleDeck(
 	}
 	const { numbers, total: everything } = numberSlides(slides);
 	const total = mainTotal(slides);
+	const backups = backupPages(slides);
 	const warnings = slideNameWarnings(slides);
 	const body = new Array<string>();
 	const pages = new Array<AssembledPage>();
@@ -401,7 +402,7 @@ export function assembleDeck(
 				numbers[index],
 				total,
 				everything,
-				isBackupPage(slide)
+				backups[index]
 			)
 		);
 		const pictured = withPagePictures(numbered, inputs.pictures, where);
