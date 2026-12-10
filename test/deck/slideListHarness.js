@@ -2,7 +2,7 @@
 // history, in the draw.io editor of the submodule, driven headless through the browser of the
 // build, which the tests of the drag, of the menu of a row and of the undo history share: the
 // example deck, the start of the browser and of the editor, the load of a file and of an outline,
-// and the state of the pages, of the rows and of the dialogs.
+// the state of the pages, of the rows and of the dialogs, and a selection of several rows.
 const assert = require("node:assert/strict");
 const { loadTsModule } = require("../loadTsModule");
 const { page, drawing } = require("./deckHelpers");
@@ -214,6 +214,27 @@ async function pressInDialog(editorPage, label) {
 	await editorPage.waitForFunction(() => document.querySelector(".geDialog") === null);
 }
 
+/** The page ids of the selected rows of the list, and of the rows tinted as a selection of several rows. */
+function selection(editorPage) {
+	return editorPage.evaluate(() => {
+		const idsOf = (selector) => [...document.querySelectorAll(selector)].map((row) => row.getAttribute("data-page-id"));
+		return {
+			selected: idsOf('.slide-nav-row[aria-selected="true"]'),
+			tinted: idsOf(".slide-nav-row.slide-nav-selected"),
+		};
+	});
+}
+
+/** Clicks the row of the first id, and the rows of the other ids with Ctrl, which selects all of them. */
+async function selectRows(editorPage, first, ...others) {
+	await rowOf(editorPage, first).scrollIntoViewIfNeeded();
+	await rowOf(editorPage, first).click();
+	for (const id of others) {
+		await rowOf(editorPage, id).scrollIntoViewIfNeeded();
+		await rowOf(editorPage, id).click({ modifiers: ["Control"] });
+	}
+}
+
 module.exports = {
 	LIST_PLUGIN_NAMES,
 	LIST_PLUGINS,
@@ -235,4 +256,6 @@ module.exports = {
 	rowOf,
 	dialog,
 	pressInDialog,
+	selection,
+	selectRows,
 };

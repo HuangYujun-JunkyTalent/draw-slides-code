@@ -675,3 +675,151 @@ test("the editor loads the script as a plain script whose global function finds 
 		outcome(dropAt(EXAMPLE, "table-1", 5, "right"))
 	);
 });
+
+/** The ids of the pages after the moves of a change, each as movePages of draw.io runs it. */
+function idsAfterMoves(deck, change) {
+	let ids = deck.sections[deck.current].pages.map((page) => page.id);
+	for (const { start, end, index } of change.moves) {
+		const moved = ids.slice(start, end + 1);
+		const rest = [...ids.slice(0, start), ...ids.slice(end + 1)];
+		ids = [...rest.slice(0, index), ...moved, ...rest.slice(index)];
+	}
+	return ids;
+}
+
+test("the blocks of selected rows come in the order of the drawing, without the rows that a selected slide carries", () => {
+	assert.deepEqual(
+		moves.rowBlocks(EXAMPLE, ["summary-1", "plot-3", "aside-1-hide", "plot-1", "missing"]).map((block) => [block.id, block.kind, block.start, block.end]),
+		[
+			["plot-1", "slide", 1, 4],
+			["summary-1", "slide", 7, 7],
+		]
+	);
+	assert.deepEqual(
+		moves.rowBlocks(EXAMPLE, ["plot-3", "plot-2"]).map((block) => [block.id, block.kind]),
+		[
+			["plot-2", "step"],
+			["plot-3", "step"],
+		]
+	);
+});
+
+test("Delete, Hide, Show and Duplicate of several selected rows act on each row, and on one row give the change of its own item", () => {
+	assert.deepEqual(
+		{ ...outcome(moves.deleteRows(EXAMPLE, ["table-1", "intro-1"])), removals: moves.deleteRows(EXAMPLE, ["table-1", "intro-1"]).removals },
+		{
+			names: ["plot-1", "plot-2", "aside-1-hide", "plot-3", "summary-1"],
+			renames: [],
+			warnings: [],
+			removals: ["intro-1", "table-1", "table-2"],
+		}
+	);
+	assert.deepEqual(outcome(moves.hideRows(EXAMPLE, ["intro-1", "plot-3", "aside-1-hide"])), {
+		names: ["intro-1-hide", "plot-1", "plot-2", "aside-1-hide", "plot-3-hide", "table-1", "table-2", "summary-1"],
+		renames: ["intro-1>intro-1-hide", "plot-3>plot-3-hide"],
+		warnings: [],
+	});
+	assert.equal(moves.hideRows(EXAMPLE, ["aside-1-hide"]), null);
+	assert.equal(moves.showRows(EXAMPLE, ["intro-1", "plot-1"]), null);
+	const hidden = deckOf([["1-a", ["intro-1-hide", "plot-1", "aside-1-hide", "summary-1"]]]);
+	assert.deepEqual(outcome(moves.showRows(hidden, ["intro-1-hide", "aside-1-hide", "plot-1"])), {
+		names: ["intro-1", "plot-1", "aside-1", "summary-1"],
+		renames: ["intro-1-hide>intro-1", "aside-1-hide>aside-1"],
+		warnings: [],
+	});
+
+	const duplicated = moves.duplicateRows(EXAMPLE, ["table-1", "intro-1", "plot-2"]);
+	assert.deepEqual(outcome(duplicated), {
+		names: ["intro-1", "intro-new-1", "plot-1", "plot-2", "plot-3", "aside-1-hide", "plot-4", "table-1", "table-2", "table-new-1", "table-new-2", "summary-1"],
+		renames: ["plot-3>plot-4"],
+		warnings: [],
+	});
+	assert.deepEqual(duplicated.copies, [
+		{ index: 1, name: "intro-new-1", copyOf: "intro-1" },
+		{ index: 4, name: "plot-3", copyOf: "plot-2" },
+		{ index: 9, name: "table-new-1", copyOf: "table-1" },
+		{ index: 10, name: "table-new-2", copyOf: "table-2" },
+	]);
+	assert.deepEqual(duplicated.select, { index: 1 });
+
+	const one = [
+		["deleteRows", "deleteSlide", "table-1"],
+		["deleteRows", "deleteStep", "plot-3"],
+		["hideRows", "hideSlide", "table-1"],
+		["hideRows", "hideStep", "plot-2"],
+		["showRows", "showPage", "aside-1-hide"],
+		["duplicateRows", "duplicateSlide", "table-1"],
+		["duplicateRows", "duplicateStep", "plot-2"],
+		["duplicateRows", "duplicatePage", "aside-1-hide"],
+	];
+	for (const [several, single, id] of one) {
+		assert.deepEqual(moves[several](EXAMPLE, [id]), moves[single](EXAMPLE, id), `${several} of ${id}`);
+	}
+});
+
+test("Delete of several selected rows gives nothing when they hold every page of the file, and names the links to the pages it removes", () => {
+	const two = deckOf([["1-a", ["intro-1", "plot-1"]]]);
+	assert.equal(moves.deleteRows(two, ["intro-1", "plot-1"]), null);
+	const linked = {
+		...EXAMPLE,
+		links: [{ target: "table-1", page: "summary-1", file: null, pageId: "summary-1" }],
+	};
+	assert.deepEqual(outcome(moves.deleteRows(linked, ["intro-1", "table-1"])).warnings, ["links"]);
+	assert.deepEqual(outcome(moves.deleteRows(linked, ["summary-1", "table-1"])).warnings, []);
+});
+
+test("a drop of several selected rows puts their pages at the place in the order of the drawing, with moves of draw.io that give that order", () => {
+	const rows = [
+		// intro and table as slides after summary.
+		[["intro-1", "table-1"], 8, "left", "2 rows as slides after Summary", ["plot-1", "plot-2", "aside-1-hide", "plot-3", "summary-1", "intro-1", "table-1", "table-2"]],
+		// intro and table as slides between plot and summary.
+		[["table-1", "intro-1"], 7, "left", "2 rows as slides after Plot", ["plot-1", "plot-2", "aside-1-hide", "plot-3", "intro-1", "table-1", "table-2", "summary-1"]],
+		// intro and summary as steps of table, after table-2.
+		[["intro-1", "summary-1"], 7, "right", "2 rows as steps of Table", ["plot-1", "plot-2", "aside-1-hide", "plot-3", "table-1", "table-2", "table-3", "table-4"]],
+		// The steps plot-2 and plot-3 as one new slide, first.
+		[["plot-2", "plot-3"], 0, "left", "2 rows as slides, first", ["plot-new-1", "plot-new-2", "intro-1", "plot-1", "aside-1-hide", "table-1", "table-2", "summary-1"]],
+	];
+	for (const [ids, gap, side, label, names] of rows) {
+		const place = moves.placeAtRows(EXAMPLE, ids, gap, side);
+		assert.equal(place.label, label, label);
+		const name = place.needsName ? moves.newSlideName(EXAMPLE, "plot") : null;
+		const change = moves.dropRows(EXAMPLE, ids, place, name);
+		assert.deepEqual(change.pages.map((page) => page.name), names, label);
+		assert.deepEqual(idsAfterMoves(EXAMPLE, change), change.pages.map((page) => page.id), label);
+		assert.deepEqual(change.select, { id: ids[0] }, label);
+	}
+
+	const stepPlace = moves.placeAtRows(EXAMPLE, ["intro-1", "summary-1"], 7, "right");
+	assert.deepEqual(stepPlace.slideIds, ["table-1", "table-2"]);
+	assert.deepEqual(moves.dropRows(EXAMPLE, ["intro-1", "summary-1"], stepPlace, null).warnings.map((warning) => warning.kind), ["disappears", "disappears"]);
+});
+
+test("a drop of several selected rows gives no place inside a selected row or where nothing changes, and its selected steps need the name of a new slide at a slide place", () => {
+	assert.equal(moves.placeAtRows(EXAMPLE, ["plot-1", "summary-1"], 3, "left"), null);
+	assert.equal(moves.placeAtRows(EXAMPLE, ["intro-1", "plot-1"], 0, "left"), null);
+	assert.equal(moves.placeAtRows(EXAMPLE, ["intro-1", "plot-1"], 5, "left"), null);
+
+	const place = moves.placeAtRows(EXAMPLE, ["plot-3", "table-1"], 8, "left");
+	assert.deepEqual([place.level, place.needsName], ["slide", true]);
+	assert.equal(moves.dropRows(EXAMPLE, ["plot-3", "table-1"], place, null), null);
+	assert.deepEqual(moves.dropRows(EXAMPLE, ["plot-3", "table-1"], place, "extra").pages.map((page) => page.name), [
+		"intro-1", "plot-1", "plot-2", "aside-1-hide", "summary-1", "extra-1", "table-1", "table-2",
+	]);
+
+	const one = moves.placeAtRows(EXAMPLE, ["table-1"], 1, "left");
+	assert.deepEqual(one, moves.placeAt(EXAMPLE, "table-1", 1, "left"));
+	assert.deepEqual(moves.dropRows(EXAMPLE, ["table-1"], one, null), moves.drop(EXAMPLE, "table-1", one, null));
+});
+
+test("in a drawing without an outline, a drop of several selected rows moves their pages without renames, and Hide and Show of them give nothing", () => {
+	const template = deckOf([["", ["title-1", "title-and-body-1", "two-columns-1"]]], 0, { plain: true });
+	const place = moves.placeAtRows(template, ["title-1", "title-and-body-1"], 3, "right");
+	assert.deepEqual([place.level, place.needsName], ["slide", false]);
+	assert.deepEqual(outcome(moves.dropRows(template, ["title-1", "title-and-body-1"], place, null)), {
+		names: ["two-columns-1", "title-1", "title-and-body-1"],
+		renames: [],
+		warnings: [],
+	});
+	assert.equal(moves.hideRows(template, ["title-1", "two-columns-1"]), null);
+	assert.equal(moves.showRows(template, ["title-1", "two-columns-1"]), null);
+});

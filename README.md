@@ -30,6 +30,7 @@ The plugins show the Slides list on the left of the editor, with the number, the
 A click on a slide of another section file in the list opens that file at the slide.
 A row of the section file in the editor drags to another place in the list, as a slide or as a step of another slide, and the pages take the names of the new order.
 A right click on a row opens a menu of the operations on its slide, its step or its page, such as *Duplicate slide*, *Rename slide…*, *Hide slide* and *Delete slide*.
+A click with Ctrl, Cmd or Shift selects several rows, which drag together and whose menu duplicates, hides, shows or deletes every selected row.
 A switch of pages is no step of the undo history, and Undo first shows the page of the edit that it takes back.
 The text of the file changes only at an edit, so VS Code marks the file as having unsaved changes from an edit on, never after a look at a page, and clears the mark after an undo back to the file on disk.
 The letter M of git compares the saved file with its commit, so only a save changes it, as the guide says.

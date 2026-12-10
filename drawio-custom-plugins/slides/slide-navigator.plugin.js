@@ -32,6 +32,15 @@
 // current page.  The keys up and down select the page of the row above or below while the list
 // has the focus.
 //
+// The rows of the drawing also form a selection of several rows, as the slide navigators of
+// Keynote and PowerPoint do.  A click with Ctrl or Cmd adds a row to the selection or takes it out,
+// a click with Shift selects the rows from the row clicked last without Shift to the row clicked,
+// and Shift with the key up or down extends the selection by the row above or below.  The page of
+// the row clicked or reached is the current page, whose row the selection always holds, so a click
+// on a page tab or an undo that shows a page outside the selection selects its row alone.  The rows
+// of a selection of several rows are tinted, and the row of the current page keeps its frame.  The
+// gray rows of the other section files take no part in a selection.
+//
 // A row of the drawing drags to another place among the rows of the drawing, and moves its pages
 // there: a slide carries its steps and the hidden pages between them, and a step or a hidden page
 // carries its own page.  The height of the pointer picks the gap above or below the row under it,
@@ -44,10 +53,18 @@
 // name of its new slide in a dialog, and a drop with a warning, such as a slide name that
 // disappears, asks first in a dialog with Move and Cancel.  The drop is one edit of the undo
 // history, which shows the moved page.  The rows of the drawing alone drag and take a drop, and
-// they drag only when slide-moves.js has loaded.
+// they drag only when slide-moves.js has loaded.  A row of a selection of several rows drags every
+// selected row, and the drop puts their pages at the place in the order of the list, as
+// placeAtRows() and dropRows() of slide-moves.js give them: as slides in the left half, where the
+// selected steps become one new slide whose name a dialog asks, and as steps of the slide of the
+// place in the right half.  A label such as "3 rows as slides after Intro" names the place.
 //
 // A right click on a row opens a menu of the operations on its slide, its step or its page, and
-// selects the page of a row of the drawing first.  The key ContextMenu and Shift and F10 open the
+// selects the row of the drawing alone and its page first.  A right click on a row of a selection
+// of several rows keeps the selection and opens the menu of the selection instead, whose items
+// Duplicate selected rows, Hide selected rows, Show selected rows and Delete selected rows act on
+// every selected row, as duplicateRows(), hideRows(), showRows() and deleteRows() of
+// slide-moves.js give the change, each in one edit of the undo history.  The key ContextMenu and Shift and F10 open the
 // menu of the current row while the list has the focus.  A slide offers Insert slide after, with
 // the layouts of the templates that insert-slide.plugin.js gives through its global function
 // drawSlidesCodeAddSlideMenu, and Duplicate slide, Rename slide, Hide slide, Move up, Move down,
@@ -165,13 +182,18 @@ Draw.loadPlugin(function (ui) {
   var SCROLL_STEP = 8;
   // The tint of the half of the list and of the rows of a slide that a drop joins.
   var DROP_TINT = 'color-mix(in srgb, var(--slide-nav-current) 14%, transparent)';
-  // The drag in progress: the id of the dragged page, its row, the signature of the pages and the
-  // deck at its start, and the places found for each gap and half.
+  // The drag in progress: the id of the dragged page, the ids of the pages of the dragged rows, that
+  // id first, its row and the rows of the others, the signature of the pages and the deck at its
+  // start, and the places found for each gap and half.
   var drag = null;
   // Whether the rows changed during a drag, so that they are built again once the drag ends.
   var isRenderDeferred = false;
   // The entries of the rows shown, by the key of each entry, the gray rows included.
   var entriesByKey = {};
+  // The page ids of the selected rows of the drawing, in the order of their selection, which hold
+  // the row of the current page, and the row from which a click with Shift selects.
+  var selectedIds = [];
+  var anchorId = null;
 
   function numbering() {
     return typeof deckNumbering == 'function' ? deckNumbering() : null;
@@ -207,6 +229,10 @@ Draw.loadPlugin(function (ui) {
         ' border: 2px solid transparent; border-radius: 4px; cursor: pointer; user-select: none; }',
       '.slide-nav-row:hover { background-color: light-dark(var(--highlight-color), var(--dark-highlight-color)); }',
       '.slide-nav-row.slide-nav-current { border-color: var(--slide-nav-current); }',
+      // The rows of a selection of several rows are tinted, and the row of the current page keeps
+      // its frame.
+      '.slide-nav-row.slide-nav-selected, .slide-nav-row.slide-nav-selected:hover {' +
+        ' background-color: color-mix(in srgb, var(--slide-nav-current) 22%, transparent); }',
       '.slide-nav-step { margin-left: 20px; }',
       '.slide-nav-toggle { flex: none; width: 14px; text-align: center; color: gray; }',
       '.slide-nav-number { flex: none; width: 24px; padding-right: 4px; text-align: right; }',
@@ -288,6 +314,7 @@ Draw.loadPlugin(function (ui) {
   list.setAttribute('tabindex', '0');
   list.setAttribute('role', 'listbox');
   list.setAttribute('aria-label', 'Slides');
+  list.setAttribute('aria-multiselectable', 'true');
   panel.appendChild(header);
   panel.appendChild(dropHint);
   panel.appendChild(list);
@@ -645,11 +672,15 @@ Draw.loadPlugin(function (ui) {
       body.appendChild(title);
     }
 
-    row.addEventListener('click', function () {
+    row.addEventListener('click', function (evt) {
       if (isOther) {
         openSlide(entry);
+      } else if (evt.shiftKey) {
+        selectRange(entry);
+      } else if (evt.ctrlKey || evt.metaKey) {
+        toggleSelected(entry);
       } else {
-        selectEntry(entry);
+        selectOnly(entry);
       }
     });
 
@@ -783,28 +814,76 @@ Draw.loadPlugin(function (ui) {
     return null;
   }
 
+  // The page id of the row that shows the entry: its own row, or the row of its slide while its
+  // steps are collapsed, or null.
+  function rowIdOf(entry) {
+    if (entry == null) {
+      return null;
+    }
+
+    if (rowsById[entry.id] != null) {
+      return entry.id;
+    }
+
+    return entry.slide != null && rowsById[entry.slide.id] != null ? entry.slide.id : null;
+  }
+
+  // Keeps the selected rows that still show, and selects the row of the current page alone when the
+  // selection does not hold it, such as after a click on a page tab or a deletion.
+  function settleSelection() {
+    var currentId = rowIdOf(currentEntry());
+
+    selectedIds = selectedIds.filter(function (id, index) {
+      return rowsById[id] != null && selectedIds.indexOf(id) == index;
+    });
+
+    if (currentId != null && selectedIds.indexOf(currentId) < 0) {
+      selectedIds = [currentId];
+    }
+
+    if (selectedIds.indexOf(anchorId) < 0) {
+      anchorId = currentId;
+    }
+  }
+
+  // The page ids of the selected rows in the order of the list, the row given first, for the drag
+  // and the menu of that row.
+  function selectionFrom(id) {
+    var ids = entries.filter(function (entry) {
+      return selectedIds.indexOf(entry.id) >= 0 && entry.id != id;
+    }).map(function (entry) {
+      return entry.id;
+    });
+
+    return [id].concat(ids);
+  }
+
+  // Whether the row of the page id belongs to a selection of several rows.
+  function isInSelection(id) {
+    return selectedIds.length > 1 && selectedIds.indexOf(id) >= 0;
+  }
+
   // Frames the row of the current page, or the row of its slide while its steps are collapsed,
-  // and scrolls the list to it.
+  // tints the rows of a selection of several rows, and scrolls the list to the current row.
   function markCurrent(scroll) {
     var entry = currentEntry();
 
+    settleSelection();
     Object.keys(rowsById).forEach(function (id) {
+      var isSelected = selectedIds.indexOf(id) >= 0;
+
       rowsById[id].classList.remove('slide-nav-current');
-      rowsById[id].setAttribute('aria-selected', 'false');
+      rowsById[id].classList.toggle('slide-nav-selected', isSelected && selectedIds.length > 1);
+      rowsById[id].setAttribute('aria-selected', String(isSelected));
     });
 
-    if (entry == null) {
-      return;
-    }
-
-    var row = rowsById[entry.id] || (entry.slide != null ? rowsById[entry.slide.id] : null);
+    var row = rowsById[rowIdOf(entry)];
 
     if (row == null) {
       return;
     }
 
     row.classList.add('slide-nav-current');
-    row.setAttribute('aria-selected', 'true');
 
     if (scroll) {
       var top = row.offsetTop;
@@ -822,6 +901,60 @@ Draw.loadPlugin(function (ui) {
     if (entry.page != ui.currentPage && (ui.pages || []).indexOf(entry.page) >= 0) {
       ui.selectPage(entry.page);
     }
+  }
+
+  // Selects the row of the entry alone and its page, as a click without a key does.
+  function selectOnly(entry) {
+    selectedIds = [entry.id];
+    anchorId = entry.id;
+    selectEntry(entry);
+    markCurrent(false);
+  }
+
+  // Adds the row of the entry to the selection and selects its page, or takes it out of a selection
+  // of several rows and selects the page of the row selected last, as a click with Ctrl or Cmd does.
+  function toggleSelected(entry) {
+    var index = selectedIds.indexOf(entry.id);
+
+    if (index < 0) {
+      selectedIds.push(entry.id);
+      anchorId = entry.id;
+      selectEntry(entry);
+    } else if (selectedIds.length > 1) {
+      selectedIds.splice(index, 1);
+      anchorId = selectedIds[selectedIds.length - 1];
+
+      if (rowIdOf(currentEntry()) == entry.id) {
+        selectEntry(entryById(anchorId));
+      }
+    }
+
+    markCurrent(false);
+  }
+
+  // Selects the rows shown from the row of the anchor to the row of the entry, and the page of the
+  // entry, as a click with Shift does.  Without an anchor among the rows shown, the row of the entry
+  // alone is selected.
+  function selectRange(entry) {
+    var shown = entries.filter(function (each) {
+      return rowsById[each.id] != null;
+    });
+    var from = shown.findIndex(function (each) {
+      return each.id == anchorId;
+    });
+    var to = shown.indexOf(entry);
+
+    if (from < 0 || to < 0) {
+      selectOnly(entry);
+
+      return;
+    }
+
+    selectedIds = shown.slice(Math.min(from, to), Math.max(from, to) + 1).map(function (each) {
+      return each.id;
+    });
+    selectEntry(entry);
+    markCurrent(false);
   }
 
   // Selects the page that the extension asked for, once the drawing has loaded its file: the page
@@ -882,8 +1015,10 @@ Draw.loadPlugin(function (ui) {
 
     var next = shown[index + (evt.key == 'ArrowUp' ? -1 : 1)];
 
-    if (next != null) {
-      selectEntry(next);
+    if (next != null && evt.shiftKey) {
+      selectRange(next);
+    } else if (next != null) {
+      selectOnly(next);
     }
 
     evt.preventDefault();
@@ -1024,7 +1159,8 @@ Draw.loadPlugin(function (ui) {
     var key = found.gap + side;
 
     if (!(key in drag.places)) {
-      drag.places[key] = moves.placeAt(drag.deck, drag.id, found.gap, side);
+      drag.places[key] = drag.ids.length > 1 ? moves.placeAtRows(drag.deck, drag.ids, found.gap, side) :
+        moves.placeAt(drag.deck, drag.id, found.gap, side);
     }
 
     return drag.places[key] != null ? {place: drag.places[key], y: found.y} : null;
@@ -1163,7 +1299,9 @@ Draw.loadPlugin(function (ui) {
     }
 
     drag.row.removeEventListener('dragend', endDrag);
-    drag.row.classList.remove('slide-nav-dragged');
+    drag.rows.forEach(function (row) {
+      row.classList.remove('slide-nav-dragged');
+    });
     OUTSIDE_EVENTS.forEach(function (name) {
       document.removeEventListener(name, stopOutsideList, true);
     });
@@ -1418,6 +1556,48 @@ Draw.loadPlugin(function (ui) {
     } : null, (named.warning != null) ? named.warning(deck, block) : null);
   }
 
+  // The drop of the rows of the page ids at the place of placeAtRows, after the dialog of the name of
+  // the new slide of the selected steps when the place asks for one.  One row drops through dropRow.
+  function dropSelectedRows(ids, place, expected) {
+    if (ids.length == 1) {
+      dropRow(ids[0], place, expected);
+
+      return;
+    }
+
+    var run = function (deck, name) {
+      return moves.dropRows(deck, ids, place, name);
+    };
+
+    if (!place.needsName) {
+      runChange(function (deck) {
+        return run(deck, null);
+      }, expected, 'Move');
+
+      return;
+    }
+
+    var deck = currentDeck();
+    var step = moves.rowBlocks(deck, ids).filter(function (block) {
+      return block.kind == 'step';
+    })[0];
+
+    if (step == null || signature() != expected) {
+      ui.alert(CHANGED_PAGES);
+
+      return;
+    }
+
+    askSlideName(NAMED_CHANGES.splitSlide.title, 'Move', moves.newSlideName(deck, step.slideName),
+      function (name) {
+        runChange(function (deckNow) {
+          return run(deckNow, name);
+        }, expected, 'Move');
+      }, function (name) {
+        return run(currentDeck(), name) != null;
+      }, 'The selected steps become one new slide of this name.');
+  }
+
   // The drop of the row of the page at the place, after the dialog of the name of a new slide when
   // the place asks for one.
   function dropRow(id, place, expected) {
@@ -1457,11 +1637,18 @@ Draw.loadPlugin(function (ui) {
       evt.stopPropagation();
       evt.dataTransfer.effectAllowed = 'move';
       evt.dataTransfer.setData(DRAG_TYPE, entry.id);
-      drag = {id: entry.id, row: evt.target, signature: signature(), deck: currentDeck(),
-        places: {}};
+
+      // A row of a selection of several rows drags the selected rows, and another row drags itself.
+      var ids = isInSelection(entry.id) ? selectionFrom(entry.id) : [entry.id];
+
+      drag = {id: entry.id, ids: ids, row: evt.target, rows: ids.map(function (id) {
+        return rowsById[id];
+      }).filter(Boolean), signature: signature(), deck: currentDeck(), places: {}};
       // The row gets the end of the drag even after a drop has taken it out of the list.
       drag.row.addEventListener('dragend', endDrag);
-      drag.row.classList.add('slide-nav-dragged');
+      drag.rows.forEach(function (row) {
+        row.classList.add('slide-nav-dragged');
+      });
       OUTSIDE_EVENTS.forEach(function (name) {
         document.addEventListener(name, stopOutsideList, true);
       });
@@ -1523,7 +1710,7 @@ Draw.loadPlugin(function (ui) {
       endDrag();
 
       if (found != null) {
-        dropRow(dropped.id, found.place, dropped.signature);
+        dropSelectedRows(dropped.ids, found.place, dropped.signature);
       }
     });
   }
@@ -1619,6 +1806,37 @@ Draw.loadPlugin(function (ui) {
       {label: 'Delete hidden step', change: 'deletePage', button: 'Delete'}
     ]
   };
+
+  // The items of the menu of a row of a selection of several rows, each with its label, the function
+  // of slideMoves() that gives its change for the page ids of the selected rows, the label of the
+  // button of its dialogs, whether it renames pages, and whether it removes or hides pages.
+  var SELECTION_ITEMS = [
+    {label: 'Duplicate selected rows', change: 'duplicateRows', button: 'Duplicate', renames: false},
+    {label: 'Hide selected rows', change: 'hideRows', button: 'Hide', renames: true, linked: true},
+    {label: 'Show selected rows', change: 'showRows', button: 'Show', renames: true},
+    {label: 'Delete selected rows', change: 'deleteRows', button: 'Delete', linked: true}
+  ];
+
+  // Fills the menu of a row of a selection of several rows, of the page ids given, with the items
+  // that act on every selected row.  An item is disabled where it gives no change.
+  function fillSelectionMenu(menu, ids, expected) {
+    var deck = currentDeck();
+    var isEnabled = graph.isEnabled();
+
+    menu.addItem(ids.length + ' rows selected', null, null, null, null, false);
+    menu.addSeparator();
+    SELECTION_ITEMS.forEach(function (item) {
+      if (item.renames && deck.plain) {
+        return;
+      }
+
+      menu.addItem(item.label, null, function () {
+        runChange(function (deckNow) {
+          return moves[item.change](deckNow, ids);
+        }, expected, item.button, {readDeck: item.linked ? linkedDeck : currentDeck});
+      }, null, null, isEnabled && moves[item.change](deck, ids) != null);
+    });
+  }
 
   // Adds the submenu Insert slide after, whose layouts of the templates insert-slide.plugin.js
   // lists, and whose items insert a copy of the layout after the last step of the slide.
@@ -1722,8 +1940,14 @@ Draw.loadPlugin(function (ui) {
   // because an operation may build the rows again.
   function openMenu(entry, row, evt) {
     var expected = signature();
+    // A row of a selection of several rows opens the menu of the selection.
+    var ids = entry.page != null && isInSelection(entry.id) ? selectionFrom(entry.id) : null;
     var menu = new mxPopupMenu(function (popup) {
-      fillMenu(popup, entry, expected);
+      if (ids != null) {
+        fillSelectionMenu(popup, ids, expected);
+      } else {
+        fillMenu(popup, entry, expected);
+      }
     });
     var removers = [];
 
@@ -1837,8 +2061,10 @@ Draw.loadPlugin(function (ui) {
         return;
       }
 
-      if (entry.page != null) {
+      if (entry.page != null && isInSelection(entry.id)) {
         selectEntry(entry);
+      } else if (entry.page != null) {
+        selectOnly(entry);
       }
 
       openMenu(entry, row, evt);
