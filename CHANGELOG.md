@@ -61,6 +61,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The drawing kept an edit of a cell or a deletion of a slide that the text took back, and the next edit of the drawing wrote it into the text again.
 - The build and the plugins of the editor read the checks of a slide name that starts two slides and of steps out of order from `drawio-custom-plugins/slides/slide-name-rules.js`, so a move in the Slides list warns as the build does.
 
+### Fixed
+
+- The previews of the Slides list show the pictures of the deck, such as `image=assets/plot.png`, which they left blank in VS Code.
+  draw.io sent each picture through a proxy that the webview lacks, because the pictures have another origin than the page there.
+  A preview now draws each picture at the size that it shows, about 1.5 times its pixels, and keeps at most 200 such small copies, where draw.io kept every picture at its full size for the session.
+- The preview of a slide with content past its edge has the size of one slide, where it covered the content with pages and showed the slide shrunk into a corner.
+
 ## yujunhuang.drawslidescode [0.3.0]
 
 ### Added
