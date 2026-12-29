@@ -1,6 +1,12 @@
 import { Disposable } from "@hediet/std/disposable";
 import { EventEmitter } from "@hediet/std/events";
-import { autorun, computed, observable, ObservableSet } from "mobx";
+import {
+	autorun,
+	comparer,
+	computed,
+	observable,
+	ObservableSet,
+} from "mobx";
 import { basename, extname, isAbsolute } from "path";
 import {
 	commands,
@@ -12,7 +18,12 @@ import {
 	window,
 	workspace
 } from "vscode";
-import { Config, DiagramConfig, ResolvedDrawioTheme } from "./Config";
+import {
+	Config,
+	DiagramConfig,
+	ResolvedDrawioTheme,
+	setContext,
+} from "./Config";
 import {
 	CustomizedDrawioClient,
 	DrawioClientFactory,
@@ -23,10 +34,13 @@ import {
 	withExportNumbers,
 	withPlaceholderNumbers,
 } from "./DrawioClient/slideNumbers";
+import { DECK_SLIDES_ENDING } from "./deck/deckFiles";
 import { BufferImpl } from "./utils/buffer";
 import { registerFailableCommand } from "./utils/registerFailableCommand";
 
 const drawioChangeThemeCommand = "drawSlidesCode.changeTheme";
+/** The context key of VS Code that holds the drawings of decks, which `package.json` names. */
+const deckDrawingsContext = "drawSlidesCode.deckDrawings";
 
 /**
  * The argument of `drawSlidesCode.export` for exporting a diagram file
@@ -61,6 +75,18 @@ export class DrawioEditorService {
 		return [...this.openedEditors].find((e) => e.isActive);
 	}
 
+	/**
+	 * The paths of the open drawings that belong to a deck, for the button of the settings of the
+	 * deck in the title of their editors. VS Code compares them with its key `resourcePath`, which is
+	 * the path of the disk in a local window and the path of the address in a remote one.
+	 */
+	@computed({ equals: comparer.structural })
+	private get deckDrawings(): readonly string[] {
+		return [...this.openedEditors]
+			.filter(({ config }) => config.deck !== undefined)
+			.flatMap(({ uri }) => [...new Set([uri.fsPath, uri.path])]);
+	}
+
 	@observable private _lastActiveDrawioEditor: DrawioEditor | undefined;
 	get lastActiveDrawioEditor(): DrawioEditor | undefined {
 		return this._lastActiveDrawioEditor;
@@ -84,6 +110,13 @@ export class DrawioEditorService {
 				"drawSlidesCode.active",
 				!!a
 			);
+		});
+
+		this.dispose.track({
+			dispose: autorun(
+				() => setContext(deckDrawingsContext, this.deckDrawings),
+				{ name: "Update the drawings of decks" }
+			),
 		});
 
 		this.dispose.track(
@@ -288,6 +321,7 @@ const knownDrawioFileExtensions: ReadonlyArray<string> = [
 	".drawio.png",
 	".dio.svg",
 	".dio.png",
+	DECK_SLIDES_ENDING,
 ];
 
 function getDiagramFileExtension(path: string): string {
@@ -395,7 +429,7 @@ export class DrawioEditor {
 	}
 
 	/**
-	 * Supports `.drawio`, `.dio`, `.drawio.svg` `.drawio.png` and other extensions.
+	 * Supports `.drawio`, `.dio`, `.drawio.svg` `.drawio.png`, `.drawslides.xml` and other extensions.
 	 *
 	 * @param newExtension Must start with a dot.
 	 */

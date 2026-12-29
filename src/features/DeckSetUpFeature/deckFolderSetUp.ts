@@ -6,9 +6,10 @@ import {
 	PACKAGE,
 	readDeckConfigOrDefaults,
 	SINGLE_FILE,
+	slideFileEnding,
 	SLIDES_DIR,
-	SUFFIX,
 } from "../../deck/deckFiles";
+import { deckFilesIn } from "../../deck/deckReference";
 import { DECK_SETTINGS as SETTINGS } from "../../deck/deckSettings";
 import {
 	DECK_LAUNCHER,
@@ -21,8 +22,6 @@ import {
 const DECK_TEMPLATE = `${DECK_TEMPLATES}/${DECK_TEMPLATE_NAME}`;
 const GITIGNORE = ".gitignore";
 const FIRST_SECTION_FILE = /^1-.*\.drawio\.xml$/;
-/** The ending of a file that the build reads as a section. */
-const SECTION_FILE_SUFFIX = SUFFIX;
 
 /** What a folder holds of a presentation, which decides how the folder is set up. */
 export enum DeckFolderState {
@@ -34,6 +33,8 @@ export enum DeckFolderState {
 	PresentationWithoutSettings = "presentationWithoutSettings",
 	/** A presentation with `.vscode/settings.json`. */
 	SetUp = "setUp",
+	/** One or several presentations with a settings file of their own, which need no set-up. */
+	DescribedByDeckFiles = "describedByDeckFiles",
 }
 
 export type DeckFolderSurvey =
@@ -48,27 +49,39 @@ export type DeckFolderSurvey =
 			readonly state: DeckFolderState.SetUp;
 			/** Whether the settings file sets `drawSlidesCode.slides` to `true`. */
 			readonly loadsSlidePlugins: boolean;
+	  }
+	| {
+			readonly state: DeckFolderState.DescribedByDeckFiles;
+			/** The names of the settings files `*.drawslides.jsonc` in the folder. */
+			readonly deckFiles: readonly string[];
 	  };
 
 /**
  * The state of a folder.
- * A presentation is a folder that holds its slides, as a slides folder that holds a file ending in
- * .drawio.xml or as a multi-page file, under the names that the key `config` of its `package.json` gives or else
- * under the default names, as the build reads them.
+ * A presentation is a folder that holds its slides, as a slides folder that holds a file with one of
+ * the endings of `SLIDE_FILE_ENDINGS` or as a multi-page file, under the names that the key `config`
+ * of its `package.json` gives or else under the default names, as the build reads them.
+ * A folder with a settings file of a deck is no place for the set-up, unless the folder is set up
+ * already, because a command on the folder runs on the deck of that file.
  */
 export function surveyDeckFolder(folder: string): DeckFolderSurvey {
 	const { slidesDir, deck } = deckConfig(folder);
 	const holdsSlides =
 		holdsSectionFiles(path.join(folder, slidesDir)) ||
 		isFile(path.join(folder, deck));
+	const settings = path.join(folder, SETTINGS);
+	if (holdsSlides && fs.existsSync(settings)) {
+		return {
+			state: DeckFolderState.SetUp,
+			loadsSlidePlugins: settingsLoadSlidePlugins(settings),
+		};
+	}
+	const deckFiles = deckFilesIn(folder).map((file) => path.basename(file));
+	if (deckFiles.length > 0) {
+		return { state: DeckFolderState.DescribedByDeckFiles, deckFiles };
+	}
 	if (holdsSlides) {
-		const settings = path.join(folder, SETTINGS);
-		return fs.existsSync(settings)
-			? {
-					state: DeckFolderState.SetUp,
-					loadsSlidePlugins: settingsLoadSlidePlugins(settings),
-			  }
-			: { state: DeckFolderState.PresentationWithoutSettings };
+		return { state: DeckFolderState.PresentationWithoutSettings };
 	}
 	const filesInTheWay = [
 		...[PACKAGE, SINGLE_FILE].filter((name) =>
@@ -176,7 +189,7 @@ function isFile(file: string): boolean {
 function holdsSectionFiles(folder: string): boolean {
 	return (
 		isFolder(folder) &&
-		fs.readdirSync(folder).some((name) => name.endsWith(SECTION_FILE_SUFFIX))
+		fs.readdirSync(folder).some((name) => slideFileEnding(name) !== undefined)
 	);
 }
 

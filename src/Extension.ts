@@ -9,6 +9,7 @@ import { EditDiagramAsTextFeature } from "./features/EditDiagramAsTextFeature";
 import { LiveshareFeature } from "./features/LiveshareFeature";
 import { DeckSetUpFeature } from "./features/DeckSetUpFeature/DeckSetUpFeature";
 import { DeckBuildFeature } from "./features/DeckBuildFeature/DeckBuildFeature";
+import { DeckFileFeature } from "./features/DeckFileFeature/DeckFileFeature";
 import { DrawioClientFactory } from "./DrawioClient";
 import { registerFailableCommand } from "./utils/registerFailableCommand";
 
@@ -43,6 +44,13 @@ export class Extension {
 	);
 	private readonly deckBuildFeature = this.dispose.track(
 		new DeckBuildFeature(this.log, this.context.extensionUri.fsPath)
+	);
+	private readonly deckFileFeature = this.dispose.track(
+		new DeckFileFeature(
+			this.log,
+			this.context.extensionUri.fsPath,
+			this.deckBuildFeature
+		)
 	);
 
 	constructor(private readonly context: vscode.ExtensionContext) {

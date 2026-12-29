@@ -16,8 +16,6 @@ import {
 	Range,
 	StatusBarAlignment,
 	StatusBarItem,
-	TabInputCustom,
-	TabInputText,
 	Uri,
 	window,
 	workspace,
@@ -41,12 +39,13 @@ import {
 	reportDeckOutline,
 	watchDeck,
 } from "../../deck/deckBuild";
+import type { DeckFileMove } from "../../deck/deckFileMove";
 import {
 	colorsFromTex,
 	exportColorsToTex,
 	importColorsFromTex,
-	settingsFile,
 } from "../../deck/colorSettings";
+import { currentSlideFiles, Deck } from "../../deck/deckReference";
 import { COLORS } from "../../deck/deckSettings";
 import {
 	isNormal,
@@ -55,12 +54,8 @@ import {
 	writeNormalForms,
 } from "../../deck/slideFileForms";
 import { registerFailableCommand } from "../../utils/registerFailableCommand";
-import {
-	cellPlace,
-	deckFolderAbove,
-	issueText,
-	progressText,
-} from "./deckCommandTargets";
+import { chooseDeck, isUnsaved } from "./deckChoice";
+import { cellPlace, issueText, progressText } from "./deckCommandTargets";
 
 const settingSection = "drawSlidesCode";
 const browserPathSetting = "browserPath";
@@ -113,16 +108,19 @@ interface DeckWatch {
 /**
  * The commands that build a presentation, watch it, check its language, show its outline,
  * convert its colors from and to TeX, write its section files in the form of the editor, and
- * install the browser of the build. A command runs on the deck of the drawing of the active
- * editor, or else of a workspace folder, the one that the user picks when the workspace has
- * several. The output goes to the output channel, the issues of the check to the Problems view,
- * and a build shows its progress in a notification whose button Cancel stops it.
+ * install the browser of the build. A command runs on the deck of the drawing or of the settings
+ * file in the active editor, or else of a workspace folder, as `chooseDeck` says. The output goes
+ * to the output channel, the issues of the check to the Problems view, and a build shows its
+ * progress in a notification whose button Cancel stops it.
  */
 export class DeckBuildFeature {
 	public readonly dispose = Disposable.fn();
-	/** The decks with a build or a check that runs, each with what runs. */
+	/** What runs on each deck with a build or a check that runs, by the key of the deck. */
 	private readonly busyDecks = new Map<string, string>();
+	/** The watches by the keys of their decks. */
 	private readonly watches = new Map<string, DeckWatch>();
+	/** The slide files in which the last check of a deck found an issue, by the key of the deck. */
+	private readonly checkedFiles = new Map<string, readonly string[]>();
 	private readonly problems: DiagnosticCollection;
 
 	constructor(
@@ -136,8 +134,8 @@ export class DeckBuildFeature {
 			this.register(build.command, (target) => this.build(build, target));
 		}
 		this.register("drawSlidesCode.watchDeck", (target) => this.watch(target));
-		this.register("drawSlidesCode.stopWatchingDeck", (deck) =>
-			this.stopWatching(typeof deck === "string" ? deck : undefined)
+		this.register("drawSlidesCode.stopWatchingDeck", (key) =>
+			this.stopWatching(typeof key === "string" ? key : undefined)
 		);
 		this.register("drawSlidesCode.checkDeck", (target) => this.check(target));
 		this.register("drawSlidesCode.outlineDeck", (target) =>
@@ -174,7 +172,7 @@ export class DeckBuildFeature {
 
 	/** The options of a build of the deck, with the browser of the setting. */
 	private buildOptions(
-		deck: string,
+		deck: Deck,
 		reporter: BuildReporter,
 		signal: AbortSignal | undefined
 	): DeckBuildOptions {
@@ -211,62 +209,32 @@ export class DeckBuildFeature {
 	}
 
 	/**
-	 * The deck that a command runs on: the deck of the path that the command was given, such as a
-	 * folder clicked in the Explorer, or else of the drawing of the active editor, or else a
-	 * workspace folder. Undefined, after a message, when the workspace is untrusted, the user
-	 * cancels the pick, or no folder is open.
+	 * The deck that a command runs on, as `chooseDeck` finds it, or undefined, after a message, when
+	 * the workspace is untrusted or the command has no deck.
 	 */
 	private async chooseDeck(
 		target: unknown,
 		title: string
-	): Promise<string | undefined> {
+	): Promise<Deck | undefined> {
 		if (!workspace.isTrusted) {
 			window.showErrorMessage(
 				`${title} runs a browser on the files of the workspace and reads its settings, so the command runs only in a trusted workspace. Trust the workspace with the command Workspaces: Manage Workspace Trust, then run the command again.`
 			);
 			return undefined;
 		}
-		const given = target instanceof Uri ? target : activeDrawing();
-		if (given !== undefined && given.scheme === "file") {
-			const start = isFolder(given.fsPath)
-				? given.fsPath
-				: path.dirname(given.fsPath);
-			const deck = deckFolderAbove(
-				start,
-				workspace.getWorkspaceFolder(given)?.uri.fsPath
-			);
-			if (deck !== undefined) {
-				return deck;
-			}
-		}
-		const folders = (workspace.workspaceFolders ?? []).filter(
-			(folder) => folder.uri.scheme === "file"
-		);
-		if (folders.length === 0) {
-			window.showErrorMessage(
-				`${title} runs on the presentation of the drawing open in the editor, or else of a workspace folder, and no folder is open. Open the folder of a presentation with File > Open Folder…, and run the command again.`
-			);
-			return undefined;
-		}
-		if (folders.length === 1) {
-			return folders[0].uri.fsPath;
-		}
-		const picked = await window.showWorkspaceFolderPick({
-			placeHolder: `The workspace folder of the presentation, for ${title}`,
-		});
-		return picked?.uri.fsPath;
+		return chooseDeck(target, title, this.extensionRoot);
 	}
 
 	/** Whether the deck is free, after a message that names what runs on it when it is not. */
-	private isFree(deck: string): boolean {
-		const name = path.basename(deck);
-		if (this.watches.has(deck)) {
+	public isFree(deck: Deck): boolean {
+		const { name, key } = deck;
+		if (this.watches.has(key)) {
 			window.showWarningMessage(
 				`${name} is watched, so the command leaves it to the watch. The command Stop Watching the Presentation stops the watch.`
 			);
 			return false;
 		}
-		const running = this.busyDecks.get(deck);
+		const running = this.busyDecks.get(key);
 		if (running !== undefined) {
 			window.showWarningMessage(
 				`${name} has ${running} running. Run the command again after it.`
@@ -281,7 +249,7 @@ export class DeckBuildFeature {
 	 * signal, and keeps other builds of the deck out while it runs.
 	 */
 	private async withProgress<T>(
-		deck: string,
+		deck: Deck,
 		running: string,
 		title: string,
 		run: (
@@ -289,7 +257,7 @@ export class DeckBuildFeature {
 			signal: AbortSignal
 		) => Promise<T>
 	): Promise<T> {
-		this.busyDecks.set(deck, running);
+		this.busyDecks.set(deck.key, running);
 		try {
 			return await window.withProgress(
 				{
@@ -304,7 +272,7 @@ export class DeckBuildFeature {
 				}
 			);
 		} finally {
-			this.busyDecks.delete(deck);
+			this.busyDecks.delete(deck.key);
 		}
 	}
 
@@ -355,9 +323,9 @@ export class DeckBuildFeature {
 		if (deck === undefined || !this.isFree(deck)) {
 			return;
 		}
-		const name = path.basename(deck);
+		const { name } = deck;
 		const action = `${build.title} on ${name}`;
-		this.log.appendLine(`${build.title}: ${deck}`);
+		this.log.appendLine(`${build.title}: ${deck.key}`);
 		let warnings = 0;
 		let result: DeckBuildResult;
 		try {
@@ -385,7 +353,7 @@ export class DeckBuildFeature {
 		];
 		const choice = await window.showInformationMessage(
 			`${written
-				.map((file) => path.relative(deck, file))
+				.map((file) => path.relative(deck.folder, file))
 				.join(" and ")} of ${name} written${
 				warnings > 0
 					? `, with ${warnings} warning${
@@ -414,22 +382,22 @@ export class DeckBuildFeature {
 		if (deck === undefined || !this.isFree(deck)) {
 			return;
 		}
-		const name = path.basename(deck);
+		const { name } = deck;
 		const statusBarItem = window.createStatusBarItem(
 			StatusBarAlignment.Left
 		);
 		const watching = `$(eye) ${name}`;
 		statusBarItem.text = watching;
-		statusBarItem.tooltip = `Watching ${deck}: the HTML file is written again after every save. Click to stop the watch.`;
+		statusBarItem.tooltip = `Watching ${deck.key}: the HTML file is written again after every save. Click to stop the watch.`;
 		statusBarItem.command = {
 			title: "Stop Watching the Presentation",
 			command: "drawSlidesCode.stopWatchingDeck",
-			arguments: [deck],
+			arguments: [deck.key],
 		};
 		statusBarItem.show();
 		const controller = new AbortController();
-		this.watches.set(deck, { controller, statusBarItem });
-		this.log.appendLine(`${title}: ${deck}`);
+		this.watches.set(deck.key, { controller, statusBarItem });
+		this.log.appendLine(`${title}: ${deck.key}`);
 		const reporter: BuildReporter = {
 			...this.logReporter(),
 			onProgress: (progress) => {
@@ -441,32 +409,32 @@ export class DeckBuildFeature {
 			onFailure: (reason) => {
 				this.log.appendLine(`build failed: ${reason}`);
 				statusBarItem.text = `$(warning) ${name}`;
-				statusBarItem.tooltip = `Watching ${deck}: the last build failed: ${reason}. Click to stop the watch.`;
+				statusBarItem.tooltip = `Watching ${deck.key}: the last build failed: ${reason}. Click to stop the watch.`;
 			},
 		};
 		watchDeck(this.buildOptions(deck, reporter, controller.signal))
 			.catch((error) => this.showStop(`${title} on ${name}`, error))
 			.finally(() => {
 				statusBarItem.dispose();
-				this.watches.delete(deck);
-				this.log.appendLine(`${title}: ${deck} stopped`);
+				this.watches.delete(deck.key);
+				this.log.appendLine(`${title}: ${deck.key} stopped`);
 			});
 		window.showInformationMessage(
 			`Watching ${name}: the HTML file is written again after every save. A click on the item ${name} in the status bar stops the watch.`
 		);
 	}
 
-	private async stopWatching(deck: string | undefined): Promise<void> {
-		const decks = [...this.watches.keys()];
+	private async stopWatching(key: string | undefined): Promise<void> {
+		const keys = [...this.watches.keys()];
 		const chosen =
-			deck ??
-			(decks.length <= 1
-				? decks[0]
-				: await window.showQuickPick(decks, {
+			key ??
+			(keys.length <= 1
+				? keys[0]
+				: await window.showQuickPick(keys, {
 						placeHolder: "The presentation whose watch stops",
 				  }));
 		if (chosen === undefined) {
-			if (decks.length === 0) {
+			if (keys.length === 0) {
 				window.showInformationMessage("No presentation is watched.");
 			}
 			return;
@@ -481,8 +449,8 @@ export class DeckBuildFeature {
 		if (deck === undefined || !this.isFree(deck)) {
 			return;
 		}
-		const name = path.basename(deck);
-		this.log.appendLine(`${title}: ${deck}`);
+		const { name } = deck;
+		this.log.appendLine(`${title}: ${deck.key}`);
 		const issues = new Array<LanguageIssue>();
 		let count: number;
 		try {
@@ -519,15 +487,17 @@ export class DeckBuildFeature {
 		}
 	}
 
-	/** Replaces the problems of the slide files of the deck by the issues, each at its cell. */
-	private showIssues(deck: string, issues: readonly LanguageIssue[]): void {
-		const ofDeck = new Array<Uri>();
-		this.problems.forEach((uri) => {
-			if (!path.relative(deck, uri.fsPath).startsWith("..")) {
-				ofDeck.push(uri);
-			}
-		});
-		ofDeck.forEach((uri) => this.problems.delete(uri));
+	/**
+	 * Replaces the problems of the deck by the issues, each at its cell. The problems of another deck
+	 * of the same folder stay.
+	 */
+	private showIssues(deck: Deck, issues: readonly LanguageIssue[]): void {
+		for (const file of [
+			...(this.checkedFiles.get(deck.key) ?? []),
+			...currentSlideFiles(deck),
+		]) {
+			this.problems.delete(Uri.file(file));
+		}
 		const byFile = new Map<string, Diagnostic[]>();
 		const texts = new Map<string, string>();
 		for (const issue of issues) {
@@ -558,6 +528,24 @@ export class DeckBuildFeature {
 		for (const [file, diagnostics] of byFile) {
 			this.problems.set(Uri.file(file), diagnostics);
 		}
+		this.checkedFiles.set(deck.key, [...byFile.keys()]);
+	}
+
+	/**
+	 * Shows the problems of the last check of a folder deck that moved to a settings file on its
+	 * drawings under their new names, and keeps them for the next check of the file deck to replace.
+	 */
+	public followMove({ source, target, renames }: DeckFileMove): void {
+		const newNames = new Map(renames.map(({ from, to }) => [from, to]));
+		const files = (this.checkedFiles.get(source.key) ?? []).map((file) => {
+			const place = newNames.get(file) ?? file;
+			const diagnostics = this.problems.get(Uri.file(file));
+			this.problems.delete(Uri.file(file));
+			this.problems.set(Uri.file(place), diagnostics);
+			return place;
+		});
+		this.checkedFiles.delete(source.key);
+		this.checkedFiles.set(target.key, files);
 	}
 
 	/** Writes the outline of the deck into the output channel, and shows the channel. */
@@ -567,14 +555,14 @@ export class DeckBuildFeature {
 		if (deck === undefined) {
 			return;
 		}
-		this.log.appendLine(`${title}: ${deck}`);
+		this.log.appendLine(`${title}: ${deck.key}`);
 		this.log.show(true);
 		try {
 			reportDeckOutline(
 				this.buildOptions(deck, this.logReporter(), undefined)
 			);
 		} catch (error) {
-			this.showStop(`${title} of ${path.basename(deck)}`, error);
+			this.showStop(`${title} of ${deck.name}`, error);
 		}
 	}
 
@@ -589,10 +577,10 @@ export class DeckBuildFeature {
 			return;
 		}
 		const files = await window.showOpenDialog({
-			title: `${title}: the TeX files whose \\definecolor lines give the colors of ${path.basename(
-				deck
-			)}`,
-			defaultUri: Uri.file(deck),
+			title: `${title}: the TeX files whose \\definecolor lines give the colors of ${
+				deck.name
+			}`,
+			defaultUri: Uri.file(deck.folder),
 			canSelectFiles: true,
 			canSelectFolders: false,
 			canSelectMany: true,
@@ -602,13 +590,8 @@ export class DeckBuildFeature {
 		if (files === undefined || files.length === 0) {
 			return;
 		}
-		const settings = settingsFile(deck);
-		const open = workspace.textDocuments.find(
-			(document) =>
-				document.uri.scheme === "file" &&
-				path.resolve(document.uri.fsPath) === settings
-		);
-		if (open?.isDirty) {
+		const settings = deck.settingsFile;
+		if (isUnsaved(settings)) {
 			window.showErrorMessage(
 				`${settings} has unsaved changes, so ${title} leaves it as it is. Save or revert the file, then run the command again.`
 			);
@@ -660,10 +643,10 @@ export class DeckBuildFeature {
 			return;
 		}
 		const file = await window.showSaveDialog({
-			title: `${title}: the TeX file of the colors of ${path.basename(
-				deck
-			)}`,
-			defaultUri: Uri.file(path.join(deck, "colors.tex")),
+			title: `${title}: the TeX file of the colors of ${
+				deck.name
+			}`,
+			defaultUri: Uri.file(path.join(deck.folder, "colors.tex")),
 			filters: { TeX: ["tex"] },
 			saveLabel: "Export Colors",
 		});
@@ -696,8 +679,8 @@ export class DeckBuildFeature {
 		if (deck === undefined || !this.isFree(deck)) {
 			return;
 		}
-		const name = path.basename(deck);
-		this.log.appendLine(`${title}: ${deck}`);
+		const { name } = deck;
+		this.log.appendLine(`${title}: ${deck.key}`);
 		let forms: SlideFileForm[];
 		try {
 			forms = await this.withProgress(
@@ -724,7 +707,7 @@ export class DeckBuildFeature {
 				!unsaved.includes(form)
 		);
 		const fileList = (listed: readonly SlideFileForm[]) =>
-			listed.map((form) => path.relative(deck, form.file)).join(", ");
+			listed.map((form) => path.relative(deck.folder, form.file)).join(", ");
 		let written: SlideFileForm[] = [];
 		if (writable.length > 0) {
 			const answer = await window.showWarningMessage(
@@ -747,7 +730,7 @@ export class DeckBuildFeature {
 		const report = normalizationReport(
 			forms.filter((form) => !unsaved.includes(form)),
 			written,
-			deck
+			deck.folder
 		);
 		report.lines.forEach((line) => this.log.appendLine(line));
 		const warnings = [
@@ -755,7 +738,7 @@ export class DeckBuildFeature {
 			...unsaved.map(
 				(form) =>
 					`${path.relative(
-						deck,
+						deck.folder,
 						form.file
 					)} has unsaved changes, so it stays as it is. Save or revert it, then run the command again.`
 			),
@@ -837,27 +820,4 @@ export class DeckBuildFeature {
 			);
 		}
 	}
-}
-
-/** The file of the active editor, a drawing in the editor of the extension or a text file. */
-function activeDrawing(): Uri | undefined {
-	const input = window.tabGroups.activeTabGroup.activeTab?.input;
-	if (input instanceof TabInputCustom || input instanceof TabInputText) {
-		return input.uri;
-	}
-	return window.activeTextEditor?.document.uri;
-}
-
-/** Whether an open document of the file has unsaved changes. */
-function isUnsaved(file: string): boolean {
-	return workspace.textDocuments.some(
-		(document) =>
-			document.isDirty &&
-			document.uri.scheme === "file" &&
-			path.resolve(document.uri.fsPath) === path.resolve(file)
-	);
-}
-
-function isFolder(folder: string): boolean {
-	return fs.existsSync(folder) && fs.statSync(folder).isDirectory();
 }

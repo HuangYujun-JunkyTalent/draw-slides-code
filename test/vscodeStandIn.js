@@ -18,6 +18,8 @@ function resetState(options = {}) {
 		trusted: true,
 		workspaceFolders: [],
 		settings: {},
+		/** The values of the settings that no file sets, such as the defaults of the manifest. */
+		defaults: {},
 		messages: [],
 		inputs: [],
 		dialogs: [],
@@ -41,6 +43,10 @@ function resetState(options = {}) {
 		watchers: [],
 		/** The listeners of the events of the documents, by the kind of event: save, close and change. */
 		documentListeners: { save: [], close: [], change: [] },
+		/** The writes of settings through `getConfiguration().update`, each with its full name, its value and its scope. */
+		settingUpdates: [],
+		/** The listeners of the trust that the user grants the window. */
+		trustListeners: [],
 		...options,
 	};
 	return state;
@@ -62,6 +68,9 @@ class Uri {
 	}
 	static joinPath(base, ...parts) {
 		return new Uri(base.scheme, path.join(base.fsPath, ...parts));
+	}
+	with({ path: changed }) {
+		return new Uri(this.scheme, changed);
 	}
 	toString() {
 		return `${this.scheme}://${this.fsPath}`;
@@ -120,9 +129,12 @@ class WorkspaceEdit {
 /**
  * A text document of the file, with the text on the disk unless given: `positionAt` gives a
  * position with its offset, `eol` is `EndOfLine.CRLF` when the text holds `\r\n`, and `save`
- * writes the text to the disk.
+ * writes the text to the disk. As in VS Code, a save answers false and leaves the document unsaved
+ * when another program has written the file since the document read or wrote it.
  */
 function textDocument(fsPath, text, isDirty = false) {
+	const readDisk = () => (fs.existsSync(fsPath) ? fs.readFileSync(fsPath, "utf8") : undefined);
+	let textOnDisk = readDisk();
 	const document = {
 		uri: Uri.file(fsPath),
 		isDirty,
@@ -133,7 +145,11 @@ function textDocument(fsPath, text, isDirty = false) {
 		},
 		positionAt: (offset) => Object.assign(new Position(0, offset), { offset }),
 		save: () => {
+			if (readDisk() !== textOnDisk) {
+				return Promise.resolve(false);
+			}
 			fs.writeFileSync(fsPath, document.text);
+			textOnDisk = document.text;
 			document.isDirty = false;
 			state.saved.push(fsPath);
 			fireDocumentEvent("save", document);
@@ -253,12 +269,15 @@ const diagnostics = new Map();
 /** The commands registered, by their names. */
 const registered = {};
 
+/** The address of a place that a test gives as a path of the disk, or as an address of another place. */
+const uriOf = (place) => (place instanceof Uri ? place : Uri.file(place));
+
 const workspaceFolders = () =>
 	state.workspaceFolders.length === 0
 		? undefined
 		: state.workspaceFolders.map((folder, index) => ({
-				uri: Uri.file(folder),
-				name: path.basename(folder),
+				uri: uriOf(folder),
+				name: path.basename(uriOf(folder).fsPath),
 				index,
 		  }));
 
@@ -329,16 +348,23 @@ const vscode = {
 	ConfigurationTarget: { Global: 1, Workspace: 2, WorkspaceFolder: 3 },
 	FileType: { Unknown: 0, File: 1, Directory: 2, SymbolicLink: 64 },
 	ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
+	ColorThemeKind: { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 },
 	env: {
+		language: "en",
 		openExternal: (uri) => {
 			state.opened.push(uri.fsPath);
 			return Promise.resolve(true);
 		},
 	},
+	extensions: {
+		all: [],
+		getExtension: () => ({ extensionPath: path.resolve(__dirname, "..") }),
+	},
 	languages: {
 		createDiagnosticCollection: (name) => ({
 			name,
 			set: (uri, list) => diagnostics.set(uri.fsPath, { uri, list }),
+			get: (uri) => diagnostics.get(uri.fsPath)?.list ?? [],
 			delete: (uri) => diagnostics.delete(uri.fsPath),
 			forEach: (callback) =>
 				[...diagnostics.values()].forEach(({ uri, list }) =>
@@ -353,6 +379,16 @@ const vscode = {
 		},
 		get workspaceFolders() {
 			return workspaceFolders();
+		},
+		onDidGrantWorkspaceTrust: (listener) => {
+			state.trustListeners.push(listener);
+			return {
+				dispose: () => {
+					state.trustListeners = state.trustListeners.filter(
+						(other) => other !== listener
+					);
+				},
+			};
 		},
 		getWorkspaceFolder: (uri) =>
 			workspaceFolders()?.find(
@@ -375,14 +411,27 @@ const vscode = {
 					size: stats.size,
 				})),
 			readFile: (uri) => fs.promises.readFile(uri.fsPath).then((bytes) => new Uint8Array(bytes)),
+			writeFile: (uri, bytes) => fs.promises.writeFile(uri.fsPath, bytes),
+			readDirectory: (uri) =>
+				fs.promises
+					.readdir(uri.fsPath, { withFileTypes: true })
+					.then((entries) => entries.map((entry) => [entry.name, entry.isDirectory() ? 2 : 1])),
 			// The files of the disk and of a virtual workspace of the web host can be written, the
 			// files of the scheme git of the views of a change cannot, and a scheme without a file
 			// system, such as untitled, gives undefined.  The stand-in reads each scheme from the disk.
 			isWritableFileSystem: (scheme) => ({ file: true, "vscode-vfs": true, git: false })[scheme],
 		},
-		getConfiguration: (section) => ({
-			get: (key, fallback) => state.settings[`${section}.${key}`] ?? fallback,
-		}),
+		getConfiguration: (section) => {
+			const fullKey = (key) => (section === undefined ? key : `${section}.${key}`);
+			return {
+				get: (key, fallback) => state.settings[fullKey(key)] ?? state.defaults[fullKey(key)] ?? fallback,
+				// The settings of the tests stand for the settings of the user.
+				inspect: (key) => ({ key: fullKey(key), globalValue: state.settings[fullKey(key)] }),
+				update: async (key, value, target) => {
+					state.settingUpdates.push({ key: fullKey(key), value, target });
+				},
+			};
+		},
 		onDidChangeConfiguration: (listener) => {
 			state.configurationListeners.push(listener);
 			return {
@@ -395,6 +444,8 @@ const vscode = {
 		},
 	},
 	window: {
+		activeColorTheme: { kind: 1 },
+		onDidChangeActiveColorTheme: () => ({ dispose: () => {} }),
 		showErrorMessage: message("error"),
 		showWarningMessage: message("warning"),
 		showInformationMessage: message("information"),
@@ -410,7 +461,7 @@ const vscode = {
 		showSaveDialog: (options) => {
 			state.dialogs.push({ kind: "save", ...options });
 			const file = answer("saveDialog", undefined, options);
-			return Promise.resolve(file === undefined ? undefined : Uri.file(file));
+			return Promise.resolve(file === undefined ? undefined : uriOf(file));
 		},
 		showWorkspaceFolderPick: (options) => {
 			state.messages.push({
@@ -505,7 +556,16 @@ function changeConfiguration(key, value) {
 	}
 }
 
+/** Trusts the window, as the user does in Restricted Mode, and tells the listeners. */
+function grantTrust() {
+	state.trusted = true;
+	for (const listener of [...state.trustListeners]) {
+		listener();
+	}
+}
+
 module.exports = {
+	grantTrust,
 	textDocument,
 	fireDocumentEvent,
 	changeConfiguration,

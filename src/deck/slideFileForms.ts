@@ -40,6 +40,7 @@ import type { Browser, Page, Route } from "playwright-core";
 import { throwIfCancelled } from "./buildEvents";
 import { DeckError } from "./deckError";
 import { DIAGRAM, pageAttributes } from "./deckFiles";
+import { Deck } from "./deckReference";
 import { formatDrawioXml, withExtensionHost } from "../utils/formatDrawioXml";
 
 /** The plugins of the slides that change how the editor writes a page. */
@@ -568,23 +569,28 @@ export function normalizationReport(
 	};
 }
 
-/** The cache of the forms of the section files, below the deck folder. */
-export const FORM_CACHE = path.join("build", "slide-file-forms.json");
+const FORM_CACHE_NAME = "slide-file-forms.json";
+/** The cache of the forms of the section files of a folder deck, below the deck folder. */
+export const FORM_CACHE = path.join("build", FORM_CACHE_NAME);
+
+/** The cache of the forms of the section files of a deck, in its build folder. */
+export function formCacheFile(deck: Deck): string {
+	return path.join(deck.buildFolder, FORM_CACHE_NAME);
+}
 
 /**
  * The files whose texts the last build found out of the form of the editor, as the cache of the
- * deck folder records them. A file whose text no build has checked, and a file without a normal
- * form, are left out.
+ * deck records them, which is that of the folder deck of the folder unless another is given. A
+ * file whose text no build has checked, and a file without a normal form, are left out.
  */
 export function filesOutOfForm(
 	deckFolder: string,
-	files: readonly string[]
+	files: readonly string[],
+	cacheFile = path.join(deckFolder, FORM_CACHE)
 ): string[] {
 	let cache: Partial<FormCache>;
 	try {
-		cache = JSON.parse(
-			fs.readFileSync(path.join(deckFolder, FORM_CACHE), "utf8")
-		);
+		cache = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
 	} catch {
 		return [];
 	}

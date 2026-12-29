@@ -1,7 +1,8 @@
 # DrawSlidesCode: a fork of the Draw.io VS Code Integration that edits and builds slide decks drawn in draw.io
 
 This fork of [hediet/vscode-drawio](https://github.com/hediet/vscode-drawio), by Henning Dieterichs, edits slide decks drawn in draw.io and builds them into one HTML file and a PDF.
-A deck is a folder of draw.io files, one per section, whose slides are draw.io XML that version control tracks and an agent can edit.
+A deck is two files, `<name>.drawslides.xml` with the slides and `<name>.drawslides.jsonc` with the settings, or a folder with one draw.io file per section.
+The slides are draw.io XML that version control tracks and an agent can edit.
 The HTML file presents the slides in a browser with their links, videos and interactive pages, and the PDF holds the same slides.
 The fork installs beside the original, because every command, editor, setting and context key carries the prefix `drawSlidesCode.` and the extension is `yujunhuang.drawslidescode`.
 The README of the original follows the sections of the fork, and its commands and settings read `drawSlidesCode.<name>` here in place of `hediet.vscode-drawio.<name>`.
@@ -23,7 +24,8 @@ The guide also says how a formula, a color, a style of the deck, a link, a video
 
 ## The fork loads the plugins of the slides without asking
 
-The setting `drawSlidesCode.slides`, `false` by default and `true` in the `.vscode/settings.json` of a deck, loads the plugins in `drawio-custom-plugins/slides/` into the editor of every drawing it covers, without asking.
+The fork loads the plugins in `drawio-custom-plugins/slides/` into the editor of the slides of a deck in two files without a setting and without asking, in a trusted workspace.
+For a deck in a folder, the setting `drawSlidesCode.slides`, `false` by default and `true` in the `.vscode/settings.json` of the deck, loads the plugins in `drawio-custom-plugins/slides/` into the editor of every drawing it covers, without asking.
 The plugins play the videos and show the pages of the cells, style the lists of the template and check the language with LanguageTool on this machine.
 They also draw the pictures named relative to the deck, and keep the page view and the saved files as the build expects.
 The plugins show the Slides list on the left of the editor, with the number, the title and a preview of each slide of the deck.
@@ -38,13 +40,13 @@ A click with Ctrl, Cmd or Shift selects several rows, which drag together and wh
 A switch of pages is no step of the undo history, and Undo first shows the page of the edit that it takes back.
 The text of the file changes only at an edit, so VS Code marks the file as having unsaved changes from an edit on, never after a look at a page, and clears the mark after an undo back to the file on disk.
 The letter M of git compares the saved file with its commit, so only a save changes it, as the guide says.
-The plugins draw `%slide%` and `%slides%` as the numbers of the deck saved on disk, and the status bar shows the number of the current slide.
+The plugins draw `%slide%` and `%slides%` as the numbers of the deck with its unsaved changes, and the status bar shows the number of the current slide.
 Their headers say what each one does.
-The fork tells them the folder of the deck, the nearest folder above the drawing that holds a `package.json`.
+The fork tells them the folder of the deck, which is the folder of `<name>.drawslides.jsonc`, or else the nearest folder above the drawing that holds a `package.json`.
 The page of the editor gives the text of a label its font color, where the original gives it the color of the interface.
-The editor also opens `*.drawio.xml`, the files of the decks.
+The editor also opens `*.drawslides.xml` and `*.drawio.xml`, the files of the decks.
 
-Eight settings of scope `resource` describe a deck, so that the `.vscode/settings.json` of each deck holds its own:
+Eight settings of scope `resource` describe a deck, so that the settings file of each deck holds its own, `<name>.drawslides.jsonc` or the `.vscode/settings.json` of a deck in a folder:
 
 | setting | what it gives |
 |---|---|
@@ -52,7 +54,7 @@ Eight settings of scope `resource` describe a deck, so that the `.vscode/setting
 | `drawSlidesCode.deckStyles` | the styles of the deck by kind of geometry, such as `wire`, `rectangle` or `ellipse`, each a name of letters and digits with a style string of draw.io, which the section Deck styles of the Format panel gives, saves and updates |
 | `drawSlidesCode.listStyles` | the indent, the marker and the color and the size of the marker of each level of a bulleted and of a numbered list, and the gap between the items |
 | `drawSlidesCode.listMarkers` | the markers of the menu List style |
-| `drawSlidesCode.templates` | the multi-page template files of the deck, `${deckFolder}/templates/*.drawio.xml` by default, whose pages the submenu Insert slide of the menus Insert and Pages inserts |
+| `drawSlidesCode.templates` | the multi-page template files of the deck, the files `*.drawio.xml` and `*.drawslides.xml` in `${deckFolder}/templates/` by default, whose pages the submenu Insert slide of the menus Insert and Pages inserts |
 | `drawSlidesCode.slideSize` | the size of a slide, 1920 by 1080 by default, which the page view keeps at one page |
 | `drawSlidesCode.languageTool` | the address of the LanguageTool server that checks the label being edited, `http://localhost:8081` by default |
 | `drawSlidesCode.undoHistorySize` | the number of edits that the undo history of the editor keeps, 200 by default and at least 10 |
@@ -60,7 +62,7 @@ Eight settings of scope `resource` describe a deck, so that the `.vscode/setting
 `${deckFolder}` in a path stands for the folder of the deck, and a relative path is read from that folder.
 A color of a level of `drawSlidesCode.listStyles` and a `fill`, `stroke`, `font` or `gradient` of `drawSlidesCode.customColorSchemes`, the swatches of the Style tab of the Format panel, may be the name of a color of `drawSlidesCode.colors`.
 The output channel Drawio Integration Log names each color that the extension leaves out and each name of a color that `drawSlidesCode.colors` does not define.
-VS Code shows a swatch before each value of `drawSlidesCode.colors` in `settings.json`, and its color picker edits the value.
+VS Code shows a swatch before each value of `drawSlidesCode.colors` in the settings file, and its color picker edits the value.
 After a new value there, while a drawing of the deck is open, a message asks whether to write it into the shapes, the lines and the texts linked to the color in the drawing files of the deck.
 
 The section Deck colors of the Format panel lists the colors of `drawSlidesCode.colors` in the editor of a drawing, each with its swatch and its name.
@@ -79,8 +81,8 @@ The editor and the build draw a linked shape in the current value of the color, 
 The button ✎ opens the color dialog of draw.io, which gives the color a new value, and a new name in the text field renames the color.
 The button × removes a color after a dialog of VS Code that counts the uses that keep its last value.
 Add color adds a color, named `color1` or the next free number, with the value that the color dialog gives.
-The extension writes each change into `drawSlidesCode.colors` of the `.vscode/settings.json` of the workspace folder of the drawing, as an edit of that setting alone, so the comments of the file stay.
-When the file is missing, or holds no `drawSlidesCode.colors` while another settings file defines it, VS Code writes the colors of the folder with the change into the `.vscode/settings.json` of the workspace folder.
+The extension writes each change into `drawSlidesCode.colors` of `<name>.drawslides.jsonc`, or of the `.vscode/settings.json` of the workspace folder of the drawing for a deck in a folder, as an edit of that setting alone, so the comments of the file stay.
+When the `.vscode/settings.json` is missing, or holds no `drawSlidesCode.colors` while another settings file defines it, VS Code writes the colors of the folder with the change into the `.vscode/settings.json` of the workspace folder.
 A color that the user settings or the file of a workspace of several folders define can be recolored there, and the extension refuses to rename or remove it.
 A rename also renames the color where `drawSlidesCode.listStyles` and `drawSlidesCode.customColorSchemes` of the file name it.
 A new value from the section also goes into the shapes, the lines and the texts linked to the color in the section files, the templates and the open drawings of the deck.
@@ -121,7 +123,12 @@ The user setting `drawSlidesCode.browserPath` names another browser by the path 
 The extension needs VS Code 1.90 or later, whose Node.js 20 `playwright-core` needs.
 `dist/cli.js` runs the same build without VS Code, with Node.js 22 or later, so that an agent, a script or a CI job builds a deck.
 
-## The command Set Up a Presentation in This Folder starts a deck or sets up the editor for one
+## The command New Slide Deck starts a deck in two files
+
+The command *DrawSlidesCode: New Slide Deck…* asks where the slides go, and writes `<name>.drawslides.xml` and `<name>.drawslides.jsonc` there.
+The guide says what the settings file holds, and how the command *Move the Presentation to a Deck File…* gives a deck in a folder such a file.
+
+## The command Set Up a Presentation in This Folder starts a deck in a folder or sets up the editor for one
 
 The command *DrawSlidesCode: Set Up a Presentation in This Folder*, in the command palette and in the context menu of a folder in the Explorer, sets up the folder clicked in the Explorer, or else the workspace folder, and asks which one when the workspace has several.
 The command runs only in a trusted workspace, and needs `git` on the path of VS Code to start a presentation.
@@ -130,6 +137,7 @@ The command chooses what to do by what the folder holds:
 
 | the folder holds | the command |
 |---|---|
+| a settings file `<name>.drawslides.jsonc`, and no presentation with a `.vscode/settings.json` | names the settings file, and writes nothing |
 | no presentation and none of the files of a new one | asks for the title, the name of the folder by default, and starts a presentation as a git repository of its own, as the mode `init` of the command line does |
 | a presentation, as its section files ending in `.drawio.xml` or its multi-page file, without `.vscode/settings.json` | writes the settings and copies the template that the presentation lacks, as the mode `vscode` does |
 | a presentation with `.vscode/settings.json` | says that the folder is set up, and says how to load the plugins when the file does not set `drawSlidesCode.slides` to `true` |

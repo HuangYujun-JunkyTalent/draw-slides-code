@@ -18,8 +18,8 @@
 // background page, has the size of a slide and is not shrunk by content past the edge.
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
-// drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
-// without asking, after graph-hooks.js.
+// drawio-custom-plugins/slides/ for every drawing of a slide deck, without asking, after
+// graph-hooks.js.
 Draw.loadPlugin(function (ui) {
   var size = (window.drawSlidesCodeSettings || {}).slideSize || {};
 

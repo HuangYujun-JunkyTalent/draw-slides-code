@@ -26,6 +26,7 @@ function loadFile(filename) {
 		compilerOptions: {
 			module: ts.ModuleKind.CommonJS,
 			target: ts.ScriptTarget.ES2020,
+			experimentalDecorators: true,
 		},
 	}).outputText;
 	const module = { exports: {} };

@@ -2,6 +2,7 @@ import * as webpack from "webpack";
 import path = require("path");
 import { CleanWebpackPlugin } from "clean-webpack-plugin";
 import * as CopyPlugin from "copy-webpack-plugin";
+import { DECK_FILE_SCHEMA, deckFileSchema } from "./src/deck/deckFileSchema";
 import { ThirdPartyNoticesPlugin } from "./thirdPartyNotices";
 
 const r = (file: string) => path.resolve(__dirname, file);
@@ -61,6 +62,16 @@ const extensionConfig: webpack.Configuration = {
 		new CopyPlugin({
 			patterns: [
 				{ from: "./src/features/LiveshareFeature/assets", to: "." },
+				{
+					from: "./package.json",
+					to: DECK_FILE_SCHEMA,
+					transform: (manifest) =>
+						JSON.stringify(
+							deckFileSchema(JSON.parse(manifest.toString())),
+							undefined,
+							"\t"
+						),
+				},
 			],
 		}),
 		thirdPartyNotices,

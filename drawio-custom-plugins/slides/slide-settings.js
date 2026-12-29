@@ -7,9 +7,10 @@
 // "drawSlidesCode.presetColors", "drawSlidesCode.colorNames" or "drawSlidesCode.undoHistorySize" of
 // the drawing, the extension sends the action drawSlidesCodeSettings, whose settings are colors,
 // listStyles, listMarkers, mathDefinitions, presetColors, colorNames, colorSchemes, styles and
-// undoHistorySize, with each name of a color in listStyles and colorSchemes replaced by its value.
-// The script copies them into window.drawSlidesCodeSettings and calls every listener with them, in
-// the order of registration.
+// undoHistorySize, with each name of a color in listStyles and colorSchemes replaced by its value,
+// and words, those of the key words of the settings file of the deck, whose change it sends as
+// well.  The script copies them into window.drawSlidesCodeSettings and calls every listener with
+// them, in the order of registration.
 //
 // The extension loads this file before math-definitions.plugin.js, deck-colors.plugin.js,
 // deck-color-links.plugin.js, deck-colors-section.plugin.js, deck-styles-section.plugin.js,

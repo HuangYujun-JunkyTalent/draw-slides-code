@@ -1,10 +1,15 @@
 /**
- * The command line of the build of a deck, `dist/cli.js`, which runs one mode on a deck folder,
- * so that an agent, a script or a CI job builds a deck without VS Code. The scripts of the
- * `package.json` of a deck run it through the launcher `drawslidescode.cjs`, as `deckSetUp.ts` says.
+ * The command line of the build of a deck, `dist/cli.js`, which runs one mode on a deck folder or
+ * on a deck with a settings file of its own, so that an agent, a script or a CI job builds a deck
+ * without VS Code. The scripts of the `package.json` of a deck run it through the launcher
+ * `drawslidescode.cjs`, as `deckSetUp.ts` says.
  *
  *     node dist/cli.js init ../my-talk --title "My talk"   a new presentation, as a repository
+ *     node dist/cli.js new notes/talk.drawslides.xml       a new presentation in two files
+ *     node dist/cli.js to-deck-file ../my-talk --rename    a presentation of a folder moved to a
+ *                                                            settings file of its own
  *     node dist/cli.js build                               build/<folder>.html and .pdf
+ *     node dist/cli.js build talk.drawslides.jsonc         build/talk/talk.html and .pdf
  *     node dist/cli.js from-tex colors.tex --project ../my-talk
  *     node dist/cli.js migrate ../old-talk --yes               the scripts of a deck of the
  *                                                            framework moved to the launcher
@@ -32,20 +37,26 @@ import {
 	WatchOptions,
 } from "./deckBuild";
 import { DeckError } from "./deckError";
+import { isFile } from "./deckFiles";
+import { DeckKind, deckOfPath } from "./deckReference";
 import {
 	isMigrationNeeded,
 	migrateDeck,
 	migrationLines,
 	planMigration,
 } from "./deckMigration";
+import { moveToDeckFile } from "./deckFileMove";
 import { initDeck, setUpEditor } from "./deckSetUp";
 import { LogoRow, placeLogos, TITLE_SLIDE_ROW } from "./logoPlacement";
+import { startFileDeck } from "./newDeck";
 import { isNormal } from "./slideFileForms";
 import { screenshotSlides } from "./slideScreenshots";
 
 /** The modes of the command line, by their names on it. */
 export enum CommandLineMode {
 	INIT = "init",
+	NEW = "new",
+	TO_DECK_FILE = "to-deck-file",
 	VSCODE = "vscode",
 	BUILD = "build",
 	HTML = "html",
@@ -91,18 +102,32 @@ export const ENVIRONMENT = {
 	languageTool: "LANGUAGETOOL_SERVER",
 } as const;
 
-export const USAGE = `usage: node cli.js <mode> [folder] [options]
+export const USAGE = `usage: node cli.js <mode> [presentation] [options]
 
 Builds a draw.io presentation into one HTML file and one PDF, with the draw.io of the
-extension DrawSlidesCode. The folder of the presentation is the working directory, unless the
-folder or --project names another.
+extension DrawSlidesCode. The presentation is that of the working directory, unless the argument
+or --project names another, in one of three ways:
+  <folder>                  a folder with one settings file *.drawslides.jsonc, or with a
+                            package.json and the slides that its key config names
+  <name>.drawslides.jsonc   the settings file of a presentation, whose key slides names the slides,
+                            <name>.drawslides.xml by default
+  <file>.drawslides.xml, <file>.drawio.xml   a slide file of a presentation
+A presentation with a settings file is built into build/<name>/ beside that file.
 
 modes:
+  new <file>       start a presentation in two files, <name>.drawslides.xml with the slides and
+                   <name>.drawslides.jsonc with the settings, for a path <file> to <name> with one
+                   of the two endings or without
   init             start a presentation in a new folder, as a git repository of its own
+  to-deck-file     write <name>.drawslides.jsonc of a presentation of a folder, from its
+                   package.json, .vscode/settings.json and language-check-words.txt, which stay.
+                   The run lists what stays and what may be deleted, and writes nothing when a file
+                   that it would write exists
   vscode           write .vscode/settings.json of a presentation for the editor
-  build            write build/<folder>.html and build/<folder>.pdf
-  html             write build/<folder>.html alone
-  pdf              write build/<folder>.pdf alone
+  build            write build/<folder>.html and build/<folder>.pdf, or build/<name>/<name>.html
+                   and build/<name>/<name>.pdf with a settings file
+  html             write the HTML file alone
+  pdf              write the PDF alone
   watch            write the HTML file again after every save, until Ctrl-C
   outline          print the sections, the slides and their pages
   check            check the spelling and the grammar with LanguageTool, exit status 1 on an issue
@@ -120,14 +145,22 @@ modes:
   screenshots --out <folder>   write a PNG of each built slide and contact sheets of twelve
 
 options:
-  --project <folder>     the folder of the presentation, in place of the folder argument
-  --title <title>        the title, from config.title of package.json, or the folder's name
-  --slides-dir <folder>  the folder of one file per section, from config.slides-dir, or sections
+  --project <path>       the presentation, in place of the argument
+  --title <title>        the title, from config.title of package.json or title of the settings
+                         file, or the name of the folder or of the settings file
+  --name <name>          for to-deck-file, the name of the settings file without its ending, that
+                         of the folder by default
+  --rename               for to-deck-file, give the slide files and the templates the ending
+                         .drawslides.xml, which the settings then name, and a single slide file
+                         the name of the settings file
+  --slides-dir <folder>  the folder of one file per section, from config.slides-dir, or sections,
+                         for a presentation without a settings file
   --deck <file>          a multi-page file, read when the slides folder is absent, from
-                         config.deck, or slides.drawio.xml
+                         config.deck, or slides.drawio.xml, for a presentation without a
+                         settings file
   --outline              for build, html, pdf and watch, print the outline as well
-  --html <file>          for build, html and watch, the HTML file, build/<folder>.html by default
-  --pdf <file>           for build and pdf, the PDF, build/<folder>.pdf by default
+  --html <file>          for build, html and watch, the HTML file, in place of the one of build
+  --pdf <file>           for build and pdf, the PDF, in place of the one of build
   --interval <seconds>   for watch, the seconds between two looks at the slides, 1 by default
   --browser <path>       the Chrome, Edge or Chromium of the export, in place of the first that
                          starts of Playwright's Chromium, Google Chrome, Microsoft Edge and
@@ -163,6 +196,7 @@ export interface CommandLine {
 	readonly mode: CommandLineMode;
 	/** The arguments after the mode, such as the folder or the TeX files. */
 	readonly operands: readonly string[];
+	/** The path of the presentation: a folder, a settings file or a slide file. */
 	readonly project: string;
 	readonly title?: string;
 	readonly slidesDir?: string;
@@ -176,6 +210,8 @@ export interface CommandLine {
 	readonly out?: string;
 	readonly definitionFiles: readonly string[];
 	readonly least: number;
+	readonly name?: string;
+	readonly isRenamed: boolean;
 	readonly isConfirmed: boolean;
 	readonly isCheckOnly: boolean;
 	readonly logoRow: LogoRow;
@@ -199,6 +235,8 @@ const OPTIONS = {
 	out: { type: "string" },
 	definecolor: { type: "string", multiple: true },
 	least: { type: "string" },
+	name: { type: "string" },
+	rename: { type: "boolean" },
 	yes: { type: "boolean" },
 	check: { type: "boolean" },
 	height: { type: "string" },
@@ -209,13 +247,16 @@ const OPTIONS = {
 	help: { type: "boolean", short: "h" },
 } as const;
 
-/** The modes whose arguments after the mode are files rather than the folder of the deck. */
+/** The modes whose arguments after the mode are files rather than the path of the deck. */
 const FILE_OPERANDS: ReadonlySet<CommandLineMode> = new Set([
 	CommandLineMode.FROM_TEX,
 	CommandLineMode.TO_TEX,
 	CommandLineMode.COLOR_CONFIG,
 	CommandLineMode.PLACE_LOGOS,
 ]);
+
+/** The presentation of a command line that names none, which is that of the working directory. */
+const NO_PROJECT = ".";
 
 function nonNegativeNumber(option: string, text: string): number {
 	const value = Number(text);
@@ -257,9 +298,18 @@ export function parseCommandLine(args: readonly string[]): CommandLine {
 		);
 	}
 	const mode = modeName as CommandLineMode;
+	if (
+		mode === CommandLineMode.NEW &&
+		operands.length > 0 &&
+		values.project !== undefined
+	) {
+		throw new UsageError(
+			`new takes one file, as its argument or as --project, and the command line gives ${operands[0]} and ${values.project}`
+		);
+	}
 	if (!FILE_OPERANDS.has(mode) && operands.length > 1) {
 		throw new UsageError(
-			`${mode} takes one folder, and the command line gives ${operands.join(
+			`${mode} takes one presentation, and the command line gives ${operands.join(
 				", "
 			)}`
 		);
@@ -270,7 +320,7 @@ export function parseCommandLine(args: readonly string[]): CommandLine {
 		project:
 			values.project ??
 			(FILE_OPERANDS.has(mode) ? undefined : operands[0]) ??
-			".",
+			NO_PROJECT,
 		title: values.title,
 		slidesDir: values["slides-dir"],
 		deck: values.deck,
@@ -289,6 +339,8 @@ export function parseCommandLine(args: readonly string[]): CommandLine {
 			values.least === undefined
 				? 8
 				: Math.floor(nonNegativeNumber("least", values.least)),
+		name: values.name,
+		isRenamed: values.rename === true,
 		isConfirmed: values.yes === true,
 		isCheckOnly: values.check === true,
 		logoRow: {
@@ -384,9 +436,10 @@ async function migrate(
 	output: CommandLineOutput,
 	confirm: Confirmation | undefined
 ): Promise<ExitStatus> {
-	const migration = planMigration(options.project, options.extensionRoot);
+	const project = path.resolve(line.project);
+	const migration = planMigration(project, options.extensionRoot);
 	if (!isMigrationNeeded(migration)) {
-		report(output, migrateDeck(options.project, options.extensionRoot));
+		report(output, migrateDeck(project, options.extensionRoot));
 		return ExitStatus.DONE;
 	}
 	output.out(`The move of ${migration.project} to the launcher changes:`);
@@ -403,7 +456,7 @@ async function migrate(
 			return ExitStatus.DONE;
 		}
 	}
-	const result = migrateDeck(options.project, options.extensionRoot);
+	const result = migrateDeck(project, options.extensionRoot);
 	report(output, {
 		lines: ["the changes are made"],
 		warnings: result.warnings,
@@ -430,6 +483,7 @@ function logoOperands(
 /** What a mode reads: the command line, the options of the build, the output and the confirmation. */
 interface ModeRun {
 	readonly line: CommandLine;
+	/** The options of the build, whose deck is a path until `deckMode` finds the deck of the path. */
 	readonly options: WatchOptions & CheckOptions;
 	readonly output: CommandLineOutput;
 	readonly confirm: Confirmation | undefined;
@@ -438,11 +492,37 @@ interface ModeRun {
 /** A mode of the command line, which returns its exit status. */
 type ModeAction = (run: ModeRun) => Promise<ExitStatus> | ExitStatus;
 
+/** Raises `UsageError` with the reason when the command line names slides of its own. */
+function refuseSlidesOptions(line: CommandLine, reason: string): void {
+	if (line.slidesDir !== undefined || line.deck !== undefined) {
+		throw new UsageError(reason);
+	}
+}
+
+/**
+ * A mode that reads a deck, which receives the deck of the path of the command line. The settings
+ * file of a deck names its slides, so the options that name others are a wrong command line.
+ */
+function deckMode(action: ModeAction): ModeAction {
+	return (run) => {
+		const { line, options } = run;
+		const deck = deckOfPath(line.project, options.extensionRoot);
+		if (deck.kind === DeckKind.FILE) {
+			refuseSlidesOptions(
+				line,
+				`the key slides of ${deck.settingsFile} names the slides, so ${line.mode} takes neither --slides-dir nor --deck for this presentation`
+			);
+		}
+		return action({ ...run, options: { ...options, project: deck } });
+	};
+}
+
 function initMode({ line, options, output }: ModeRun): ExitStatus {
+	const project = path.resolve(line.project);
 	report(
 		output,
 		initDeck({
-			project: options.project,
+			project,
 			extensionRoot: options.extensionRoot,
 			title: line.title,
 			slidesDir: line.slidesDir,
@@ -450,16 +530,72 @@ function initMode({ line, options, output }: ModeRun): ExitStatus {
 		})
 	);
 	output.out(
-		`next, in ${options.project}: npm run build. Open the folder in VS Code to edit the slides.`
+		`next, in ${project}: npm run build. Open the folder in VS Code to edit the slides.`
+	);
+	return ExitStatus.DONE;
+}
+
+function newMode({ line, options, output }: ModeRun): ExitStatus {
+	if (line.project === NO_PROJECT) {
+		throw new UsageError(
+			"new takes the file of the presentation to start, such as talk.drawslides.xml"
+		);
+	}
+	refuseSlidesOptions(
+		line,
+		"new names the slides after the file, so it takes neither --slides-dir nor --deck"
+	);
+	if (line.name !== undefined || line.isRenamed) {
+		throw new UsageError(
+			"new takes neither --name nor --rename, which are options of to-deck-file. The name of the file names the presentation"
+		);
+	}
+	const started = startFileDeck({
+		file: line.project,
+		extensionRoot: options.extensionRoot,
+		title: line.title,
+	});
+	report(output, started);
+	output.out(
+		`next: open ${started.slidesFile} in VS Code to edit the slides. The mode build with ${started.deck.settingsFile} builds them.`
+	);
+	return ExitStatus.DONE;
+}
+
+/** The folder of a mode that takes the folder of a presentation and no file of it. */
+function folderOperand({ mode, project }: CommandLine): string {
+	const folder = path.resolve(project);
+	if (isFile(folder)) {
+		throw new UsageError(
+			`${mode} takes the folder of a presentation, and ${folder} is a file`
+		);
+	}
+	return folder;
+}
+
+function toDeckFileMode({ line, options, output }: ModeRun): ExitStatus {
+	refuseSlidesOptions(
+		line,
+		"to-deck-file moves the slides that config of package.json names, so it takes neither --slides-dir nor --deck"
+	);
+	report(
+		output,
+		moveToDeckFile({
+			folder: folderOperand(line),
+			extensionRoot: options.extensionRoot,
+			name: line.name,
+			isRenamed: line.isRenamed,
+		})
 	);
 	return ExitStatus.DONE;
 }
 
 function vscodeMode({ line, options, output }: ModeRun): ExitStatus {
+	const folder = folderOperand(line);
 	report(
 		output,
 		setUpEditor(
-			options.project,
+			folder,
 			options.extensionRoot,
 			line.colors === undefined ? undefined : path.resolve(line.colors)
 		)
@@ -471,10 +607,10 @@ function vscodeMode({ line, options, output }: ModeRun): ExitStatus {
 function buildStepMode(
 	step: (options: WatchOptions & CheckOptions) => unknown
 ): ModeAction {
-	return async ({ options }) => {
+	return deckMode(async ({ options }) => {
 		await step(options);
 		return ExitStatus.DONE;
-	};
+	});
 }
 
 async function checkMode({ options }: ModeRun): Promise<ExitStatus> {
@@ -568,22 +704,24 @@ async function normalizeMode({ line, options }: ModeRun): Promise<ExitStatus> {
 /** The action of each mode of the command line. */
 const MODE_ACTIONS: Readonly<Record<CommandLineMode, ModeAction>> = {
 	[CommandLineMode.INIT]: initMode,
+	[CommandLineMode.NEW]: newMode,
+	[CommandLineMode.TO_DECK_FILE]: toDeckFileMode,
 	[CommandLineMode.VSCODE]: vscodeMode,
 	[CommandLineMode.BUILD]: buildStepMode(buildDeck),
 	[CommandLineMode.HTML]: buildStepMode(buildDeckHtml),
 	[CommandLineMode.PDF]: buildStepMode(buildDeckPdf),
 	[CommandLineMode.WATCH]: buildStepMode(watchDeck),
 	[CommandLineMode.OUTLINE]: buildStepMode(reportDeckOutline),
-	[CommandLineMode.CHECK]: checkMode,
+	[CommandLineMode.CHECK]: deckMode(checkMode),
 	[CommandLineMode.EMBED_PICTURES]: buildStepMode(embedDeckPictures),
-	[CommandLineMode.FROM_TEX]: fromTexMode,
-	[CommandLineMode.TO_TEX]: toTexMode,
+	[CommandLineMode.FROM_TEX]: deckMode(fromTexMode),
+	[CommandLineMode.TO_TEX]: deckMode(toTexMode),
 	[CommandLineMode.COLOR_CONFIG]: colorConfigMode,
 	[CommandLineMode.MIGRATE]: ({ line, options, output, confirm }) =>
 		migrate(line, options, output, confirm),
-	[CommandLineMode.NORMALIZE]: normalizeMode,
+	[CommandLineMode.NORMALIZE]: deckMode(normalizeMode),
 	[CommandLineMode.PLACE_LOGOS]: placeLogosMode,
-	[CommandLineMode.SCREENSHOTS]: screenshotsMode,
+	[CommandLineMode.SCREENSHOTS]: deckMode(screenshotsMode),
 };
 
 /**

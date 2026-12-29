@@ -11,8 +11,8 @@ import {
 export const WRITE_COLOR_VALUES = "Write";
 
 /**
- * Follows `drawSlidesCode.colors` of a deck folder. After a new value of a color that the section
- * Deck colors did not send, such as a value typed in `.vscode/settings.json` or picked with the
+ * Follows `drawSlidesCode.colors` of a deck. After a new value of a color that the section
+ * Deck colors did not send, such as a value typed in the settings of the deck or picked with the
  * color picker of VS Code there, a message asks whether to write the new values into the linked
  * uses of the drawing files of the deck, and its button writes them as a new value from the
  * section goes in, by `writeColorUseEdits`. A message comes only when a drawing file would change,
@@ -25,19 +25,20 @@ export class DeckColorValueWatch {
 	private sectionEdits = 0;
 	private readonly listener: Disposable;
 
+	/**
+	 * `onColorsChange` subscribes a listener to the changes of the colors that `readColors` gives,
+	 * which are by default those of the settings of VS Code for the deck folder.
+	 */
 	constructor(
 		deckFolder: Uri,
 		private readonly readColors: () => ReadonlyMap<string, string>,
 		private readonly drawingFiles: () => Promise<readonly string[]>,
-		private readonly log: (line: string) => void
+		private readonly log: (line: string) => void,
+		onColorsChange = onColorsConfigurationChange(deckFolder)
 	) {
 		this.knownColors = readColors();
-		this.listener = workspace.onDidChangeConfiguration((event) => {
-			if (event.affectsConfiguration("drawSlidesCode.colors", deckFolder)) {
-				this.offerNewValues().catch((error) =>
-					this.reportError(error)
-				);
-			}
+		this.listener = onColorsChange(() => {
+			this.offerNewValues().catch((error) => this.reportError(error));
 		});
 	}
 
@@ -93,6 +94,18 @@ export class DeckColorValueWatch {
 		this.log(message);
 		window.showErrorMessage(message);
 	}
+}
+
+/** The subscription to the changes of `drawSlidesCode.colors` in the settings of VS Code for a folder. */
+function onColorsConfigurationChange(
+	deckFolder: Uri
+): (listener: () => void) => Disposable {
+	return (listener) =>
+		workspace.onDidChangeConfiguration((event) => {
+			if (event.affectsConfiguration("drawSlidesCode.colors", deckFolder)) {
+				listener();
+			}
+		});
 }
 
 /** The edits `set` of each name that both lists of colors hold, with a new value. */

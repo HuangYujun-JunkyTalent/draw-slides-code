@@ -174,6 +174,26 @@ test("the config setting of the workspace wins over a user setting", () => {
 	assert.ok(result.configurationEditor.excludedKeys.includes("zoomFactor"));
 });
 
+test("a setting of the settings file of the deck wins over the settings of the user and of the workspace, and the dialog hides and keeps them", async () => {
+	const { module, updates } = load({
+		config: { globalValue: { customFonts: ["Dialog"], x: 1 }, workspaceValue: { presetColors: ["111111"] } },
+		customFonts: { globalValue: ["User"] },
+		simpleLabels: { globalValue: true },
+	});
+	const ofDeck = { customFonts: ["Deck"], presetColors: ["222222"], colors: { accent: "#B30000" } };
+	const state = module.readConfigState(undefined, ofDeck);
+	const result = plain(module.mergeDrawioConfig({ customFonts: ["Deck"], presetColors: ["222222"] }, state));
+	assert.deepEqual(result.customFonts, ["Deck"]);
+	assert.deepEqual(result.presetColors, ["222222"]);
+	assert.equal(result.x, 1);
+	assert.deepEqual(plain(state.workspaceKeys).sort(), ["customFonts", "presetColors"]);
+
+	// The dialog of a drawing of the deck shows no fonts, and so its Apply removes those of the user from no file.
+	await module.applyDialogConfig(undefined, { x: 2, simpleLabels: true }, storage(), ofDeck);
+	assert.deepEqual(plain(updates.map(({ key }) => key)), ["config"]);
+	assert.deepEqual(plain(updates[0].value), { x: 2, customFonts: ["Dialog"] });
+});
+
 test("reads the API keys from the secret storage", async () => {
 	const { module } = load({
 		config: { globalValue: { gptApiKey: "settings", x: 1 }, workspaceValue: { geminiApiKey: "team" } },

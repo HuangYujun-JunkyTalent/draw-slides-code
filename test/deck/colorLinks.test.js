@@ -7,6 +7,7 @@ const { folderWith, page, drawing } = require("./deckHelpers");
 const links = loadTsModule("deck/deckColorLinks.ts");
 const colorFiles = loadTsModule("deck/deckColorFiles.ts");
 const assembly = loadTsModule("deck/deckAssembly.ts");
+const { currentSlideFiles, folderDeck } = loadTsModule("deck/deckReference.ts");
 
 const cell = (id, style, value = "") =>
 	`<mxCell id="${id}" parent="1" style="${style}" value="${value}" vertex="1"><mxGeometry width="10" height="10" as="geometry" /></mxCell>`;
@@ -134,10 +135,10 @@ test("the section files of a deck are its slides folder, or else its multi-page 
 		"parts/1-a.drawio.xml": drawing(),
 		"parts/notes.txt": "",
 	});
-	assert.deepEqual(colorFiles.deckSectionFiles(sections).map((file) => file.slice(sections.length + 1)), ["parts/1-a.drawio.xml", "parts/2-b.drawio.xml"].map(path.normalize));
+	assert.deepEqual(currentSlideFiles(folderDeck(sections)).map((file) => file.slice(sections.length + 1)), ["parts/1-a.drawio.xml", "parts/2-b.drawio.xml"].map(path.normalize));
 	const single = folderWith({ "slides.drawio.xml": drawing() });
-	assert.deepEqual(colorFiles.deckSectionFiles(single).map((file) => file.slice(single.length + 1)), ["slides.drawio.xml"]);
-	assert.deepEqual(colorFiles.deckSectionFiles(folderWith({ "a.txt": "" })), []);
+	assert.deepEqual(currentSlideFiles(folderDeck(single)).map((file) => file.slice(single.length + 1)), ["slides.drawio.xml"]);
+	assert.deepEqual(currentSlideFiles(folderDeck(folderWith({ "a.txt": "" }))), []);
 });
 
 test("a box with a linked fill, gradient, outline and font counts as one shape, and an edge as one line", () => {

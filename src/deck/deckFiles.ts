@@ -46,9 +46,13 @@
  * `slide-name-rules.js` of the plugins of the editor, which the editor runs as well, so that the
  * editor and the build number a slide alike.
  *
+ * A file of the deck may take the ending `.drawslides.xml` in place of `.drawio.xml`, and the
+ * section files of one folder take one ending.
+ *
  * A deck without `sections/` is read from one multi-page file, `slides.drawio.xml`, as one
  * section. The key `config` of the deck's `package.json` names another slides folder or file, and
- * holds the title of the deck, as `readDeckConfig` says.
+ * holds the title of the deck, as `readDeckConfig` says. A deck with a settings file names its slides
+ * there, as `deckReference.ts` says.
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -56,7 +60,15 @@ import { DeckError } from "./deckError";
 import { nameRules } from "./slideNameRules";
 import { readTextFile, unescapeHtml } from "./textFormats";
 
+/** The ending of the slide files that the set-up of a deck folder writes. */
 export const SUFFIX = ".drawio.xml";
+/** The ending that a draw.io file of slides alone takes, which the slides of a settings file have by default. */
+export const DECK_SLIDES_ENDING = ".drawslides.xml";
+/** The endings of the slide files, which the build and the editor read alike. */
+export const SLIDE_FILE_ENDINGS: readonly string[] = [
+	DECK_SLIDES_ENDING,
+	SUFFIX,
+];
 const FILE_NAME = /^(\d+)-(.+)$/;
 /**
  * The start tag of a page of a draw.io file without its end, read up to its end outside the
@@ -98,6 +110,8 @@ export const SLIDES_DIR = "sections";
 /** The multi-page file of a deck when neither the command line nor its configuration names another. */
 export const SINGLE_FILE = "slides.drawio.xml";
 export const PACKAGE = "package.json";
+/** The words beside the slides of a deck that the language check accepts, one per line. */
+export const WORDS_FILE = "language-check-words.txt";
 /** The keys of `config` in `package.json` of a deck, each the long option of the command line of the same name. */
 export const CONFIG_KEYS = ["title", "slides-dir", "deck"] as const;
 export type ConfigKey = typeof CONFIG_KEYS[number];
@@ -218,9 +232,18 @@ function readPages(
 	return readPagesOfText(text, section, sectionName, file);
 }
 
+/** The ending of `SLIDE_FILE_ENDINGS` that the name of a file has, or undefined for another file. */
+export function slideFileEnding(name: string): string | undefined {
+	return SLIDE_FILE_ENDINGS.find((ending) => name.endsWith(ending));
+}
+
 /** The section number and the section name that the name of a section file starts with. */
 function sectionOfFile(file: string): { section: number; sectionName: string } {
-	const base = path.basename(file).slice(0, -SUFFIX.length);
+	const name = path.basename(file);
+	const base = name.slice(
+		0,
+		name.length - (slideFileEnding(name) ?? "").length
+	);
 	const match = FILE_NAME.exec(base);
 	if (!match) {
 		throw new DeckError(
@@ -386,11 +409,40 @@ export function deckSlidesLocation(folder: string): SlidesLocation | undefined {
 }
 
 /**
- * Whether a file of a slides folder is a section file by its name: a draw.io file of the deck
- * that is no hidden file.
+ * Whether a file of a slides folder is a section file by its name: a slide file that is no hidden
+ * file.
  */
 export function isSectionFileName(name: string): boolean {
-	return name.endsWith(SUFFIX) && !name.startsWith(".");
+	return slideFileEnding(name) !== undefined && !name.startsWith(".");
+}
+
+/**
+ * The names of the section files of a slides folder, in the order of their section numbers. Raises
+ * `DeckError` for a folder whose section files have both endings, which most likely holds one
+ * section twice.
+ */
+export function sectionFileNames(folder: string): string[] {
+	const names = inSectionOrder(
+		fs.readdirSync(folder).filter(isSectionFileName)
+	);
+	const [first, second] = SLIDE_FILE_ENDINGS.map((ending) =>
+		names.find((name) => name.endsWith(ending))
+	);
+	if (first !== undefined && second !== undefined) {
+		throw new DeckError(
+			`${first} and ${second} have two endings, and the section files of one folder take one ending`
+		);
+	}
+	return names;
+}
+
+/** The files that hold the pages of a location: its section files, which may be none, or its one file. */
+export function locationFiles(location: SlidesLocation): string[] {
+	return location.isFolder
+		? sectionFileNames(location.location).map((name) =>
+				path.join(location.location, name)
+		  )
+		: [location.location];
 }
 
 /**
@@ -408,12 +460,7 @@ export function slideFiles(
 			`${deck} holds no file ${slidesDir}/*${SUFFIX} and no ${single}`
 		);
 	}
-	if (!found.isFolder) {
-		return [found.location];
-	}
-	const files = inSectionOrder(
-		fs.readdirSync(found.location).filter(isSectionFileName)
-	).map((name) => path.join(found.location, name));
+	const files = locationFiles(found);
 	if (files.length === 0) {
 		throw new DeckError(`${found.location}/ holds no file *${SUFFIX}`);
 	}
@@ -438,10 +485,7 @@ export function readSectionFiles(
 ): SectionFile[] {
 	const owners = new Map<number, string>();
 	const files = new Array<SectionFile>();
-	for (const name of inSectionOrder(fs.readdirSync(folder))) {
-		if (!isSectionFileName(name)) {
-			continue;
-		}
+	for (const name of sectionFileNames(folder)) {
 		const file = path.join(folder, name);
 		const { section, sectionName } = sectionOfFile(file);
 		const pages = readPages(file, section, sectionName, textOf);
@@ -627,6 +671,14 @@ export function isFile(file: string): boolean {
 
 export function isFolder(folder: string): boolean {
 	return fs.existsSync(folder) && fs.statSync(folder).isDirectory();
+}
+
+/** Whether a place is the folder or lies below it, both as absolute paths. */
+export function isAtOrBelow(folder: string, place: string): boolean {
+	const relative = path.relative(folder, place);
+	return (
+		!path.isAbsolute(relative) && relative.split(path.sep)[0] !== ".."
+	);
 }
 
 export function isPlainObject(

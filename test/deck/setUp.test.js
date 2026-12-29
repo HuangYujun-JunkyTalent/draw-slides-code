@@ -172,6 +172,10 @@ test("a folder that holds a presentation or its files is refused before anything
 		refusal({ "templates/slides.drawio.xml": "" }),
 		/slides.drawio.xml exists/
 	);
+	assert.match(
+		refusal({ "talk.drawslides.jsonc": "{}" }),
+		/talk\.drawslides\.jsonc describes a presentation in the folder/
+	);
 	assert.equal(refusal({ "notes.md": "" }), undefined);
 	const file = path.join(folderWith({ "a-file": "" }), "a-file");
 	assert.match(

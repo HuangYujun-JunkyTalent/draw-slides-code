@@ -88,6 +88,13 @@ async function setUpDeck(
 				)}. Create a folder for the presentation in it or in another folder, such as my-talk, with New Folder… in the Explorer, then right-click the new folder and run ${commandTitle}.`
 			);
 			return;
+		case DeckFolderState.DescribedByDeckFiles:
+			window.showInformationMessage(
+				`${folder} holds ${joinAsInSentence(
+					survey.deckFiles
+				)}, and a presentation with such a settings file needs no set-up. The command DrawSlidesCode: New Slide Deck… starts another presentation.`
+			);
+			return;
 		case DeckFolderState.WithoutPresentation:
 			return startDeck(log, extensionRoot, folder);
 		case DeckFolderState.PresentationWithoutSettings:

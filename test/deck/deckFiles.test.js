@@ -343,10 +343,8 @@ test("the section files read in the order of their numbers, an empty one with it
 	);
 	assert.deepEqual(files.slideFiles(folder, "sections", "slides.drawio.xml"), names);
 	assert.deepEqual(files.deckSlidesLocation(folder), { location: sections, isFolder: true });
-	assert.deepEqual(
-		loadTsModule("deck/deckColorFiles.ts").deckSectionFiles(folder),
-		names
-	);
+	const { currentSlideFiles, folderDeck } = loadTsModule("deck/deckReference.ts");
+	assert.deepEqual(currentSlideFiles(folderDeck(folder)), names);
 	assert.deepEqual(
 		files.inSectionOrder(["b.drawio.xml", "10-a.drawio.xml", "2-b.drawio.xml", "2-a.drawio.xml"]),
 		["2-a.drawio.xml", "2-b.drawio.xml", "10-a.drawio.xml", "b.drawio.xml"]

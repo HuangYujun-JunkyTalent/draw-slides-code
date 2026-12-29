@@ -43,16 +43,17 @@
 // window.drawSlidesCodeSettings.colors, a list of names and values #RRGGBB in the order of the
 // setting.  The plugin sends an edit of the list to the extension as the event
 // drawSlidesCodeEditColor with the operation set, rename or remove, and the extension writes it into
-// the .vscode/settings.json of the workspace folder of the drawing, and into the uses of the color
-// in the drawing files of the deck.  Before a removal, the extension asks in a dialog of VS Code.
+// the settings file of the deck, or into the .vscode/settings.json of the workspace folder of the
+// drawing for a deck without one, and into the uses of the color in the drawing files of the deck.
+// Before a removal, the extension asks in a dialog of VS Code.
 // The extension then sends the colors again through slide-settings.js, and the section shows the
 // new list.  The extension refuses an edit with a message in VS Code, such as a name that another
 // color has or that is not letters and digits starting with a letter, and the section then shows
 // the list as it was, as it does when the removal is cancelled.
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
-// drawio-custom-plugins/slides/ after slide-settings.js, for every drawing whose setting
-// "drawSlidesCode.slides" is true, without asking.
+// drawio-custom-plugins/slides/ after slide-settings.js, for every drawing of a slide deck,
+// without asking.
 Draw.loadPlugin(function (ui) {
   var graph = ui.editor.graph;
   var sectionTitle = 'Deck colors';

@@ -10,6 +10,7 @@ const { folderWith, page, drawing } = require("../deck/deckHelpers");
 
 useStandIn("vscode", standIn.vscode);
 const { DeckSessions, SLIDE_PLUGINS, SLIDE_PLUGIN_USERS } = loadTsModule("DrawioClient/deckSession.ts");
+const { fileDeck, folderDeck } = loadTsModule("deck/deckReference.ts");
 const { Uri } = standIn.vscode;
 
 /** An event of a client, whose `fire` calls its listeners and whose `listeners` a test reads. */
@@ -96,7 +97,7 @@ function deckWith(sections, others = {}) {
 function openEditor(sessions, deck, file, options = { isReadOnly: false }) {
 	const client = recordingClient();
 	const editorPanel = panel();
-	sessions.open(Uri.file(path.join(deck, file)), Uri.file(deck), client, editorPanel, options);
+	sessions.open(Uri.file(path.join(deck, file)), folderDeck(deck), client, editorPanel, options);
 	return { client, panel: editorPanel };
 }
 
@@ -357,7 +358,7 @@ test("the editor of an export, a drawing outside a deck and a file of another sc
 	const remote = recordingClient();
 	sessions.open(
 		new Uri("vsls", path.join(deck, "sections/1-opening.drawio.xml")),
-		Uri.file(deck),
+		folderDeck(deck),
 		remote,
 		panel(),
 		{}

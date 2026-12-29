@@ -156,3 +156,26 @@ test("isFolder tells a folder from a file and from a missing path", () => {
 	assert.equal(setUp.isFolder(path.join(folder, "a.txt")), false);
 	assert.equal(setUp.isFolder(path.join(folder, "missing")), false);
 });
+
+test("a folder with a settings file of a deck needs no set-up, unless it is set up already", () => {
+	const files = { "a.drawslides.jsonc": "{}", "b.drawslides.jsonc": "{}" };
+	assert.deepEqual(survey(folderWith(files)), {
+		state: DeckFolderState.DescribedByDeckFiles,
+		deckFiles: ["a.drawslides.jsonc", "b.drawslides.jsonc"],
+	});
+	const slides = { "sections/1-start.drawslides.xml": section };
+	assert.equal(
+		survey(folderWith({ ...files, ...slides })).state,
+		DeckFolderState.DescribedByDeckFiles
+	);
+	assert.deepEqual(
+		survey(folderWith({ ...files, ...slides, ".vscode/settings.json": slideSettings })),
+		{ state: DeckFolderState.SetUp, loadsSlidePlugins: true }
+	);
+});
+
+test("section files with the ending .drawslides.xml are a presentation as well", () => {
+	assert.deepEqual(survey(folderWith({ "sections/1-start.drawslides.xml": section })), {
+		state: DeckFolderState.PresentationWithoutSettings,
+	});
+});

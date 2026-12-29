@@ -1,7 +1,8 @@
 /**
- * The assembled deck: the section files joined into `build/assembled.drawio.xml`, from which the
- * export draws one SVG per page, and the outline of the deck in `build/outline.json`, from which
- * the PDF takes its bookmarks.
+ * The assembled deck: the section files joined into `assembled.drawio.xml` of the build folder, from
+ * which the export draws one SVG per page, and the outline of the deck in `outline.json` there, from
+ * which the PDF takes its bookmarks. The build folder is `build/` of a folder deck and
+ * `build/<name>/` of a file deck.
  *
  * The assembly gives each use of a color that links to a color of `drawSlidesCode.colors` the value
  * of that color, as `deckColorLinks.ts` says, fills in each cell that holds `%slide%` or
@@ -21,8 +22,8 @@ import {
 	DeckConfig,
 	deckOutline,
 	DeckPage,
-	findSlidesLocation,
 	backupPages,
+	isAtOrBelow,
 	isHiddenPage,
 	mainTotal,
 	numberSlides,
@@ -37,6 +38,15 @@ import {
 	titleOf,
 } from "./deckFiles";
 import { withLinkedColorValues } from "./deckColorLinks";
+import {
+	Deck,
+	deckFileSlides,
+	DeckKind,
+	deckOf,
+	findDeckSlides,
+	readDeckFile,
+	SlidesNames,
+} from "./deckReference";
 import { DeckStyles, unknownStyleLinks } from "./deckStyles";
 import { colorNamesOf, formulasOfPage } from "./formulaColors";
 import { embedPictures } from "./deckPictures";
@@ -86,17 +96,21 @@ thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen`.split
 	)
 );
 
-/** The facts of `config` with each one that the command line leaves out taken from `package.json` or its default. */
-export interface DeckOptions {
+/**
+ * The facts of `config` with each one that the command line leaves out taken from `package.json` or
+ * its default, or the title and the slides of the settings file of a file deck.
+ */
+export interface DeckOptions extends SlidesNames {
 	readonly title: string | undefined;
-	readonly slidesDir: string;
-	readonly deck: string;
 }
 
 /** The pages that a deck presents, where they were read from, and the names of the hidden pages. */
 export interface DeckSlides {
 	readonly slides: readonly DeckPage[];
-	/** The slides folder or the multi-page file, as the options name it. */
+	/**
+	 * The slides folder or the multi-page file, as the options of a folder deck name it. That of a
+	 * file deck is the path from the deck folder, or the absolute path outside the deck folder.
+	 */
 	readonly source: string;
 	readonly hidden: readonly string[];
 }
@@ -131,13 +145,24 @@ export interface AssemblyInputs {
 
 /**
  * The options of a deck: each one given, or else the one of `config` of its `package.json`, or
- * else its default.
+ * else its default. A file deck takes the title given, or else that of its settings file, and only
+ * the slides that its settings file names.
  */
 export function deckOptions(
-	project: string,
+	project: string | Deck,
 	given: Partial<DeckOptions> = {}
 ): DeckOptions {
-	const config: DeckConfig = readDeckConfig(path.resolve(project));
+	const deck = deckOf(project);
+	if (deck.kind === DeckKind.FILE) {
+		const reading = readDeckFile(deck.settingsFile);
+		const slides = deckFileSlides(deck, reading);
+		return {
+			title: given.title || reading.title,
+			slidesDir: slides,
+			deck: slides,
+		};
+	}
+	const config: DeckConfig = readDeckConfig(deck.folder);
 	return {
 		title: configSetting("title", given.title, config),
 		slidesDir: configSetting("slides-dir", given.slidesDir, config)!,
@@ -145,22 +170,24 @@ export function deckOptions(
 	};
 }
 
+/** The path from the folder to a place at or below it, or the absolute path of a place outside it. */
+function pathWithin(folder: string, place: string): string {
+	return isAtOrBelow(folder, place)
+		? path.relative(folder, place) || "."
+		: place;
+}
+
 /**
  * The pages that the deck presents and where they were read from. Pages whose name ends in
- * `-hide` are left out and listed. Raises `DeckError` for a deck that holds neither its slides
- * folder nor its multi-page file, and for a section file that the reading refuses.
+ * `-hide` are left out and listed. Raises `DeckError` for a deck whose slides do not exist, and for
+ * a section file that the reading refuses.
  */
 export function readDeckSlides(
-	project: string,
+	project: string | Deck,
 	options: DeckOptions
 ): DeckSlides {
-	const folder = path.resolve(project);
-	const found = findSlidesLocation(folder, options.slidesDir, options.deck);
-	if (found === undefined) {
-		throw new DeckError(
-			`${folder} holds neither ${options.slidesDir}/ nor ${options.deck}. Run the command Set Up a Presentation in This Folder to start a presentation.`
-		);
-	}
+	const deck = deckOf(project);
+	const found = findDeckSlides(deck, options);
 	let pages: DeckPage[];
 	try {
 		pages = readLocationFiles(found).flatMap((file) => file.pages);
@@ -170,9 +197,13 @@ export function readDeckSlides(
 		}
 		throw error;
 	}
+	const named = found.isFolder ? options.slidesDir : options.deck;
 	return {
 		slides: shownPages(pages),
-		source: found.isFolder ? options.slidesDir : options.deck,
+		source:
+			deck.kind === DeckKind.FILE
+				? pathWithin(deck.folder, found.location)
+				: named,
 		hidden: pages.filter(isHiddenPage).map((page) => page.pageName),
 	};
 }
@@ -543,7 +574,7 @@ export function pdfOutline(sections: readonly Section[]): PdfOutlineEntry[] {
 	return entries;
 }
 
-/** The text of `build/outline.json`. */
+/** The text of `outline.json`. */
 export function pdfOutlineText(sections: readonly Section[]): string {
 	return jsonText(pdfOutline(sections), 1);
 }
@@ -558,14 +589,17 @@ export interface WrittenAssembly {
 	readonly outlineFile: string;
 }
 
-/** Writes `build/assembled.drawio.xml` and `build/outline.json` of a deck. */
+/**
+ * Writes `assembled.drawio.xml` and `outline.json` of a deck into its build folder, `build/` of the
+ * folder of the deck unless another is given.
+ */
 export function writeAssembly(
 	slides: readonly DeckPage[],
-	inputs: AssemblyInputs
+	inputs: AssemblyInputs,
+	build = path.join(path.resolve(inputs.project), "build")
 ): WrittenAssembly {
 	const assembled = assembleDeck(slides, inputs);
 	const sections = deckOutline(slides);
-	const build = path.join(path.resolve(inputs.project), "build");
 	fs.mkdirSync(build, { recursive: true });
 	const file = path.join(build, "assembled.drawio.xml");
 	const outlineFile = path.join(build, "outline.json");

@@ -33,8 +33,7 @@
 // and sits on the baseline, and the dash is #004D80.
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
-// drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
-// without asking.
+// drawio-custom-plugins/slides/ for every drawing of a slide deck, without asking.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.

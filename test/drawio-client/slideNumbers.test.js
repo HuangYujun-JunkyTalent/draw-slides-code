@@ -12,6 +12,7 @@ const { slideStatus, withExportNumbers, withPlaceholderNumbers, noteDeckOutline 
 	"DrawioClient/slideNumbers.ts"
 );
 const { DeckSessions } = loadTsModule("DrawioClient/deckSession.ts");
+const { folderDeck } = loadTsModule("deck/deckReference.ts");
 const { Uri } = standIn.vscode;
 
 /** The place of a page of section 2 results, with the fields given. */
@@ -210,7 +211,7 @@ test("the status bar shows the place of the current page of the active editor of
 	const open = (file) => {
 		const client = positionClient();
 		const panel = activePanel();
-		sessions.open(Uri.file(path.join(deck, file)), Uri.file(deck), client, panel, {
+		sessions.open(Uri.file(path.join(deck, file)), folderDeck(deck), client, panel, {
 			isReadOnly: false,
 		});
 		return { client, panel };

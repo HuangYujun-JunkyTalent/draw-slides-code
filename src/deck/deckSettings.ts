@@ -1,5 +1,5 @@
 /**
- * The settings of the slides of a deck, read as the editor reads them: the value in
+ * The settings of the slides of a deck folder, read as the editor reads them: the value in
  * `.vscode/settings.json` of the deck, or else the default that `contributes.configuration` of
  * the `package.json` of the extension gives. An object of the deck merges over the object of the
  * default key by key, as VS Code merges it, and any other value replaces the default.
@@ -9,7 +9,8 @@
  * the deck folder. A setting that VS Code takes from the user settings is out of the build's
  * sight, so a deck keeps its slide settings in its own folder. VS Code reads the
  * `.vscode/settings.json` of the folder that its window opens alone, so the editor and the build
- * read the same settings only in a window opened at the deck folder.
+ * read the same settings only in a window opened at the deck folder. A deck with a settings file of
+ * its own takes the settings of that file first, as `deckReference.ts` says.
  *
  * The colors of a deck are the setting `drawSlidesCode.colors`, an object of names and values
  * `#RRGGBB`. An entry whose name is not letters and digits that start with a letter, or whose
@@ -19,7 +20,7 @@
  */
 import * as fs from "fs";
 import * as path from "path";
-import { DeckError } from "./deckError";
+import { DeckError, failureText } from "./deckError";
 import { COLOR_NAME, COLOR_VALUE, LIST_KINDS } from "./deckColors";
 import { isFile, isPlainObject } from "./deckFiles";
 import { JsonWithCommentsError, withoutComments } from "./jsonWithComments";
@@ -29,8 +30,11 @@ export const SETTING_PREFIX = "drawSlidesCode.";
 /** The settings file of a deck, by its path with `/` below the deck folder, which `path.join` reads on every system. */
 export const DECK_SETTINGS = ".vscode/settings.json";
 export const COLORS = SETTING_PREFIX + "colors";
-const RETIRED_COLOR_SETTING = SETTING_PREFIX + "colorDefinitions";
+export const RETIRED_COLOR_SETTING = SETTING_PREFIX + "colorDefinitions";
 const PATH_VARIABLE = /\$\{(deckFolder|workspaceFolder)\}/g;
+
+/** The file that holds a setting of a deck, by the full name of the setting. */
+export type SettingFile = (setting: string) => string;
 
 /** A value read from the settings, with a warning for each entry left out or left as written. */
 export interface SettingReading<T> {
@@ -41,12 +45,33 @@ export interface SettingReading<T> {
 /** The settings of `.vscode/settings.json` of a deck, or an empty object without the file. */
 export function readDeckSettings(deck: string): Record<string, unknown> {
 	const file = path.join(deck, DECK_SETTINGS);
-	if (!isFile(file)) {
-		return {};
+	return isFile(file) ? parseSettings(file, readSettingsText(file)) : {};
+}
+
+/**
+ * The text of a settings file. Raises `DeckError` with the path of the file when the disk does not
+ * give it, such as for a file without the permission to read it.
+ */
+export function readSettingsText(file: string): string {
+	try {
+		return fs.readFileSync(file, "utf8");
+	} catch (error) {
+		throw new DeckError(`${file} cannot be read: ${failureText(error)}`);
 	}
+}
+
+/**
+ * The object of the text of a settings file, JSON with comments, which may start with a byte order
+ * mark, as some editors of Windows write it. Raises `DeckError` for a text that does not read as such
+ * an object, with the path of the file.
+ */
+export function parseSettings(
+	file: string,
+	text: string
+): Record<string, unknown> {
 	let settings: unknown;
 	try {
-		settings = JSON.parse(withoutComments(fs.readFileSync(file, "utf8")));
+		settings = JSON.parse(withoutComments(text.replace(/^\uFEFF/, " ")));
 	} catch (error) {
 		if (
 			error instanceof SyntaxError ||
@@ -131,14 +156,15 @@ export function settingPath(deck: string, template: string): string {
  * The colors of the setting `drawSlidesCode.colors` of a deck, name to `#RRGGBB` in capitals, in
  * the order of the setting, with a warning for each entry that the extension leaves out. Raises
  * `DeckError` for settings that still hold `drawSlidesCode.colorDefinitions`, the TeX files of
- * colors that the setting replaced, and for a setting that is no object.
+ * colors that the setting replaced, and for a setting that is no object. `fileOf` gives the file
+ * that holds a setting, which the errors name.
  */
 export function readDeckColors(
 	deck: string,
 	settings: Record<string, unknown>,
-	extensionRoot: string
+	extensionRoot: string,
+	fileOf: SettingFile = () => path.join(deck, DECK_SETTINGS)
 ): SettingReading<Map<string, string>> {
-	const file = path.join(deck, DECK_SETTINGS);
 	if (
 		Object.prototype.hasOwnProperty.call(settings, RETIRED_COLOR_SETTING)
 	) {
@@ -147,7 +173,9 @@ export function readDeckColors(
 			settingPath(deck, String(entry))
 		);
 		throw new DeckError(
-			`${file} holds the setting ${RETIRED_COLOR_SETTING}, whose colors the setting ${COLORS} has taken over. The command Import Colors from TeX, given ${
+			`${fileOf(
+				RETIRED_COLOR_SETTING
+			)} holds the setting ${RETIRED_COLOR_SETTING}, whose colors the setting ${COLORS} has taken over. The command Import Colors from TeX, given ${
 				files.join(" and ") || "the TeX files"
 			}, writes them into ${COLORS}, and the build stops while the settings hold ${RETIRED_COLOR_SETTING}.`
 		);
@@ -155,7 +183,7 @@ export function readDeckColors(
 	const setting = slideSetting(settings, extensionRoot, "colors");
 	if (!isPlainObject(setting)) {
 		throw new DeckError(
-			`${COLORS} of ${file} holds ${jsonText(
+			`${COLORS} of ${fileOf(COLORS)} holds ${jsonText(
 				setting
 			)}, where an object of names and colors was expected`
 		);
@@ -194,20 +222,21 @@ function isColorName(color: unknown): color is string {
 /**
  * The setting `drawSlidesCode.listStyles` of a deck, with the value of each color of
  * `drawSlidesCode.colors` that a level names, and a warning for each name that the colors do not
- * define, which stays as written.
+ * define, which stays as written. `fileOf` gives the file that holds a setting, as for
+ * `readDeckColors`.
  */
 export function readListStyles(
 	deck: string,
 	settings: Record<string, unknown>,
 	extensionRoot: string,
-	colors: ReadonlyMap<string, string>
+	colors: ReadonlyMap<string, string>,
+	fileOf: SettingFile = () => path.join(deck, DECK_SETTINGS)
 ): SettingReading<Record<string, unknown>> {
 	const styles = slideSetting(settings, extensionRoot, "listStyles");
 	if (!isPlainObject(styles)) {
 		throw new DeckError(
-			`${SETTING_PREFIX}listStyles of ${path.join(
-				deck,
-				DECK_SETTINGS
+			`${SETTING_PREFIX}listStyles of ${fileOf(
+				SETTING_PREFIX + "listStyles"
 			)} holds ${jsonText(styles)}, where an object was expected`
 		);
 	}

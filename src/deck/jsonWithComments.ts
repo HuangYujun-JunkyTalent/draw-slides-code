@@ -406,9 +406,15 @@ function memberIndent(text: string, layout: ObjectLayout): string {
 	return indent !== "" && indent.trim() === "" ? indent : "  ";
 }
 
+/** The line break of a text, which is that of its first line, or `\n` for a text without any. */
+function lineBreakOf(text: string): string {
+	return /\r?\n/.exec(text)?.[0] ?? "\n";
+}
+
 /**
  * A JSON text with comments whose top object gives `key` the object `content`, in the place of
- * the value it had, or else as a new last member, with every other key and comment kept.
+ * the value it had, or else as a new last member, with every other key and comment kept. The new
+ * lines end as the first line of the text does.
  */
 export function withMemberObject(
 	text: string,
@@ -417,7 +423,11 @@ export function withMemberObject(
 ): string {
 	const layout = objectLayout(text);
 	const indent = memberIndent(text, layout);
-	const value = commentedObjectText(content, indent, indent);
+	const lineBreak = lineBreakOf(text);
+	const value = commentedObjectText(content, indent, indent).replace(
+		/\n/g,
+		lineBreak
+	);
 	const span = layout.values.get(key);
 	if (span !== undefined) {
 		return text.slice(0, span[0]) + value + text.slice(span[1]);
@@ -428,22 +438,26 @@ export function withMemberObject(
 		if (inside.trim() === "") {
 			return (
 				text.slice(0, layout.opening + 1) +
-				"\n" +
+				lineBreak +
 				member +
-				"\n" +
+				lineBreak +
 				text.slice(layout.closing)
 			);
 		}
 		return (
 			text.slice(0, layout.opening + 1) +
-			"\n" +
+			lineBreak +
 			member +
 			text.slice(layout.opening + 1)
 		);
 	}
 	const beforeClosing = text.slice(0, layout.closing).replace(/\s+$/, "");
 	const written =
-		beforeClosing + "\n" + member + "\n" + text.slice(layout.closing);
+		beforeClosing +
+		lineBreak +
+		member +
+		lineBreak +
+		text.slice(layout.closing);
 	const tokens = jsonTokens(beforeClosing).filter(
 		(token) => !isComment(token)
 	);

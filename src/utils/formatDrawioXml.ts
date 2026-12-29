@@ -19,18 +19,21 @@ export function formatDrawioXml(
 		: formatted;
 }
 
+/** The start of the `<mxfile>` of a drawing, up to the end of its start tag outside the quoted values. */
+const MXFILE_START = /^<mxfile(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)/;
+/** An attribute of a start tag, with the white space before it and its quoted value. */
+const ATTRIBUTE = /\s+([^\s=]+)\s*=\s*(?:"[^"]*"|'[^']*')/g;
+
 /**
  * The XML of a drawing with `EXTENSION_HOST` as the first attribute of its `<mxfile>`, in place
- * of the host that draw.io wrote, or added when draw.io wrote none.
+ * of the host that draw.io wrote, wherever it stands among the attributes, or added when draw.io
+ * wrote none.
  */
 export function withExtensionHost(xml: string): string {
-	if (xml.startsWith('<mxfile host="')) {
-		return xml.replace(
-			/^<mxfile host="(.*?)"/,
-			() => `<mxfile host="${EXTENSION_HOST}"`
+	return xml.replace(MXFILE_START, (_start, attributes: string) => {
+		const others = attributes.replace(ATTRIBUTE, (attribute, name) =>
+			name === "host" ? "" : attribute
 		);
-	}
-	return xml
-		.replace(/^<mxfile /, () => `<mxfile host="${EXTENSION_HOST}" `)
-		.replace(/^<mxfile>/, () => `<mxfile host="${EXTENSION_HOST}">`);
+		return `<mxfile host="${EXTENSION_HOST}"${others}`;
+	});
 }

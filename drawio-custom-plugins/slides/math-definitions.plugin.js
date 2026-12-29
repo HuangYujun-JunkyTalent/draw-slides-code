@@ -10,8 +10,7 @@
 // reloads.
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
-// drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
-// without asking.
+// drawio-custom-plugins/slides/ for every drawing of a slide deck, without asking.
 Draw.loadPlugin(function (ui) {
   var graph = ui.editor.graph;
 

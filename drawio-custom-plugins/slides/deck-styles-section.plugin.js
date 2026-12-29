@@ -40,22 +40,22 @@
 // merge and the action agree in either order.
 //
 // The VS Code extension yujunhuang.drawslidescode gives the plugin the styles in
-// window.drawSlidesCodeSettings.styles, a list of kinds, names and style strings in the order of the
-// setting, and the keys of the links to the colors of the deck in
-// window.drawSlidesCodeSettings.colorLinks.  The plugin sends an edit of the styles to the extension
-// as the event drawSlidesCodeEditStyle with the operation set, rename or remove, and the extension
-// writes it into the .vscode/settings.json of the workspace folder of the drawing and into the cells
-// linked to the style in the drawing files of the deck.  Before a removal, the extension asks in a
-// dialog of VS Code that counts the linked cells.  The extension then sends the styles again through
-// slide-settings.js, and the section shows the new lists.  The extension refuses an edit with a
-// message in VS Code, such as a name that another style has, and the section then shows the lists
-// as they were.  An undo of an edit made before a style lost its name would give the cells of that
-// edit a link to the old name, so the plugin clears the undo history of the editor when the styles
-// lose a name.
+// window.drawSlidesCodeSettings.styles, a list of kinds, names and style strings in the order of
+// the setting, and the keys of the links to the colors of the deck in
+// window.drawSlidesCodeSettings.colorLinks.  The plugin sends an edit of the styles to the
+// extension as the event drawSlidesCodeEditStyle with the operation set, rename or remove, and the
+// extension writes it into the settings file of the deck, or into the .vscode/settings.json of the
+// workspace folder of the drawing for a deck without one, and into the cells linked to the style in
+// the drawing files of the deck.  Before a removal, the extension asks in a dialog of VS Code that
+// counts the linked cells.  The extension then sends the styles again through slide-settings.js,
+// and the section shows the new lists.  The extension refuses an edit with a message in VS Code,
+// such as a name that another style has, and the section then shows the lists as they were.  An
+// undo of an edit made before a style lost its name would give the cells of that edit a link to the
+// old name, so the plugin clears the undo history of the editor when the styles lose a name.
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
-// drawio-custom-plugins/slides/ after slide-settings.js and deck-style-rules.js, for every drawing
-// whose setting "drawSlidesCode.slides" is true, without asking.
+// drawio-custom-plugins/slides/ after slide-settings.js and deck-style-rules.js, for every
+// drawing of a slide deck, without asking.
 Draw.loadPlugin(function (ui) {
   var graph = ui.editor.graph;
   var sectionTitle = 'Deck styles';

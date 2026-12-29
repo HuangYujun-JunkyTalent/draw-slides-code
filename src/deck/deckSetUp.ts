@@ -40,6 +40,7 @@ import {
 	SLIDES_DIR,
 	slug,
 } from "./deckFiles";
+import { deckFilesIn } from "./deckReference";
 import { COLORS, DECK_SETTINGS, SETTING_PREFIX } from "./deckSettings";
 import { CommentedObject, withMemberObject } from "./jsonWithComments";
 import { readColorFileText } from "./texDefinitions";
@@ -338,6 +339,11 @@ export function initRefusal(
 	) {
 		return `${project} already holds a presentation, and the set-up starts one only in a new folder`;
 	}
+	// The folder of one settings file stands for its deck, so no command would build the new slides.
+	const [deckFile] = deckFilesIn(project);
+	if (deckFile !== undefined) {
+		return `${deckFile} describes a presentation in the folder, and the set-up starts one only in a new folder`;
+	}
 	for (const file of FILES_THAT_STOP_A_START) {
 		if (fs.existsSync(path.join(project, file))) {
 			return `${path.join(
@@ -352,8 +358,8 @@ export function initRefusal(
 	return undefined;
 }
 
-/** The text of the first section file: the starting pages of the template. */
-function firstSectionText(extensionRoot: string): string {
+/** The text of the first slide file of a new deck: the starting pages of the template. */
+export function firstSectionText(extensionRoot: string): string {
 	const pages = templatePages(extensionRoot);
 	const missing = STARTER_PAGES.filter((name) => !pages.has(name));
 	if (missing.length > 0) {
