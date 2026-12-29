@@ -459,14 +459,20 @@ export function deckFilesIn(folder: string): string[] {
 		.sort();
 }
 
-/** The folders in which the search for the deck of a drawing looks for a settings file, in its order: those above the drawing and then those above its real path. */
+/**
+ * The folders in which the search for the deck of a drawing looks for a settings file, in its order:
+ * those above the drawing and then those above its real path, each folder once. The two paths of a
+ * drawing lead through the same folders when a folder above it is a symbolic link, and on Windows
+ * when they differ in the case of the letter of the drive alone.
+ */
 export function searchedFolders(drawing: string): string[] {
 	const file = path.resolve(drawing);
+	const above = foldersFrom(path.dirname(file));
+	const seen = new Set(above.map(realPath));
 	return [
-		...new Set(
-			[file, realPath(file)].flatMap((place) =>
-				foldersFrom(path.dirname(place))
-			)
+		...above,
+		...foldersFrom(path.dirname(realPath(file))).filter(
+			(folder) => !seen.has(folder)
 		),
 	];
 }
@@ -575,6 +581,36 @@ export function coveringFolderDeck(
 	return found === undefined ? undefined : folderDeck(found);
 }
 
+/** Whether a path is the folder or lies in it. */
+function isAtOrBelow(folder: string, file: string): boolean {
+	const relative = path.relative(folder, file);
+	return (
+		relative !== ".." &&
+		!relative.startsWith(".." + path.sep) &&
+		!path.isAbsolute(relative)
+	);
+}
+
+/**
+ * The folder deck that covers a drawing at its own path, or else at its real path, up to `top`, the
+ * workspace folder of the drawing, when given. The search at the real path ends at the real path of
+ * `top`, unless the drawing is a symbolic link to a place outside it.
+ */
+export function coveringFolderDeckByEitherPath(
+	drawing: string,
+	top?: string
+): Deck | undefined {
+	return (
+		coveringFolderDeck(drawing, top) ??
+		coveringFolderDeck(
+			realPath(drawing),
+			top !== undefined && isAtOrBelow(realPath(top), realPath(drawing))
+				? realPath(top)
+				: undefined
+		)
+	);
+}
+
 /**
  * The file deck of a drawing `<name>.drawslides.xml` that no settings file claims, or undefined
  * for another drawing. When `<name>.drawslides.jsonc` exists, it names other slides, so the drawing
@@ -609,8 +645,9 @@ export function claimingDeck(
 export function deckOfDrawing(
 	drawing: string,
 	extensionRoot: string,
-	folderDeckOf: (drawing: string) => Deck | undefined = (file) =>
-		foundByEitherPath(file, coveringFolderDeck),
+	folderDeckOf: (
+		drawing: string
+	) => Deck | undefined = coveringFolderDeckByEitherPath,
 	readingInUse: ReadingInUse = READ_FROM_DISK
 ): Deck | undefined {
 	const file = path.resolve(drawing);

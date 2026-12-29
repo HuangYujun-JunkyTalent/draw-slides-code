@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
-const { extensionRoot, folderWith, page, drawing } = require("./deckHelpers");
+const { extensionRoot, folderWith, pathIn, linked, page, drawing } = require("./deckHelpers");
 const { startBrowser, browserFor } = require("./testBrowser");
 
 const move = loadTsModule("deck/deckFileMove.ts");
@@ -435,7 +435,7 @@ test("the move warns that a run on the folder names one of its settings files, w
 	assert.equal((await run("outline", path.join(folder, "talk.drawslides.jsonc"))).status, ExitStatus.DONE);
 });
 
-test("a rename keeps the templates that another settings file names, with a warning that names the file", async () => {
+test("a rename keeps the templates that another settings file names, with a warning that names the file", async (t) => {
 	const layout = drawing(page("l-1"));
 	const other = {
 		"other.drawslides.jsonc": JSON.stringify({
@@ -466,7 +466,7 @@ test("a rename keeps the templates that another settings file names, with a warn
 	const claimed = (name) =>
 		plain(
 			reference.claimedDrawings(reference.fileDeck(path.join(folder, `${name}.drawslides.jsonc`)), extensionRoot)
-		).map((file) => path.relative(folder, file));
+		).map((file) => pathIn(folder, file));
 	assert.deepEqual(claimed("talk"), [
 		"sections/1-a.drawslides.xml",
 		"tpl/more.drawio.xml",
@@ -475,15 +475,25 @@ test("a rename keeps the templates that another settings file names, with a warn
 	]);
 	assert.deepEqual(claimed("other"), ["other.drawslides.xml", "tpl/shared.drawio.xml"]);
 	// A settings file whose patterns take both endings loses no template.
-	const both = folderWith({
-		...files,
-		...other,
-		"other.drawslides.jsonc": JSON.stringify({
-			"drawSlidesCode.templates": ["tpl/*.drawio.xml", "tpl/*.drawslides.xml"],
-		}),
-	});
-	assert.ok(!(await reportOf(both, "--rename")).err.some((line) => /keep/.test(line)));
-	assert.deepEqual(fs.readdirSync(path.join(both, "tpl")).sort(), ["more.drawslides.xml", "shared.drawslides.xml"]);
+	const bothEndings = () =>
+		folderWith({
+			...files,
+			...other,
+			"other.drawslides.jsonc": JSON.stringify({
+				"drawSlidesCode.templates": ["tpl/*.drawio.xml", "tpl/*.drawslides.xml"],
+			}),
+		});
+	const both = bothEndings();
+	const alias = path.join(folderWith({ "note.txt": "" }), "alias");
+	if (!linked(t, bothEndings(), alias, "junction")) {
+		return;
+	}
+	// The folder of the deck may also be a symbolic link.
+	for (const place of [both, alias]) {
+		const { err: warnings } = await reportOf(place, "--rename");
+		assert.ok(!warnings.some((line) => /keep/.test(line)), warnings.join("\n"));
+		assert.deepEqual(fs.readdirSync(path.join(place, "tpl")).sort(), ["more.drawslides.xml", "shared.drawslides.xml"]);
+	}
 });
 
 test("a rename writes no pattern of the templates twice", async () => {

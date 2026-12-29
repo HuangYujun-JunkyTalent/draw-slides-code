@@ -8,7 +8,7 @@ import {
 	SLIDE_FILE_ENDINGS,
 } from "../../deck/deckFiles";
 import {
-	coveringFolderDeck,
+	coveringFolderDeckByEitherPath,
 	currentDeckSlides,
 	Deck,
 	DECK_FILE_ENDING,
@@ -20,7 +20,6 @@ import {
 	fileDeck,
 	folderDeck,
 	folderDeckSlides,
-	realPath,
 } from "../../deck/deckReference";
 import { escapeHtml } from "../../deck/textFormats";
 
@@ -111,13 +110,9 @@ export function decksOfPath(
 		return [fileDeck(file)];
 	}
 	if (isDrawing(file)) {
-		const deck = deckOfDrawing(file, extensionRoot, (drawing) => {
-			const real = realPath(drawing);
-			return (
-				coveringFolderDeck(drawing, top) ??
-				(real === drawing ? undefined : coveringFolderDeck(real))
-			);
-		});
+		const deck = deckOfDrawing(file, extensionRoot, (drawing) =>
+			coveringFolderDeckByEitherPath(drawing, top)
+		);
 		if (deck === undefined) {
 			return file.endsWith(DECK_SLIDES_ENDING)
 				? [deckOfPath(file, extensionRoot)]

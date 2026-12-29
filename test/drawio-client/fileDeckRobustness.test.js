@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const { folderWith, page, drawing, extensionRoot } = require("../deck/deckHelpers");
+const { folderWith, linked, page, drawing, extensionRoot } = require("../deck/deckHelpers");
 const {
 	Uri,
 	resetWindow,
@@ -131,6 +131,22 @@ test("the log names a settings file that never read once, for all the drawings b
 	assert.equal(logged("does not read").length, 1);
 	writeOnDisk(deck.settings, BROKEN);
 	assert.equal(logged("does not read").length, 2);
+});
+
+test("the log names a settings file that does not read once when the folder of the deck is opened through a symbolic link", async (t) => {
+	resetWindow();
+	const deck = sectionDeck();
+	const alias = path.join(folderWith({ "note.txt": "" }), "alias");
+	if (!linked(t, deck.folder, alias, "junction")) {
+		return;
+	}
+	fs.writeFileSync(deck.settings, BROKEN);
+	const editor = await editorWindow().open(path.join(alias, "sections/1-a.drawslides.xml"));
+	t.after(editor.close);
+	assert.deepEqual(
+		logged("does not read").map((line) => line.startsWith(path.join(alias, "talk.drawslides.jsonc"))),
+		[true]
+	);
 });
 
 test("a value of a wrong type in the settings file is left out with a line in the log, and the drawing opens", async () => {
@@ -481,7 +497,11 @@ test("a removal goes into the settings file as it is after the question", async 
 	const written = () => JSON.parse(fs.readFileSync(deck.settings, "utf8"));
 	assert.deepEqual(written(), { title: "New", [COLORS]: { sky: "#0000FF" }, ...styles(["e1"]) });
 	editStyle(editor, { operation: "remove", kind: "ellipse", name: "e1" });
-	await until(() => !JSON.stringify(written()).includes("e1"));
+	// The stand-in of VS Code writes the file in steps, so a reading in between finds it empty.
+	await until(() => {
+		const text = fs.readFileSync(deck.settings, "utf8");
+		return text.includes("e2") && !text.includes("e1");
+	});
 	assert.deepEqual(written(), { title: "New", [COLORS]: { sky: "#0000FF" }, ...styles(["e2"]) });
 });
 

@@ -5,7 +5,7 @@ const path = require("node:path");
 const { after, test } = require("node:test");
 const { loadTsModule, useStandIn } = require("../loadTsModule");
 const standIn = require("../vscodeStandIn");
-const { extensionRoot, folderWith, page, drawing } = require("./deckHelpers");
+const { extensionRoot, folderWith, pathIn, page, drawing } = require("./deckHelpers");
 
 /** The tabs of the one group of editors, in front of which stands the first. The stand-in of the other tests knows the active tab alone. */
 let tabs = [];
@@ -406,7 +406,7 @@ async function languageServer(t) {
 /** The files in the Problems view that have a problem, relative to the folder. */
 function filesWithProblems(folder) {
 	const files = [];
-	builds.problems.forEach((uri, list) => list.length > 0 && files.push(path.relative(folder, uri.fsPath)));
+	builds.problems.forEach((uri, list) => list.length > 0 && files.push(pathIn(folder, uri.fsPath)));
 	return files.filter((file) => !file.startsWith("..")).sort();
 }
 

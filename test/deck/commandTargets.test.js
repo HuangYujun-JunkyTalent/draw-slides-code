@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
-const { extensionRoot, folderWith, page, drawing } = require("./deckHelpers");
+const { extensionRoot, folderWith, pathIn, linked, page, drawing } = require("./deckHelpers");
 
 const targets = loadTsModule("features/DeckBuildFeature/deckCommandTargets.ts");
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -129,7 +129,7 @@ const FILE_DECKS = {
 function keysOf(folder, place, top = folder) {
 	return targets
 		.decksOfPath(path.join(folder, place), top, extensionRoot)
-		.map((deck) => path.relative(folder, deck.key));
+		.map((deck) => pathIn(folder, deck.key));
 }
 
 test("a command takes the one deck of a drawing or of a settings file, and the decks of the nearest folder of any other path", () => {
@@ -157,6 +157,28 @@ test("a command takes the one deck of a drawing or of a settings file, and the d
 	assert.deepEqual(keysOf(folder, "old/sections/1-o.drawio.xml", path.join(folder, "old/sections")), []);
 	fs.writeFileSync(path.join(folder, "c.drawslides.jsonc"), '{ "slides": "a.drawslides.xml" }');
 	assert.throws(() => keysOf(folder, "c.drawslides.xml"), /belongs to no deck, because the slides of c\.drawslides\.jsonc/);
+});
+
+test("a package.json above the workspace folder covers no drawing in it when the workspace folder is opened through a symbolic link", (t) => {
+	const folder = folderWith({
+		"old/package.json": "{}",
+		"old/sections/1-o.drawio.xml": drawing(page("o-1")),
+		"old/inner/figure.drawio": "",
+		"x/note.txt": "",
+	});
+	const at = (name) => path.join(folder, name);
+	if (
+		!linked(t, at("old/inner"), at("x/inner"), "junction") ||
+		!linked(t, at("old"), at("alias"), "junction") ||
+		!linked(t, at("old/sections/1-o.drawio.xml"), at("x/1-o.drawio.xml"))
+	) {
+		return;
+	}
+	assert.deepEqual(keysOf(folder, "x/inner/figure.drawio", at("x/inner")), []);
+	assert.deepEqual(keysOf(folder, "alias/inner/figure.drawio", at("alias/inner")), []);
+	assert.deepEqual(keysOf(folder, "alias/inner/figure.drawio", at("alias")), ["alias"]);
+	// A drawing that is itself a link to a place outside the workspace folder belongs to the deck there.
+	assert.deepEqual(keysOf(folder, "x/1-o.drawio.xml", at("x")), ["old"]);
 });
 
 test("the decks of a folder are those of its settings files, of its single slide files and of its package.json, each presentation once", () => {

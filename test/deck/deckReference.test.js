@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { loadTsModule } = require("../loadTsModule");
-const { extensionRoot, folderWith, page, drawing } = require("./deckHelpers");
+const { extensionRoot, folderWith, linked, page, drawing } = require("./deckHelpers");
 
 const reference = loadTsModule("deck/deckReference.ts");
 const files = loadTsModule("deck/deckFiles.ts");
@@ -23,17 +23,6 @@ function keyOf(folder, file, folderDeckOf) {
 		deck &&
 		(path.relative(folder, deck.key).split(path.sep).join("/") || ".")
 	);
-}
-
-/** Makes a symbolic link, or skips the test on a machine that lets no user make one. */
-function linked(t, target, link, type) {
-	try {
-		fs.symlinkSync(target, link, type);
-		return true;
-	} catch (error) {
-		t.skip(`the machine makes no symbolic link: ${error.message}`);
-		return false;
-	}
 }
 
 test("a file deck takes its name, its folder and its build folder from its settings file, and a folder deck from its folder", () => {
@@ -811,6 +800,36 @@ test("a drawing opened through a symbolic link in another folder belongs to the 
 	// A settings file beside the link comes before the one beside the real place.
 	fs.writeFileSync(at("x/a.drawslides.jsonc"), "{}");
 	assert.equal(keyOf(folder, "x/a.drawslides.xml"), "x/a.drawslides.jsonc");
+});
+
+test("the search looks once into each folder above a drawing, also when a folder above it is a symbolic link", (t) => {
+	const folder = folderWith({ "real/talks/a.drawslides.xml": slides, "x/note.txt": "" });
+	const at = (name) => path.join(folder, name);
+	if (
+		!linked(t, at("real"), at("alias"), "junction") ||
+		!linked(t, at("real/talks/a.drawslides.xml"), at("x/b.drawslides.xml"))
+	) {
+		return;
+	}
+	const above = (start) => {
+		const parent = path.dirname(start);
+		return parent === start ? [start] : [start, ...above(parent)];
+	};
+	assert.deepEqual([...reference.searchedFolders(at("real/talks/a.drawslides.xml"))], above(at("real/talks")));
+	// The folders alias/ and real/ are one, so the search takes it under the path of the drawing alone.
+	assert.deepEqual([...reference.searchedFolders(at("alias/talks/a.drawslides.xml"))], above(at("alias/talks")));
+	assert.deepEqual(
+		[...reference.searchedFolders(at("x/b.drawslides.xml"))],
+		[...above(at("x")), at("real/talks"), at("real")]
+	);
+	if (process.platform === "win32") {
+		// VS Code writes the letter of the drive in lower case.
+		const lower = (file) => file[0].toLowerCase() + file.slice(1);
+		assert.deepEqual(
+			[...reference.searchedFolders(lower(at("real/talks/a.drawslides.xml")))],
+			above(lower(at("real/talks")))
+		);
+	}
 });
 
 /** Takes the permission to read a file from its owner, or skips the test for a user who reads every file. */
