@@ -69,6 +69,8 @@ const PAGE_LINK: string =
 /** The `data:` address of a link inside the text of a label, in the SVG of a page. */
 const LABEL_LINK =
 	/(<a\b[^>]*?\s(?:xlink:)?href\s*=\s*)(["'])(data:[^"']*)\2/gi;
+/** The folder beside the HTML file that holds the copies of the videos and the pages. */
+export const MEDIA_FOLDER = "media";
 /** The list in `media/` of the files that the last build of each HTML file beside it copied. */
 const MEDIA_LIST = ".deck-media.json";
 /** An address on the web, which the HTML file uses as it stands. */
@@ -723,7 +725,7 @@ export function writeHtmlDeck(inputs: HtmlDeckInputs): HtmlDeckResult {
 		targets: pageTargets(pages, locations, warnings),
 		locations,
 		numbers: pageNumbers(sections),
-		media: path.join(path.dirname(target), "media"),
+		media: path.join(path.dirname(target), MEDIA_FOLDER),
 	};
 	const entries = pages.map((page, index) =>
 		readDeckPage(context, page, index)

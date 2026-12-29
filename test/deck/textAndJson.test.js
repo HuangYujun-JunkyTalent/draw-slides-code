@@ -150,6 +150,32 @@ test("a member object goes last after a comma, or into an empty object", () => {
 	);
 });
 
+test("the lines of a member object end as those of the text do", () => {
+	const colors = {
+		members: [
+			{ key: "a", value: "#000000", comments: ["the\ttext"] },
+			{ key: "b", value: "#FFFFFF", comments: [] },
+		],
+		closingComments: ["end"],
+	};
+	const texts = [
+		'{\n\t"title": "T"\n}\n',
+		'{\n\t"c": {},\n\t"title": "T" // the title\n}\n',
+		"{\n}\n",
+		"{ // nothing yet\n}",
+	];
+	for (const text of texts) {
+		assert.equal(
+			json.withMemberObject(text.replace(/\n/g, "\r\n"), "c", colors),
+			json.withMemberObject(text, "c", colors).replace(/\n/g, "\r\n")
+		);
+	}
+	assert.equal(
+		json.withMemberObject("{}", "c", { ...colors, closingComments: [] }),
+		'{\n  "c": {\n    // the\ttext\n    "a": "#000000",\n    "b": "#FFFFFF"\n  }\n}'
+	);
+});
+
 test("comments and trailing commas become spaces, so the plain JSON keeps the places", () => {
 	const plain = json.withoutComments(settings);
 	assert.equal(plain.length, settings.length);

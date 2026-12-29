@@ -18,7 +18,8 @@
  */
 import * as fs from "fs";
 import * as path from "path";
-import { isFile, slideFiles } from "./deckFiles";
+import { isFile } from "./deckFiles";
+import { Deck, deckOf, deckSlideFiles } from "./deckReference";
 import { escapeHtml, readTextFile, unescapeHtml } from "./textFormats";
 
 const MEDIA: Readonly<Record<string, string>> = {
@@ -109,14 +110,15 @@ export interface SlideFilePictures {
  * `embedPictures` does for a text, and names each picture whose file does not exist.
  */
 export function embedSlideFilePictures(
-	deck: string,
+	project: string | Deck,
 	slidesDir: string,
 	single: string
 ): SlideFilePictures {
-	const folder = path.resolve(deck);
+	const deck = deckOf(project);
+	const { folder } = deck;
 	const lines = new Array<string>();
 	const missing = new Set<string>();
-	for (const file of slideFiles(folder, slidesDir, single)) {
+	for (const file of deckSlideFiles(deck, { slidesDir, deck: single })) {
 		const text = readTextFile(file);
 		const embedded = embedPictures(text, folder);
 		if (embedded.text !== text) {

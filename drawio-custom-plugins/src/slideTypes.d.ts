@@ -58,6 +58,8 @@ declare interface SlideSettingsAction {
         styles: { kind: string; name: string; style: string }[];
         /** The number of edits that the undo history keeps, from `drawSlidesCode.undoHistorySize`. */
         undoHistorySize: number;
+        /** The words of the settings file of the deck, `*.drawslides.jsonc`, that the language check accepts. */
+        words: readonly string[];
     };
 }
 

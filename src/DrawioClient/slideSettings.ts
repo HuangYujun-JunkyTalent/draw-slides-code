@@ -10,10 +10,10 @@ import {
 } from "vscode";
 import * as path from "path";
 import { DiagramConfig } from "../Config";
-import * as packageJson from "../../package.json";
 import { ColorScheme } from "./DrawioTypes";
 import { BufferImpl } from "../utils/buffer";
 import { changedPart } from "../utils/changedPart";
+import { declaredSetting } from "../vscode-utils/declaredSetting";
 import {
 	COLOR_NAME,
 	COLOR_VALUE,
@@ -22,10 +22,20 @@ import {
 	RefusedColorEdit,
 	SCHEME_COLOR_KEYS,
 	withColorEdit,
+	withColorEditInDeckFile,
 	withColorEditInSettings,
+	withMissingSettings,
 } from "./deckColorEdits";
 import { colorDefinition, mathCommandLines } from "../deck/texDefinitions";
-import { DIAGRAM, pageAttributes } from "../deck/deckFiles";
+import { DIAGRAM, isFile, pageAttributes } from "../deck/deckFiles";
+import { DeckError } from "../deck/deckError";
+import {
+	Deck,
+	DeckKind,
+	readDeckFile,
+	templateNameMatcher,
+} from "../deck/deckReference";
+import { readSettingsText } from "../deck/deckSettings";
 import { DeckStyleRules, namedStyles, readDeckStyles } from "../deck/deckStyles";
 import {
 	RefusedStyleEdit,
@@ -67,8 +77,9 @@ interface DeckColor {
  * definitions of MathJax before the commands that MathJax lacks, the presets and the names of the color picker with the
  * colors added, and the swatches of `drawSlidesCode.customColorSchemes`, the list styles and the
  * list markers, in which each name of a color stands for its value, the styles of
- * `drawSlidesCode.deckStyles` with their kinds, in the order of the setting, and the size of the
- * undo history of `drawSlidesCode.undoHistorySize`.
+ * `drawSlidesCode.deckStyles` with their kinds, in the order of the setting, the size of the
+ * undo history of `drawSlidesCode.undoHistorySize`, and the words of the settings file of the deck
+ * that the language check accepts.
  */
 export function readLiveSlideSettings(
 	config: DiagramConfig,
@@ -174,6 +185,7 @@ export function readLiveSlideSettings(
 			colorSchemes,
 			styles: namedStyles(styles.styles),
 			undoHistorySize,
+			words: config.words,
 		},
 		problems,
 	};
@@ -185,8 +197,9 @@ export function readLiveSlideSettings(
  * `drawSlidesCode.listStyles` and `drawSlidesCode.customColorSchemes` that name the color, so every
  * comment of the file stays. When the file is missing, or lacks the member while another scope
  * defines the setting, VS Code writes the whole setting at the scope of the workspace folder.
- * Raises `RefusedColorEdit` for an edit that the extension does not write, and `Error` when VS
- * Code does not save the file.
+ * The edit of a drawing of a file deck goes into the settings file of the deck, as
+ * `plannedDeckFileWrite` says. Raises `RefusedColorEdit` for an edit that the extension does not
+ * write, and `Error` when VS Code does not save the file.
  */
 export async function writeDeckColorEdit(
 	config: DiagramConfig,
@@ -212,6 +225,21 @@ async function plannedSettingsWrite(
 	config: DiagramConfig,
 	edit: DeckColorEdit
 ): Promise<() => Promise<void>> {
+	const deck = config.deck;
+	if (deck?.kind === DeckKind.FILE) {
+		return plannedDeckFileWrite(config, deck, {
+			setting: "drawSlidesCode.colors",
+			edited: (text) =>
+				withColorEditInDeckFile(text, edit, {
+					"drawSlidesCode.colors": config.colors,
+					"drawSlidesCode.listStyles": config.listStyles,
+					"drawSlidesCode.customColorSchemes":
+						config.customColorSchemes,
+					"drawSlidesCode.deckStyles": config.deckStyles,
+				}),
+			refusal: (message) => new RefusedColorEdit(message),
+		});
+	}
 	const folder = workspace.getWorkspaceFolder(config.uri);
 	if (folder === undefined) {
 		throw new RefusedColorEdit(
@@ -252,40 +280,116 @@ async function plannedSettingsWrite(
 			`${settingsFile.fsPath} has changes that are not saved, so drawSlidesCode.colors stays as it is.`
 		);
 	}
+	const edited = withColorEditInSettings(document.getText(), edit);
+	return () =>
+		writeSettingsText(document, edited, "drawSlidesCode.colors");
+}
+
+/** Writes the edited text of a settings file into its document and saves it. Raises `Error` when VS Code does not. */
+async function writeSettingsText(
+	document: TextDocument,
+	edited: string,
+	setting: string
+): Promise<void> {
 	const text = document.getText();
-	const edited = withColorEditInSettings(text, edit);
-	return async () => {
-		if (edited === text) {
-			return;
-		}
-		const change = changedPart(text, edited);
-		const workspaceEdit = new WorkspaceEdit();
-		workspaceEdit.replace(
-			settingsFile,
-			new Range(
-				document.positionAt(change.start),
-				document.positionAt(change.end)
-			),
-			change.text
+	if (edited === text) {
+		return;
+	}
+	const change = changedPart(text, edited);
+	const workspaceEdit = new WorkspaceEdit();
+	workspaceEdit.replace(
+		document.uri,
+		new Range(
+			document.positionAt(change.start),
+			document.positionAt(change.end)
+		),
+		change.text
+	);
+	if (
+		!(await workspace.applyEdit(workspaceEdit)) ||
+		!(await document.save())
+	) {
+		throw new Error(
+			`VS Code did not write ${document.uri.fsPath}, so ${setting} stays as it is.`
 		);
-		if (
-			!(await workspace.applyEdit(workspaceEdit)) ||
-			!(await document.save())
-		) {
-			throw new Error(
-				`VS Code did not write ${settingsFile.fsPath}, so drawSlidesCode.colors stays as it is.`
+	}
+}
+
+/** An edit of a setting of a file deck. */
+interface DeckFileEdit {
+	/** The full name of the setting. */
+	readonly setting: string;
+	/** The text of the settings file after the edit, with the values from VS Code that the edit starts from and that the file lacks. */
+	readonly edited: (text: string) => string;
+	/** The error of a refused edit with the message. */
+	readonly refusal: (message: string) => Error;
+}
+
+/** The text of a settings file that the first write of a setting creates, before the setting is in it. */
+const NEW_DECK_FILE = "{}\n";
+
+/**
+ * The write of an edit of a setting into the settings file of a file deck, as a text edit, so every
+ * comment and the line ends of the file stay. The write creates a missing file. A file that lacks a
+ * setting that the edit changes first takes the value that the drawing has from VS Code, because the
+ * setting of the file replaces that value whole. The edit starts from the text on the disk and is
+ * written there, because the document of an open file may still hold the text from before a change by
+ * another program, and VS Code then refuses to save it. Raises the error of `refusal` while the file
+ * has unsaved changes, and for a file that does not read.
+ */
+function plannedDeckFileWrite(
+	config: DiagramConfig,
+	deck: Deck,
+	{ setting, edited, refusal }: DeckFileEdit
+): () => Promise<void> {
+	const file = Uri.file(deck.settingsFile);
+	const plan = (): string => {
+		if (hasUnsavedChanges(file)) {
+			throw refusal(
+				`${file.fsPath} has changes that are not saved, so ${setting} stays as it is.`
 			);
 		}
+		try {
+			const written = isFile(deck.settingsFile)
+				? readSettingsText(deck.settingsFile)
+				: NEW_DECK_FILE;
+			readDeckFile(deck.settingsFile, written);
+			const [mark, text] = splitByteOrderMark(written);
+			return mark + edited(text);
+		} catch (error) {
+			throw error instanceof DeckError ? refusal(error.message) : error;
+		}
 	};
+	plan();
+	return async () => {
+		// The file may have changed while the user answered a question.
+		const text = plan();
+		await workspace.fs.writeFile(file, BufferImpl.from(text, "utf-8"));
+		config.noteDeckFileWritten();
+	};
+}
+
+/** The byte order mark that some editors of Windows write at the start of a text, or an empty text, and the rest of the text. */
+function splitByteOrderMark(text: string): [string, string] {
+	return text.startsWith("\uFEFF") ? ["\uFEFF", text.slice(1)] : ["", text];
+}
+
+/** Whether an open document of a file has unsaved changes, such as that of a file deleted from the disk. */
+function hasUnsavedChanges(file: Uri): boolean {
+	return workspace.textDocuments.some(
+		(document) =>
+			document.isDirty && document.uri.toString() === file.toString()
+	);
 }
 
 /**
  * Writes an edit of the styles of a drawing into `drawSlidesCode.deckStyles` of the
  * `.vscode/settings.json` of its workspace folder, as a text edit of that member, so every comment
  * of the file stays, and VS Code writes the whole setting at the scope of the workspace folder when
- * the file is missing. Returns the write, after the checks that raise `RefusedStyleEdit` for an
- * edit that the extension does not write, so that the caller asks before it writes. The write
- * raises `Error` when VS Code does not save the file.
+ * the file is missing. The edit of a drawing of a file deck goes into the settings file of the
+ * deck, as `plannedDeckFileWrite` says. Returns the write, after the checks that raise
+ * `RefusedStyleEdit` for an edit that the extension does not write, so that the caller asks before
+ * it writes. The write raises `Error` when VS Code does not save the file.
  */
 export async function plannedStyleSettingsWrite(
 	config: DiagramConfig,
@@ -293,6 +397,19 @@ export async function plannedStyleSettingsWrite(
 	rules: DeckStyleRules
 ): Promise<() => Promise<void>> {
 	const setting = "drawSlidesCode.deckStyles";
+	const deck = config.deck;
+	if (deck?.kind === DeckKind.FILE) {
+		return plannedDeckFileWrite(config, deck, {
+			setting,
+			edited: (text) =>
+				withStyleEditInSettings(
+					withMissingSettings(text, { [setting]: config.deckStyles }),
+					edit,
+					rules
+				),
+			refusal: (message) => new RefusedStyleEdit(message),
+		});
+	}
 	const folder = workspace.getWorkspaceFolder(config.uri);
 	if (folder === undefined) {
 		throw new RefusedStyleEdit(
@@ -321,31 +438,8 @@ export async function plannedStyleSettingsWrite(
 			`${settingsFile.fsPath} has changes that are not saved, so ${setting} stays as it is.`
 		);
 	}
-	const text = document.getText();
-	const edited = withStyleEditInSettings(text, edit, rules);
-	return async () => {
-		if (edited === text) {
-			return;
-		}
-		const change = changedPart(text, edited);
-		const workspaceEdit = new WorkspaceEdit();
-		workspaceEdit.replace(
-			settingsFile,
-			new Range(
-				document.positionAt(change.start),
-				document.positionAt(change.end)
-			),
-			change.text
-		);
-		if (
-			!(await workspace.applyEdit(workspaceEdit)) ||
-			!(await document.save())
-		) {
-			throw new Error(
-				`VS Code did not write ${settingsFile.fsPath}, so ${setting} stays as it is.`
-			);
-		}
-	};
+	const edited = withStyleEditInSettings(document.getText(), edit, rules);
+	return () => writeSettingsText(document, edited, setting);
 }
 
 /** The settings file as a document, without a window, or `undefined` when the file is missing. */
@@ -429,18 +523,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 /** Whether a page of `drawSlidesCode.customColorSchemes` is an array of swatches. */
 function isSchemePage(page: unknown): page is ColorScheme[] {
 	return Array.isArray(page) && page.every(isPlainObject);
-}
-
-/** The declaration of a setting in `contributes.configuration` of `package.json`. */
-function declaredSetting(name: string): Record<string, unknown> {
-	const sections = packageJson.contributes.configuration as unknown as {
-		properties: Record<string, Record<string, unknown>>;
-	}[];
-	const section = sections.find((each) => name in each.properties);
-	if (section === undefined) {
-		throw new Error(`package.json declares no setting ${name}.`);
-	}
-	return section.properties[name];
 }
 
 /** The default value of a setting, which `package.json` declares. */
@@ -556,45 +638,40 @@ function withColorPresets(
 }
 
 /**
- * The template files that the patterns name, in the order of the patterns and, within one
+ * The template files that the patterns name, each once, in the order of the patterns and, within one
  * pattern, of the file names. The last part of a pattern may hold `*`, which matches any run of
  * characters other than `/`.
  */
 export async function templateFiles(patterns: string[]): Promise<Uri[]> {
-	const files = new Array<Uri>();
+	const files = new Map<string, Uri>();
+	const add = (file: Uri) => {
+		if (!files.has(file.toString())) {
+			files.set(file.toString(), file);
+		}
+	};
 	for (const pattern of patterns) {
 		const folder = Uri.file(path.dirname(pattern));
 		const namePattern = path.basename(pattern);
 		if (!namePattern.includes("*")) {
-			files.push(Uri.file(pattern));
+			add(Uri.file(pattern));
 			continue;
 		}
-		const matcher = new RegExp(
-			"^" +
-				namePattern
-					.split("*")
-					.map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))
-					.join("[^/]*") +
-				"$"
-		);
+		const matcher = templateNameMatcher(namePattern);
 		let entries: [string, FileType][];
 		try {
 			entries = await workspace.fs.readDirectory(folder);
 		} catch {
 			continue;
 		}
-		files.push(
-			...entries
-				.filter(
-					([name, type]) =>
-						type === FileType.File && matcher.test(name)
-				)
-				.map(([name]) => name)
-				.sort()
-				.map((name) => Uri.joinPath(folder, name))
-		);
+		entries
+			.filter(
+				([name, type]) => type === FileType.File && matcher.test(name)
+			)
+			.map(([name]) => name)
+			.sort()
+			.forEach((name) => add(Uri.joinPath(folder, name)));
 	}
-	return files;
+	return [...files.values()];
 }
 
 /** The pages of every template file that the patterns name. */

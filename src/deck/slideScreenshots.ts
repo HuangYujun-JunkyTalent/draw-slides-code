@@ -2,7 +2,7 @@
  * A PNG of each built slide of a deck, and contact sheets of twelve slides each, for a look at
  * the slides of a build without opening them one by one.
  *
- * The browser opens each SVG of `build/slides/` at 1920 by 1080 and writes `slide-NN.png` into
+ * The browser opens each SVG of `slides/` of the build folder at 1920 by 1080 and writes `slide-NN.png` into
  * the output folder. It then lays the PNGs out three across and four down, at a third of their
  * size, and writes `sheet-N.png`.
  */
@@ -12,10 +12,12 @@ import { pathToFileURL } from "url";
 import { BuildReporter, throwIfCancelled } from "./buildEvents";
 import { BrowserChoice, launchBrowser } from "./deckBrowser";
 import { DeckError } from "./deckError";
+import { Deck, DeckKind, deckOf, SLIDES_FOLDER } from "./deckReference";
 
 /** What `screenshotSlides` reads and writes. */
 export interface ScreenshotOptions {
-	readonly project: string;
+	/** The deck, or the folder that stands for it. */
+	readonly project: string | Deck;
 	readonly outdir: string;
 	readonly browser?: BrowserChoice;
 	readonly reporter?: BuildReporter;
@@ -28,11 +30,15 @@ const VIEWPORT = { width: 1920, height: 1080 };
 const SETTLE_MS = 500;
 const SHEET = { across: 3, down: 4, width: 640, height: 360, margin: 10 };
 
-/** The SVGs of the built slides, in the order of their numbers. */
-function builtSlides(slides: string): string[] {
+/** The SVGs of the built slides of a deck in the folder, in the order of their numbers. */
+function builtSlides(deck: Deck, slides: string): string[] {
 	if (!fs.existsSync(slides)) {
 		throw new DeckError(
-			`${slides} does not exist, so build the deck first, with npm run build or npm run html`
+			`${slides} does not exist, so build the deck first, with ${
+				deck.kind === DeckKind.FOLDER
+					? "npm run build or npm run html"
+					: "the mode build or html of the command line"
+			}`
 		);
 	}
 	return fs
@@ -64,8 +70,9 @@ function sheetHtml(shots: readonly string[]): string {
 export async function screenshotSlides(
 	options: ScreenshotOptions
 ): Promise<string> {
-	const slides = path.join(path.resolve(options.project), "build", "slides");
-	const names = builtSlides(slides);
+	const deck = deckOf(options.project);
+	const slides = path.join(deck.buildFolder, SLIDES_FOLDER);
+	const names = builtSlides(deck, slides);
 	if (names.length === 0) {
 		throw new DeckError(
 			`${slides} holds no slide-NN.svg, so build the deck first`

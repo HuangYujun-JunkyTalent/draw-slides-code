@@ -7,8 +7,6 @@
  * A page that defines a color itself in its layer of definitions keeps the formulas that name it,
  * because its own definition colors them.
  */
-import * as fs from "fs";
-import * as path from "path";
 import { pageDefinitions } from "./deckAssembly";
 import {
 	addedColorUses,
@@ -20,12 +18,7 @@ import {
 	withFormulaUseEdit,
 	withLinkedUseEdit,
 } from "./deckColorLinks";
-import {
-	deckSlidesLocation,
-	DIAGRAM,
-	inSectionOrder,
-	isSectionFileName,
-} from "./deckFiles";
+import { DIAGRAM, SLIDE_FILE_ENDINGS } from "./deckFiles";
 
 /** The text of a drawing file after the edit of the uses of a color, page by page. */
 export function withColorUseEditInDrawing(
@@ -63,11 +56,11 @@ export function colorUsesInDrawing(text: string, name: string): ColorUses {
 }
 
 /** The endings of the names of the drawing files whose text is the XML of draw.io. */
-const XML_DRAWING_ENDINGS = [".drawio", ".dio", ".drawio.xml"];
+const XML_DRAWING_ENDINGS = [".drawio", ".dio", ...SLIDE_FILE_ENDINGS];
 
 /**
  * The drawing files of a deck, once each: the section files, the templates, and each open drawing
- * of the deck whose name ends in `.drawio`, `.dio` or `.drawio.xml`. A `.drawio.png` holds no
+ * of the deck whose name ends in one of `XML_DRAWING_ENDINGS`. A `.drawio.png` holds no
  * text and a `.drawio.svg` holds the XML escaped, so an edit of the uses of a color leaves both
  * out.
  */
@@ -80,23 +73,6 @@ export function deckDrawingFiles(
 		XML_DRAWING_ENDINGS.some((ending) => file.toLowerCase().endsWith(ending))
 	);
 	return [...new Set([...sectionFiles, ...templates, ...xmlDrawings])];
-}
-
-/**
- * The section files of a deck folder, or its multi-page file, as `config` of its `package.json`
- * names them, in the order of their section numbers, or none for a folder that holds neither.
- */
-export function deckSectionFiles(folder: string): string[] {
-	const location = deckSlidesLocation(folder);
-	if (location === undefined) {
-		return [];
-	}
-	if (!location.isFolder) {
-		return [location.location];
-	}
-	return inSectionOrder(
-		fs.readdirSync(location.location).filter(isSectionFileName)
-	).map((name) => path.join(location.location, name));
 }
 
 function definesColor(page: string, name: string): boolean {

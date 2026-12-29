@@ -235,7 +235,11 @@ async function buildGuestConfig(
 
 	let libraries: DrawioLibrarySection[] = [];
 	try {
-		libraries = simpleDrawioLibrary(await dc.customLibraries);
+		const loaded = await dc.customLibraries;
+		loaded.problems.forEach((problem) =>
+			log.appendLine(`markdown code block editor: ${problem}`)
+		);
+		libraries = simpleDrawioLibrary(loaded.libraries);
 	} catch (e) {
 		log.appendLine(
 			`markdown code block editor: could not load custom libraries: ${e}`

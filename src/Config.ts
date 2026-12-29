@@ -1,10 +1,11 @@
-import { autorun, computed, observable } from "mobx";
+import { autorun, comparer, computed, observable } from "mobx";
 import {
 	ColorTheme,
 	ColorThemeKind,
 	commands,
 	ConfigurationTarget,
 	env,
+	extensions,
 	Memento,
 	Uri,
 	window,
@@ -20,9 +21,31 @@ import { BufferImpl } from "./utils/buffer";
 import * as path from "path";
 import { SimpleTemplate } from "./utils/SimpleTemplate";
 import {
+	Serializer,
 	serializerWithDefault,
 	VsCodeSetting,
 } from "./vscode-utils/VsCodeSetting";
+import {
+	DeckFileProblems,
+	DeckSettingsFiles,
+	DrawingDeck,
+	FollowedDeckFile,
+	hasSameJson,
+} from "./vscode-utils/DeckSettingsFiles";
+import { fromResource } from "./utils/fromResource";
+import {
+	Deck,
+	DeckFileReading,
+	DeckFileSetting,
+	deckFileSetting,
+	deckFileTemplatePatterns,
+	deckFolderAbove,
+	DeckKind,
+	DECK_FILE_SETTINGS,
+	folderDeck,
+} from "./deck/deckReference";
+import { isPlainObject } from "./deck/deckFiles";
+import { settingPath } from "./deck/deckSettings";
 import * as packageJson from "../package.json";
 
 const settingPrefix = "drawSlidesCode";
@@ -30,7 +53,7 @@ const experimentalFeaturesEnabled = "drawSlidesCode.experimentalFeaturesEnabled"
 
 export async function setContext(
 	key: string,
-	value: string | boolean
+	value: string | boolean | readonly string[]
 ): Promise<void> {
 	return (await commands.executeCommand("setContext", key, value)) as any;
 }
@@ -62,6 +85,26 @@ export class Config {
 
 	public get vscodeTheme(): ColorTheme {
 		return this._vscodeTheme;
+	}
+
+	/** The settings files of the decks of the open drawings, which every configuration of a drawing shares. */
+	public readonly deckSettingsFiles = new DeckSettingsFiles();
+
+	private readonly trustGrants = fromResource<undefined>(
+		(update) => workspace.onDidGrantWorkspaceTrust(() => update()),
+		() => undefined
+	);
+
+	/** Whether the user trusts the window, which a computed value or a reaction of MobX follows. */
+	public get isTrusted(): boolean {
+		this.trustGrants.current();
+		return workspace.isTrusted !== false;
+	}
+
+	/** The folder of the extension, whose `package.json` holds the defaults of the settings. */
+	public get extensionRoot(): string {
+		const { publisher, name } = packageJson;
+		return extensions.getExtension(`${publisher}.${name}`)!.extensionPath;
 	}
 
 	constructor(private readonly globalState: Memento) {
@@ -244,13 +287,194 @@ interface InternalConfig {
 	totalUsageTimeLastAskedForSponsorshipInSeconds: number | undefined;
 }
 
+/** A setting of a drawing, as the settings file of its deck gives it, or else VS Code. */
+class DeckSetting<T> {
+	private readonly givenText = computed(() => JSON.stringify(this.given()));
+
+	/** `given` returns the value of the settings file, or undefined when the file does not set it. */
+	constructor(
+		private readonly given: () => unknown,
+		private readonly setting: VsCodeSetting<T>
+	) {}
+
+	/** Whether the settings file of the deck sets the setting. */
+	public get isGivenByDeckFile(): boolean {
+		return this.givenText.get() !== undefined;
+	}
+
+	/** The value, whose readers in MobX run again when the value changes and not when the file alone does. */
+	public get(): T {
+		const text = this.givenText.get();
+		return text === undefined ? this.setting.get() : JSON.parse(text);
+	}
+}
+
+/** The settings of a deck that a settings file gives in a trusted window alone, because they load code or files. */
+const TRUSTED_DECK_SETTINGS: readonly DeckFileSetting[] = [
+	"plugins",
+	"customLibraries",
+];
+
+/** The libraries of a drawing, with one line for each library that does not load. */
+export interface CustomLibraries {
+	readonly libraries: DrawioLibraryData[];
+	readonly problems: readonly string[];
+}
+
+/** The entries of a list of objects of a setting, or none for a value of another type. */
+function objectsOf<T>(value: readonly T[]): readonly T[] {
+	return Array.isArray(value)
+		? value.filter((entry: T) => isPlainObject(entry))
+		: [];
+}
+
+/**
+ * The settings of one drawing. The settings file of the deck of the drawing comes first for the
+ * settings of `DECK_FILE_SETTINGS`, and VS Code gives every other setting and the values that the
+ * file does not set.
+ */
 export class DiagramConfig {
+	// #region Deck
+
+	private readonly drawingDeck = new DrawingDeck(
+		this.uri.fsPath,
+		this.config.deckSettingsFiles,
+		() => this.config.extensionRoot,
+		() => this.folderDeck
+	);
+
+	/** Whether the drawing has a path on the disk, which a file has, and an earlier version of a file in the scheme `git`. */
+	private get isOnDisk(): boolean {
+		return ["file", "git"].includes(this.uri.scheme);
+	}
+
+	/** The deck of the drawing, or undefined for a plain drawing. A settings file claims a drawing by its path on the disk. */
+	public get deck(): Deck | undefined {
+		return this.isOnDisk ? this.drawingDeck.get() : this.folderDeck;
+	}
+
+	/**
+	 * The folder deck of a drawing whose setting `drawSlidesCode.slides` is `true`: that of the
+	 * nearest folder above the drawing that holds `package.json`, up to the workspace folder of the
+	 * drawing, and otherwise that of the folder of the drawing.
+	 */
+	private get folderDeck(): Deck | undefined {
+		if (!this._slides.get()) {
+			return undefined;
+		}
+		const folder = path.dirname(this.uri.fsPath);
+		const above =
+			this.uri.scheme === "file"
+				? deckFolderAbove(
+						folder,
+						workspace.getWorkspaceFolder(this.uri)?.uri.fsPath
+				  )
+				: undefined;
+		return folderDeck(above ?? folder);
+	}
+
+	/** The settings file of the deck, or undefined for a drawing of no file deck. */
+	@computed({ equals: hasSameJson })
+	private get deckFile(): FollowedDeckFile | undefined {
+		const deck = this.deck;
+		return deck?.kind === DeckKind.FILE
+			? this.config.deckSettingsFiles.read(deck)
+			: undefined;
+	}
+
+	/** The last reading of the settings file of the deck that gave no error, or undefined without one. */
+	public get deckFileReading(): DeckFileReading | undefined {
+		return this.deckFile?.reading;
+	}
+
+	/** The settings files that the search for the deck of the drawing reads, each with its problems, such as a key that no deck has. */
+	public get deckFileProblems(): readonly DeckFileProblems[] {
+		return this.isOnDisk ? this.drawingDeck.problems : [];
+	}
+
+	/** Reads the settings file of the deck again after the extension has written it. */
+	public noteDeckFileWritten(): void {
+		const deck = this.deck;
+		if (deck !== undefined) {
+			this.config.deckSettingsFiles.noteWritten(deck.settingsFile);
+		}
+	}
+
+	/** The words that the settings file of the deck gives the language check. */
+	public get words(): readonly string[] {
+		return this.deckFileReading?.words ?? [];
+	}
+
+	/**
+	 * The settings that the settings file of the deck sets, by their names without the prefix, each
+	 * object merged over the default of the extension.
+	 */
+	@computed({ equals: hasSameJson })
+	public get deckFileSettings(): Readonly<Record<string, unknown>> {
+		const reading = this.deckFileReading;
+		if (reading === undefined) {
+			return {};
+		}
+		return Object.fromEntries(
+			DECK_FILE_SETTINGS.filter(
+				(name) =>
+					this.config.isTrusted ||
+					!TRUSTED_DECK_SETTINGS.includes(name)
+			)
+				.map((name) => [
+					name,
+					deckFileSetting(reading, this.config.extensionRoot, name),
+				])
+				.filter(([, value]) => value !== undefined)
+		);
+	}
+
+	/** The options of the setting `drawSlidesCode.config` that the settings file of the deck sets as well, and so outranks. */
+	@computed({ equals: comparer.structural })
+	public get outrankedOptions(): readonly string[] {
+		const options = Object.keys(this.drawioConfig ?? {});
+		return Object.keys(this.deckFileSettings).filter((name) =>
+			options.includes(name)
+		);
+	}
+
+	/** The setting `drawSlidesCode.<name>` of the drawing, which the settings file of the deck may set. */
+	private deckSetting<T>(
+		name: DeckFileSetting,
+		serializer?: Serializer<T>
+	): DeckSetting<T> {
+		return new DeckSetting(
+			() => this.deckFileSettings[name],
+			new VsCodeSetting(`${settingPrefix}.${name}`, {
+				scope: this.uri,
+				serializer,
+			})
+		);
+	}
+
+	/**
+	 * The path of a file that an entry of a setting names. The settings file of the deck names it from
+	 * the deck folder, and VS Code by the workspace folder.
+	 */
+	private fileOfSetting(
+		setting: { readonly isGivenByDeckFile: boolean },
+		file: string,
+		context: string
+	): string {
+		const deck = this.deck;
+		return deck !== undefined && setting.isGivenByDeckFile
+			? settingPath(deck.folder, file)
+			: this.evaluateTemplate(file, context);
+	}
+
+	// #endregion
+
 	//#region Styles
 
-	private readonly _styles = new VsCodeSetting(`${settingPrefix}.styles`, {
-		scope: this.uri,
-		serializer: serializerWithDefault<Style[]>([]),
-	});
+	private readonly _styles = this.deckSetting(
+		"styles",
+		serializerWithDefault<Style[]>([])
+	);
 
 	@computed
 	public get styles(): Style[] {
@@ -261,12 +485,9 @@ export class DiagramConfig {
 
 	//#region Custom Color Schemes
 
-	private readonly _customColorSchemes = new VsCodeSetting(
-		`${settingPrefix}.customColorSchemes`,
-		{
-			scope: this.uri,
-			serializer: serializerWithDefault<ColorScheme[][]>([]),
-		}
+	private readonly _customColorSchemes = this.deckSetting(
+		"customColorSchemes",
+		serializerWithDefault<ColorScheme[][]>([])
 	);
 
 	@computed
@@ -278,12 +499,9 @@ export class DiagramConfig {
 
 	//#region Default Vertex Style
 
-	private readonly _defaultVertexStyle = new VsCodeSetting(
-		`${settingPrefix}.defaultVertexStyle`,
-		{
-			scope: this.uri,
-			serializer: serializerWithDefault<Record<string, string>>({}),
-		}
+	private readonly _defaultVertexStyle = this.deckSetting(
+		"defaultVertexStyle",
+		serializerWithDefault<Record<string, string>>({})
 	);
 
 	@computed
@@ -295,12 +513,9 @@ export class DiagramConfig {
 
 	//#region Default Edge Style
 
-	private readonly _defaultEdgeStyle = new VsCodeSetting(
-		`${settingPrefix}.defaultEdgeStyle`,
-		{
-			scope: this.uri,
-			serializer: serializerWithDefault<Record<string, string>>({}),
-		}
+	private readonly _defaultEdgeStyle = this.deckSetting(
+		"defaultEdgeStyle",
+		serializerWithDefault<Record<string, string>>({})
 	);
 
 	@computed
@@ -312,12 +527,9 @@ export class DiagramConfig {
 
 	//#region Color Names
 
-	private readonly _colorNames = new VsCodeSetting(
-		`${settingPrefix}.colorNames`,
-		{
-			scope: this.uri,
-			serializer: serializerWithDefault<Record<string, string>>({}),
-		}
+	private readonly _colorNames = this.deckSetting(
+		"colorNames",
+		serializerWithDefault<Record<string, string>>({})
 	);
 
 	@computed
@@ -329,12 +541,9 @@ export class DiagramConfig {
 
 	//#region Simple Labels
 
-	private readonly _simpleLabels = new VsCodeSetting(
-		`${settingPrefix}.simpleLabels`,
-		{
-			scope: this.uri,
-			serializer: serializerWithDefault<boolean>(false),
-		}
+	private readonly _simpleLabels = this.deckSetting(
+		"simpleLabels",
+		serializerWithDefault<boolean>(false)
 	);
 
 	@computed
@@ -368,12 +577,9 @@ export class DiagramConfig {
 
 	//#region Preset Colors
 
-	private readonly _presetColors = new VsCodeSetting(
-		`${settingPrefix}.presetColors`,
-		{
-			scope: this.uri,
-			serializer: serializerWithDefault<string[]>([]),
-		}
+	private readonly _presetColors = this.deckSetting(
+		"presetColors",
+		serializerWithDefault<string[]>([])
 	);
 
 	@computed
@@ -575,19 +781,22 @@ export class DiagramConfig {
 
 	//#endregion
 
-	private readonly _plugins = new VsCodeSetting<{ file: string }[]>(
-		`${settingPrefix}.plugins`,
-		{
-			scope: this.uri,
-			serializer: serializerWithDefault<any[]>([]),
-		}
+	private readonly _plugins = this.deckSetting<{ file: string }[]>(
+		"plugins",
+		serializerWithDefault<any[]>([])
 	);
 
 	public get plugins(): { file: Uri }[] {
-		return this._plugins.get().map((entry) => {
-			const fullFilePath = this.evaluateTemplate(entry.file, "plugins");
-			return { file: Uri.file(fullFilePath) };
-		});
+		const entries = this._plugins.isGivenByDeckFile
+			? objectsOf(this._plugins.get()).filter(
+					({ file }) => typeof file === "string"
+			  )
+			: this._plugins.get();
+		return entries.map((entry) => ({
+			file: Uri.file(
+				this.fileOfSetting(this._plugins, entry.file, "plugins")
+			),
+		}));
 	}
 
 	// #region Slides
@@ -597,37 +806,36 @@ export class DiagramConfig {
 		serializer: serializerWithDefault<boolean>(false),
 	});
 
-	/** Whether the drawing holds slides of a deck, for which the editor loads the plugins of the slides. */
+	/**
+	 * Whether the drawing holds slides of a deck, for which the editor loads the plugins of the
+	 * slides. A drawing of a file deck needs no setting, and a trusted window.
+	 */
 	public get slides(): boolean {
-		return this._slides.get();
+		const deck = this.deck;
+		return deck?.kind === DeckKind.FILE
+			? this.config.isTrusted
+			: deck !== undefined;
 	}
 
-	private readonly _listStyles = new VsCodeSetting<SlideListStyles>(
-		`${settingPrefix}.listStyles`,
-		{ scope: this.uri }
-	);
+	private readonly _listStyles =
+		this.deckSetting<SlideListStyles>("listStyles");
 
 	/** The style of each level of a list, which `list-styles.plugin.js` reads. */
 	public get listStyles(): SlideListStyles {
 		return this._listStyles.get();
 	}
 
-	private readonly _listMarkers = new VsCodeSetting<[string, string][]>(
-		`${settingPrefix}.listMarkers`,
-		{ scope: this.uri }
-	);
+	private readonly _listMarkers =
+		this.deckSetting<[string, string][]>("listMarkers");
 
 	/** The markers of the menu List style. */
 	public get listMarkers(): [string, string][] {
 		return this._listMarkers.get();
 	}
 
-	private readonly _colors = new VsCodeSetting<Record<string, unknown>>(
-		`${settingPrefix}.colors`,
-		{
-			scope: this.uri,
-			serializer: serializerWithDefault<Record<string, unknown>>({}),
-		}
+	private readonly _colors = this.deckSetting<Record<string, unknown>>(
+		"colors",
+		serializerWithDefault<Record<string, unknown>>({})
 	);
 
 	/** The colors of the deck by name, as the setting gives them, before they are checked. */
@@ -635,10 +843,7 @@ export class DiagramConfig {
 		return this._colors.get();
 	}
 
-	private readonly _deckStyles = new VsCodeSetting<unknown>(
-		`${settingPrefix}.deckStyles`,
-		{ scope: this.uri }
-	);
+	private readonly _deckStyles = this.deckSetting<unknown>("deckStyles");
 
 	/** The styles of the deck by kind, as the setting gives them, before they are checked. */
 	public get deckStyles(): unknown {
@@ -652,10 +857,14 @@ export class DiagramConfig {
 
 	/**
 	 * Whether the settings hold `drawSlidesCode.colorDefinitions`, a list of TeX files of colors,
-	 * which the extension does not read.
+	 * which the extension does not read. The colors of the settings file of the deck take the place
+	 * of such a list.
 	 */
 	public get hasColorDefinitions(): boolean {
-		return this._colorDefinitions.get() !== undefined;
+		return (
+			!this._colors.isGivenByDeckFile &&
+			this._colorDefinitions.get() !== undefined
+		);
 	}
 
 	private renderDeckPath(setting: string, deckFolder: Uri): string {
@@ -668,30 +877,22 @@ export class DiagramConfig {
 		return path.resolve(deckFolder.fsPath, rendered);
 	}
 
-	private readonly _slideSize = new VsCodeSetting<SlideSize>(
-		`${settingPrefix}.slideSize`,
-		{ scope: this.uri }
-	);
+	private readonly _slideSize = this.deckSetting<SlideSize>("slideSize");
 
 	/** The width and the height of a slide, which `single-page.plugin.js` reads. */
 	public get slideSize(): SlideSize {
 		return this._slideSize.get();
 	}
 
-	private readonly _languageTool = new VsCodeSetting<string>(
-		`${settingPrefix}.languageTool`,
-		{ scope: this.uri }
-	);
+	private readonly _languageTool = this.deckSetting<string>("languageTool");
 
 	/** The address of the LanguageTool server of `language-check.plugin.js`. */
 	public get languageTool(): string {
 		return this._languageTool.get();
 	}
 
-	private readonly _undoHistorySize = new VsCodeSetting<unknown>(
-		`${settingPrefix}.undoHistorySize`,
-		{ scope: this.uri }
-	);
+	private readonly _undoHistorySize =
+		this.deckSetting<unknown>("undoHistorySize");
 
 	/**
 	 * The number of edits of the undo history of `undo-history.plugin.js`, as the setting gives it,
@@ -701,38 +902,49 @@ export class DiagramConfig {
 		return this._undoHistorySize.get();
 	}
 
-	private readonly _templates = new VsCodeSetting<string[]>(
-		`${settingPrefix}.templates`,
-		{
-			scope: this.uri,
-			serializer: serializerWithDefault<string[]>([]),
-		}
+	private readonly _templates = this.deckSetting<string[]>(
+		"templates",
+		serializerWithDefault<string[]>([])
 	);
 
+	/** Whether the settings file of the deck names the template files, also when it names none. */
+	public get namesTemplates(): boolean {
+		return this._templates.isGivenByDeckFile;
+	}
+
 	/**
-	 * The patterns of the template files of the drawing, with `${deckFolder}` and
+	 * The patterns of the template files of a drawing of the deck, with `${deckFolder}` and
 	 * `${workspaceFolder}` filled in and a relative path read from the deck folder. The last part
 	 * of a pattern may hold `*`.
 	 */
-	public templatePatterns(deckFolder: Uri): string[] {
+	public templatePatterns(deck: Deck): string[] {
+		const reading = this.deckFileReading;
+		if (reading !== undefined && this.namesTemplates) {
+			return deckFileTemplatePatterns(
+				deck,
+				reading,
+				this.config.extensionRoot
+			);
+		}
 		return this._templates
 			.get()
-			.map((setting) => this.renderDeckPath(setting, deckFolder));
+			.map((setting) =>
+				this.renderDeckPath(setting, Uri.file(deck.folder))
+			);
 	}
 
 	// #endregion
 
 	// #region Custom Libraries
 
-	private readonly _customLibraries = new VsCodeSetting<
-		DrawioCustomLibrary[]
-	>(`${settingPrefix}.customLibraries`, {
-		scope: this.uri,
-		serializer: serializerWithDefault<DrawioCustomLibrary[]>([]),
-	});
+	private readonly _customLibraries = this.deckSetting<DrawioCustomLibrary[]>(
+		"customLibraries",
+		serializerWithDefault<DrawioCustomLibrary[]>([])
+	);
 
+	/** The libraries of the setting that load, with one line for each that does not. */
 	@computed
-	public get customLibraries(): Promise<DrawioLibraryData[]> {
+	public get customLibraries(): Promise<CustomLibraries> {
 		const normalizeLib = async (
 			lib: DrawioCustomLibrary
 		): Promise<DrawioLibraryData> => {
@@ -755,7 +967,8 @@ export class DiagramConfig {
 					value: parseXml(lib.xml),
 				};
 			} else if ("file" in lib) {
-				const file = this.evaluateTemplate(
+				const file = this.fileOfSetting(
+					this._customLibraries,
 					lib.file,
 					"custom libraries"
 				);
@@ -772,8 +985,10 @@ export class DiagramConfig {
 						value: parseXml(content),
 					};
 				}
-			} else {
+			} else if (typeof lib.url === "string") {
 				data = { kind: "url", url: lib.url };
+			} else {
+				throw new Error("it names no xml, json, file or url");
 			}
 
 			return {
@@ -783,9 +998,27 @@ export class DiagramConfig {
 			};
 		};
 
+		const problems = new Array<string>();
 		return Promise.all(
-			this._customLibraries.get().map((lib) => normalizeLib(lib))
-		);
+			(this._customLibraries.isGivenByDeckFile
+				? objectsOf(this._customLibraries.get())
+				: this._customLibraries.get()
+			).map((lib) =>
+				normalizeLib(lib).catch((error) => {
+					problems.push(
+						`The library ${JSON.stringify(
+							lib.libName
+						)} of drawSlidesCode.customLibraries does not load, so it is left out: ${error}`
+					);
+					return undefined;
+				})
+			)
+		).then((libraries) => ({
+			libraries: libraries.filter(
+				(lib): lib is DrawioLibraryData => lib !== undefined
+			),
+			problems,
+		}));
 	}
 
 	private evaluateTemplate(template: string, context: string): string {
@@ -807,12 +1040,9 @@ export class DiagramConfig {
 
 	// #region Custom Fonts
 
-	private readonly _customFonts = new VsCodeSetting<string[]>(
-		`${settingPrefix}.customFonts`,
-		{
-			scope: this.uri,
-			serializer: serializerWithDefault<string[]>([]),
-		}
+	private readonly _customFonts = this.deckSetting<string[]>(
+		"customFonts",
+		serializerWithDefault<string[]>([])
 	);
 
 	@computed
@@ -841,12 +1071,9 @@ export class DiagramConfig {
 
 	// #region Global Variables
 
-	private readonly _globalVars = new VsCodeSetting<object | null>(
-		`${settingPrefix}.globalVars`,
-		{
-			scope: this.uri,
-			serializer: serializerWithDefault<object | null>(null),
-		}
+	private readonly _globalVars = this.deckSetting<object | null>(
+		"globalVars",
+		serializerWithDefault<object | null>(null)
 	);
 
 	@computed

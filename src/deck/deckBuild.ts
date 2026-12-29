@@ -25,15 +25,18 @@
  *         ├── page-snapshots/             a picture of each embedded page
  *         └── slide-file-forms.json       the form of each section file, kept for the next build
  *
+ * A deck of a settings file `<name>.drawslides.jsonc`, as `deckReference.ts` says, writes the same
+ * files into `build/<name>/`, so that two decks of one folder share none.
+ *
  * A build also warns of each section file that is not in the form that the editor writes, which
  * the editor would rewrite at the first edit of each page, as `slideFileForms.ts` says.
  *
- * The HTML file and the PDF take the name of the deck folder, unless the caller names them. The
- * HTML file takes the title of `config`, or else the name of the folder. A build reads the
- * viewer, the plugins it shares with the editor and the defaults of the settings of the slides
- * from the folder of the extension, `extensionRoot`, so that the slides it draws match the
- * editor. Each function raises `DeckError` with the reason when the build stops, and
- * `BuildCancelled` when the caller's signal stops it.
+ * The HTML file and the PDF take the name of the deck, which is that of its folder or of its
+ * settings file, unless the caller names them. The HTML file takes the title of `config` or of the
+ * settings file, or else the name of the deck. A build reads the viewer, the plugins it shares with
+ * the editor and the defaults of the settings of the slides from the folder of the extension,
+ * `extensionRoot`, so that the slides it draws match the editor. Each function raises `DeckError`
+ * with the reason when the build stops, and `BuildCancelled` when the caller's signal stops it.
  */
 import * as fs from "fs";
 import * as path from "path";
@@ -47,6 +50,11 @@ import {
 	reportWarnings,
 	throwIfCancelled,
 } from "./buildEvents";
+import {
+	EXPORT_CACHE,
+	PAGE_SNAPSHOTS,
+	slidesOfSharedBuildFolder,
+} from "./buildFolders";
 import { BrowserChoice, launchBrowser } from "./deckBrowser";
 import {
 	countLine,
@@ -62,18 +70,29 @@ import {
 	deckOutline,
 	DeckPage,
 	findSlidesLocation,
+	isSectionFileName,
 	mainTotal,
 	Section,
-	slideFiles,
 } from "./deckFiles";
 import { DeckError, failureText } from "./deckError";
+import {
+	Deck,
+	DeckKind,
+	deckOf,
+	deckSlideFiles,
+	fileOfSetting,
+	findDeckSlides,
+	readBuildSettings,
+	readDeckFile,
+	SLIDES_FOLDER,
+} from "./deckReference";
 import { loadDeckStyleRules, readDeckStyles } from "./deckStyles";
 import { embedSlideFilePictures } from "./deckPictures";
 import {
 	DECK_SETTINGS,
 	readDeckColors,
-	readDeckSettings,
 	readListStyles,
+	settingPath,
 	slideSetting,
 } from "./deckSettings";
 import { pluginFile, viewerFile } from "./extensionFiles";
@@ -89,32 +108,33 @@ import {
 	removeSlidesBeyond,
 } from "./slideExport";
 import {
+	formCacheFile,
 	normalizationReport,
 	readSlideFileForms,
 	SlideFileForm,
 	slideFileFormWarnings,
 	writeNormalForms,
-	FORM_CACHE,
 } from "./slideFileForms";
 import { readMissingCommands } from "./texDefinitions";
 
-/** The folder of the SVGs, below the deck folder. */
-const SLIDES = path.join("build", "slides");
 const MATHJAX_COMMANDS = "mathjax-commands.tex";
 const LIST_MARKER_RULES = "list-marker-rules.js";
 const DECK_STYLE_RULES = "deck-style-rules.js";
 
 /** What every mode of the build takes. */
 export interface DeckBuildOptions {
-	/** The deck folder. */
-	readonly project: string;
+	/** The deck, or the folder that stands for it, as `deckOfFolder` says. */
+	readonly project: string | Deck;
 	/** The folder of the extension, whose viewer, plugins and `package.json` the build reads. */
 	readonly extensionRoot: string;
-	/** The title, the slides folder and the multi-page file, each over its key of `config`. */
+	/**
+	 * The title, the slides folder and the multi-page file, each over its key of `config`. A file
+	 * deck takes the title alone, because its settings file names its slides.
+	 */
 	readonly given?: Partial<DeckOptions>;
-	/** The HTML file to write, `build/<folder>.html` by default. */
+	/** The HTML file to write, `<name>.html` in the build folder of the deck by default. */
 	readonly htmlFile?: string;
-	/** The PDF to write, `build/<folder>.pdf` by default. */
+	/** The PDF to write, `<name>.pdf` in the build folder of the deck by default. */
 	readonly pdfFile?: string;
 	/** Whether the build reports the outline after the count line. */
 	readonly isOutlineReported?: boolean;
@@ -143,7 +163,7 @@ export interface DeckBuildResult {
 	readonly pdfFile?: string;
 }
 
-/** The deck exported to `build/slides/`, with what the HTML file and the PDF need of it. */
+/** The deck exported to `slides/` of its build folder, with what the HTML file and the PDF need of it. */
 interface ExportedDeck {
 	readonly slides: readonly DeckPage[];
 	readonly sections: readonly Section[];
@@ -196,24 +216,52 @@ async function withBrowser<T>(
 	}
 }
 
-function projectOf(options: DeckBuildOptions): string {
-	return path.resolve(options.project);
+/** The deck of a run of a mode, with the title and the names of the slides that the run takes. */
+interface DeckRun {
+	readonly deck: Deck;
+	readonly facts: DeckOptions;
 }
 
-function deckName(options: DeckBuildOptions): string {
-	return path.basename(projectOf(options));
+/**
+ * The deck of the options with its title and the names of its slides, after a warning for each
+ * key of the settings file of a file deck that the build ignores.
+ */
+function openDeck(options: DeckBuildOptions): DeckRun {
+	const deck = deckOf(options.project);
+	const facts = deckOptions(deck, options.given);
+	if (deck.kind === DeckKind.FILE) {
+		reportWarnings(
+			options.reporter,
+			readDeckFile(deck.settingsFile).warnings
+		);
+	}
+	return { deck, facts };
 }
 
 function readSlides(
 	options: DeckBuildOptions,
-	deck: DeckOptions
+	{ deck, facts }: DeckRun
 ): { slides: readonly DeckPage[]; source: string } {
-	const { slides, source, hidden } = readDeckSlides(projectOf(options), deck);
+	const { slides, source, hidden } = readDeckSlides(deck, facts);
 	const line = hiddenLine(hidden);
 	if (line !== undefined) {
 		reportLine(options.reporter, line);
 	}
 	return { slides, source };
+}
+
+/** Raises `DeckError` for a run without a page to show, with the folder of a folder deck or the slides of a file deck. */
+function requirePages(
+	{ deck, facts }: DeckRun,
+	slides: readonly DeckPage[]
+): void {
+	if (slides.length === 0) {
+		const place =
+			deck.kind === DeckKind.FILE
+				? settingPath(deck.folder, facts.deck)
+				: deck.folder;
+		throw new DeckError(`${place} holds no pages`);
+	}
 }
 
 /**
@@ -223,17 +271,16 @@ function readSlides(
  */
 async function reportSlideFileForms(
 	options: DeckBuildOptions,
-	deck: DeckOptions,
+	{ deck, facts }: DeckRun,
 	session: BrowserSession
 ): Promise<void> {
-	const project = projectOf(options);
 	try {
 		reportWarnings(
 			options.reporter,
 			await slideFileFormWarnings(
-				slideFiles(project, deck.slidesDir, deck.deck),
-				project,
-				path.join(project, FORM_CACHE),
+				deckSlideFiles(deck, facts),
+				deck.folder,
+				formCacheFile(deck),
 				{
 					extensionRoot: options.extensionRoot,
 					browser: session.browser,
@@ -253,26 +300,40 @@ async function reportSlideFileForms(
 	}
 }
 
-/** Assembles the deck and exports each page to an SVG in `build/slides/`. */
+/** Raises `DeckError` for a file deck whose build folder another deck writes as well, as `buildFolders.ts` says. */
+function requireOwnBuildFolder(deck: Deck): void {
+	const others = slidesOfSharedBuildFolder(deck);
+	if (others !== undefined) {
+		throw new DeckError(
+			`${deck.folder} also holds the presentation of ${others}, whose build writes into ${deck.buildFolder} as well, so give ${deck.settingsFile} and its slides another name than ${deck.name}`
+		);
+	}
+}
+
+/** Assembles the deck and exports each page to an SVG in `slides/` of the build folder. */
 async function exportSlides(
 	options: DeckBuildOptions,
-	deck: DeckOptions,
+	run: DeckRun,
 	session: BrowserSession
 ): Promise<ExportedDeck> {
-	const project = projectOf(options);
+	const { deck } = run;
+	const project = deck.folder;
 	const { extensionRoot, reporter, signal } = options;
-	const outdir = path.join(project, SLIDES);
+	requireOwnBuildFolder(deck);
+	const outdir = path.join(deck.buildFolder, SLIDES_FOLDER);
 	fs.mkdirSync(outdir, { recursive: true });
-	const { slides, source } = readSlides(options, deck);
-	await reportSlideFileForms(options, deck, session);
-	const settings = readDeckSettings(project);
-	const colors = readDeckColors(project, settings, extensionRoot);
+	const { slides, source } = readSlides(options, run);
+	await reportSlideFileForms(options, run, session);
+	const settings = readBuildSettings(deck);
+	const fileOf = (setting: string) => fileOfSetting(deck, setting);
+	const colors = readDeckColors(project, settings, extensionRoot, fileOf);
 	reportWarnings(reporter, colors.warnings);
 	const listStyles = readListStyles(
 		project,
 		settings,
 		extensionRoot,
-		colors.value
+		colors.value,
+		fileOf
 	);
 	reportWarnings(reporter, listStyles.warnings);
 	const deckStyles = readDeckStyles(
@@ -287,23 +348,28 @@ async function exportSlides(
 	const pictures = await takePagePictures({
 		slides,
 		project,
-		folder: path.join(project, "build", "page-snapshots"),
+		folder: path.join(deck.buildFolder, PAGE_SNAPSHOTS),
 		browser: session.browser,
 		settings: options.snapshotSettings ?? {},
 		reporter,
 		signal,
 	});
 	const commandsFile = pluginFile(extensionRoot, MATHJAX_COMMANDS);
-	const written = writeAssembly(slides, {
-		project,
-		colors: colors.value,
-		styles: deckStyles.styles,
-		missingCommands: readMissingCommands(
-			commandsFile,
-			fs.readFileSync(commandsFile, "utf8")
-		),
-		pictures,
-	});
+	requirePages(run, slides);
+	const written = writeAssembly(
+		slides,
+		{
+			project,
+			colors: colors.value,
+			styles: deckStyles.styles,
+			missingCommands: readMissingCommands(
+				commandsFile,
+				fs.readFileSync(commandsFile, "utf8")
+			),
+			pictures,
+		},
+		deck.buildFolder
+	);
 	const { assembled, sections } = written;
 	reportWarnings(reporter, assembled.warnings);
 	reportLine(reporter, countLine(sections, source));
@@ -319,7 +385,7 @@ async function exportSlides(
 		pageCount: assembled.pages.length,
 		width: first.width,
 		height: first.height,
-		cache: path.join(project, "build", "export-cache"),
+		cache: path.join(deck.buildFolder, EXPORT_CACHE),
 		viewer: options.exportSettings?.viewer ?? viewerFile(extensionRoot),
 		markerCss: listMarkerCss(
 			pluginFile(extensionRoot, LIST_MARKER_RULES),
@@ -344,19 +410,17 @@ async function exportSlides(
 /** Writes the HTML file from the SVGs. */
 function writeHtml(
 	options: DeckBuildOptions,
-	deck: DeckOptions,
+	{ deck, facts }: DeckRun,
 	exported: ExportedDeck
 ): string {
-	const project = projectOf(options);
 	const target = path.resolve(
-		options.htmlFile ??
-			path.join(project, "build", deckName(options) + ".html")
+		options.htmlFile ?? path.join(deck.buildFolder, deck.name + ".html")
 	);
 	const result = writeHtmlDeck({
 		target,
-		title: deck.title || deckName(options),
-		project,
-		svgFolder: path.join(project, SLIDES),
+		title: facts.title || deck.name,
+		project: deck.folder,
+		svgFolder: path.join(deck.buildFolder, SLIDES_FOLDER),
 		pages: exported.slides,
 		sections: exported.sections,
 		width: exported.width,
@@ -372,17 +436,16 @@ function writeHtml(
 /** Prints the PDF from the SVGs. */
 async function writePdf(
 	options: DeckBuildOptions,
+	{ deck }: DeckRun,
 	exported: ExportedDeck,
 	session: BrowserSession
 ): Promise<string> {
-	const project = projectOf(options);
 	const output = path.resolve(
-		options.pdfFile ??
-			path.join(project, "build", deckName(options) + ".pdf")
+		options.pdfFile ?? path.join(deck.buildFolder, deck.name + ".pdf")
 	);
 	throwIfCancelled(options.signal);
 	await printPdf({
-		svgFolder: path.join(project, SLIDES),
+		svgFolder: path.join(deck.buildFolder, SLIDES_FOLDER),
 		pageCount: exported.pageCount,
 		output,
 		width: exported.width,
@@ -401,10 +464,10 @@ async function writePdf(
 /** Exports the slides once, then writes the HTML file and the PDF from them. */
 export function buildDeck(options: DeckBuildOptions): Promise<DeckBuildResult> {
 	return withBrowser(options, async (session) => {
-		const deck = deckOptions(projectOf(options), options.given);
-		const exported = await exportSlides(options, deck, session);
-		const htmlFile = writeHtml(options, deck, exported);
-		const pdfFile = await writePdf(options, exported, session);
+		const run = openDeck(options);
+		const exported = await exportSlides(options, run, session);
+		const htmlFile = writeHtml(options, run, exported);
+		const pdfFile = await writePdf(options, run, exported, session);
 		return { htmlFile, pdfFile };
 	});
 }
@@ -414,9 +477,9 @@ async function buildHtmlWith(
 	options: DeckBuildOptions,
 	session: BrowserSession
 ): Promise<DeckBuildResult> {
-	const deck = deckOptions(projectOf(options), options.given);
-	const exported = await exportSlides(options, deck, session);
-	return { htmlFile: writeHtml(options, deck, exported) };
+	const run = openDeck(options);
+	const exported = await exportSlides(options, run, session);
+	return { htmlFile: writeHtml(options, run, exported) };
 }
 
 /** Exports the slides and writes the HTML file. */
@@ -431,9 +494,9 @@ export function buildDeckPdf(
 	options: DeckBuildOptions
 ): Promise<DeckBuildResult> {
 	return withBrowser(options, async (session) => {
-		const deck = deckOptions(projectOf(options), options.given);
-		const exported = await exportSlides(options, deck, session);
-		return { pdfFile: await writePdf(options, exported, session) };
+		const run = openDeck(options);
+		const exported = await exportSlides(options, run, session);
+		return { pdfFile: await writePdf(options, run, exported, session) };
 	});
 }
 
@@ -458,24 +521,25 @@ function filesBelow(folder: string): string[] {
 /**
  * The name and the time of each file a build reads: the slides, the files of `assets/` and the
  * settings, which hold the colors. A file renamed, added or deleted changes the state as a saved
- * one does.
+ * one does. The slides folder of a file deck may be the deck folder, into which a build writes, so
+ * its section files alone count there.
  */
-function deckState(options: DeckBuildOptions, deck: DeckOptions): string {
-	const project = projectOf(options);
-	const found = findSlidesLocation(project, deck.slidesDir, deck.deck);
-	if (found === undefined) {
-		throw new DeckError(
-			`${project} holds neither ${deck.slidesDir}/ nor ${deck.deck}. Run the command Set Up a Presentation in This Folder to start a presentation.`
-		);
-	}
+function deckState({ deck, facts }: DeckRun): string {
+	const found = findDeckSlides(deck, facts);
 	const files = [
 		...(found.isFolder
 			? fs
 					.readdirSync(found.location)
+					.filter(
+						(name) =>
+							deck.kind === DeckKind.FOLDER ||
+							isSectionFileName(name)
+					)
 					.map((name) => path.join(found.location, name))
 			: [found.location]),
-		...filesBelow(path.join(project, "assets")),
-		path.join(project, DECK_SETTINGS),
+		...filesBelow(path.join(deck.folder, "assets")),
+		path.join(deck.folder, DECK_SETTINGS),
+		deck.settingsFile,
 	];
 	return JSON.stringify(
 		[...new Set(files)]
@@ -510,27 +574,65 @@ export function watchDeck(options: WatchOptions): Promise<void> {
 	return withBrowser(options, (session) => watchWith(options, session));
 }
 
+/** What a watch of a folder deck says that it watches: its slides, or its folder when they do not exist. */
+function watchedFolderPlace({ deck, facts }: DeckRun): string {
+	return (
+		findSlidesLocation(deck.folder, facts.slidesDir, facts.deck)
+			?.location ?? deck.folder
+	);
+}
+
+/**
+ * What a watch of a file deck says that it watches: its settings file, with its slides when the
+ * file reads.
+ */
+function watchedFilePlace(deck: Deck): string {
+	try {
+		const slides = settingPath(deck.folder, deckOptions(deck).deck);
+		return `${slides} and ${deck.settingsFile}`;
+	} catch (error) {
+		if (error instanceof DeckError) {
+			return deck.settingsFile;
+		}
+		throw error;
+	}
+}
+
+/**
+ * The deck of a watch at each look, with the line that names what the watch watches. The slides of
+ * a file deck are those that its settings file names at the look, which raises `DeckError` for a
+ * file that does not read. A folder deck keeps the facts of its start.
+ */
+function watchedDeck(
+	deck: Deck,
+	given: Partial<DeckOptions> | undefined
+): { place: string; runNow: () => DeckRun } {
+	if (deck.kind === DeckKind.FILE) {
+		return {
+			place: watchedFilePlace(deck),
+			runNow: () => ({ deck, facts: deckOptions(deck, given) }),
+		};
+	}
+	const run = { deck, facts: deckOptions(deck, given) };
+	return { place: watchedFolderPlace(run), runNow: () => run };
+}
+
 async function watchWith(
-	options: WatchOptions,
+	given: WatchOptions,
 	session: BrowserSession
 ): Promise<void> {
-	const deck = deckOptions(projectOf(options), options.given);
-	const found = findSlidesLocation(
-		projectOf(options),
-		deck.slidesDir,
-		deck.deck
-	);
+	const deck = deckOf(given.project);
+	const options = { ...given, project: deck };
+	const { place, runNow } = watchedDeck(deck, options.given);
 	reportLine(
 		options.reporter,
-		`watching ${
-			found?.location ?? projectOf(options)
-		} until the watch is stopped`
+		`watching ${place} until the watch is stopped`
 	);
 	let last: string | undefined;
 	while (!options.signal?.aborted) {
 		let state: string;
 		try {
-			state = deckState(options, deck);
+			state = deckState(runNow());
 		} catch (error) {
 			state = failureText(error);
 		}
@@ -554,12 +656,9 @@ async function watchWith(
  * sections with the slides and their pages. Raises `DeckError` for a deck without pages.
  */
 export function reportDeckOutline(options: DeckBuildOptions): void {
-	const project = projectOf(options);
-	const deck = deckOptions(project, options.given);
-	const { slides, source } = readSlides(options, deck);
-	if (slides.length === 0) {
-		throw new DeckError(`${project} holds no pages`);
-	}
+	const run = openDeck(options);
+	const { slides, source } = readSlides(options, run);
+	requirePages(run, slides);
 	const sections = deckOutline(slides);
 	reportLine(options.reporter, countLine(sections, source));
 	outlineLines(sections, mainTotal(slides)).forEach((line) =>
@@ -572,21 +671,25 @@ export function reportDeckOutline(options: DeckBuildOptions): void {
  * issue with its slide, and returns the number of issues.
  */
 export async function checkDeck(options: CheckOptions): Promise<number> {
-	const project = projectOf(options);
-	const deck = deckOptions(project, options.given);
-	const { slides } = readSlides(options, deck);
+	const run = openDeck(options);
+	const { deck } = run;
+	const { slides } = readSlides(options, run);
 	const server =
 		options.languageTool ??
 		String(
 			slideSetting(
-				readDeckSettings(project),
+				readBuildSettings(deck),
 				options.extensionRoot,
 				"languageTool"
 			)
 		);
 	return checkLanguage({
 		slides,
-		project,
+		project: deck.folder,
+		words:
+			deck.kind === DeckKind.FILE
+				? readDeckFile(deck.settingsFile).words
+				: [],
 		server,
 		extensionRoot: options.extensionRoot,
 		reporter: options.reporter,
@@ -600,12 +703,8 @@ export async function checkDeck(options: CheckOptions): Promise<number> {
  * written and each picture whose file does not exist.
  */
 export function embedDeckPictures(options: DeckBuildOptions): void {
-	const deck = deckOptions(projectOf(options), options.given);
-	const result = embedSlideFilePictures(
-		projectOf(options),
-		deck.slidesDir,
-		deck.deck
-	);
+	const { deck, facts } = openDeck(options);
+	const result = embedSlideFilePictures(deck, facts.slidesDir, facts.deck);
 	result.lines.forEach((line) => reportLine(options.reporter, line));
 	reportWarnings(options.reporter, result.warnings);
 }
@@ -617,10 +716,9 @@ export function embedDeckPictures(options: DeckBuildOptions): void {
 export function readDeckSlideFileForms(
 	options: DeckBuildOptions
 ): Promise<SlideFileForm[]> {
-	const project = projectOf(options);
-	const deck = deckOptions(project, options.given);
+	const { deck, facts } = openDeck(options);
 	return withBrowser(options, (session) =>
-		readSlideFileForms(slideFiles(project, deck.slidesDir, deck.deck), {
+		readSlideFileForms(deckSlideFiles(deck, facts), {
 			extensionRoot: options.extensionRoot,
 			browser: session.browser,
 			signal: options.signal,
@@ -637,9 +735,10 @@ export async function normalizeDeckSlideFiles(
 	options: DeckBuildOptions,
 	isWritten = true
 ): Promise<SlideFileForm[]> {
-	const forms = await readDeckSlideFileForms(options);
+	const deck = deckOf(options.project);
+	const forms = await readDeckSlideFileForms({ ...options, project: deck });
 	const written = isWritten ? writeNormalForms(forms) : undefined;
-	const report = normalizationReport(forms, written, projectOf(options));
+	const report = normalizationReport(forms, written, deck.folder);
 	report.lines.forEach((line) => reportLine(options.reporter, line));
 	reportWarnings(options.reporter, report.warnings);
 	return forms;

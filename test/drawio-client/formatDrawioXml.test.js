@@ -137,3 +137,21 @@ test("the host of the extension takes the place of the host of draw.io, and is a
 		`<mxfile host="${EXTENSION_HOST}"><diagram id="1" name="a-1" /></mxfile>`
 	);
 });
+
+test("the host of the extension takes the place of a host anywhere among the attributes, and no other text changes", () => {
+	const { withExtensionHost, EXTENSION_HOST } = loadTsModule("utils/formatDrawioXml.ts");
+	const cases = [
+		// The host after another attribute, as draw.io writes the attributes that a file already had.
+		['<mxfile agent="a" host="app.diagrams.net" version="1"><diagram/></mxfile>', ' agent="a" version="1"><diagram/></mxfile>'],
+		["<mxfile agent='a' host='app.diagrams.net'><diagram/></mxfile>", " agent='a'><diagram/></mxfile>"],
+		['<mxfile\n  agent="a"\n  host = "x"\n><diagram/></mxfile>', '\n  agent="a"\n><diagram/></mxfile>'],
+		// A value and a longer name that only hold the word stay.
+		['<mxfile agent="a > b host=&quot;x&quot;" ghost="1" hosts="2"/>', ' agent="a > b host=&quot;x&quot;" ghost="1" hosts="2"/>'],
+		['<mxfile agent=\'b host="x"\'/>', ' agent=\'b host="x"\'/>'],
+		['<mxfile><diagram host="page"/></mxfile>', '><diagram host="page"/></mxfile>'],
+	];
+	for (const [xml, rest] of cases) {
+		assert.equal(withExtensionHost(xml), `<mxfile host="${EXTENSION_HOST}"${rest}`);
+	}
+	assert.equal(withExtensionHost("<mxfiles/>"), "<mxfiles/>");
+});

@@ -21,6 +21,11 @@ export function noteDeckOutline(client: object): void {
 	numberedClients.add(client);
 }
 
+/** Forgets the outline of the client, whose drawing has left its deck. */
+export function forgetDeckOutline(client: object): void {
+	numberedClients.delete(client);
+}
+
 /** Whether an export to the target extension draws the labels of the page, which may hold a slide number. */
 function drawsLabels(client: object, targetExtension: string): boolean {
 	return numberedClients.has(client) && /\.(png|svg)$/.test(targetExtension);

@@ -88,6 +88,39 @@ export function withColorEditInSettings(
 	);
 }
 
+/**
+ * The text of the settings file of a deck after the edit of its colors, as `withColorEditInSettings`
+ * writes it. `values` holds the values that the drawing has of the settings that may name a color, by
+ * their full names. A setting of the file replaces the value of VS Code whole, so a file that lacks
+ * the colors first takes them from `values`, and with them each other setting that it lacks and
+ * whose value names the color, which would otherwise keep the old name or the old value.
+ */
+export function withColorEditInDeckFile(
+	text: string,
+	edit: DeckColorEdit,
+	values: Readonly<Record<string, unknown>>
+): string {
+	const withColors = withMissingSettings(text, { [COLORS]: values[COLORS] });
+	const withAll = withMissingSettings(withColors, values);
+	const before = settingsOf(withAll);
+	const after = settingsOf(withColorEditInSettings(withAll, edit));
+	const changed = Object.entries(values).filter(
+		([setting]) =>
+			JSON.stringify(before[setting]) !== JSON.stringify(after[setting])
+	);
+	return withColorEditInSettings(
+		withMissingSettings(withColors, Object.fromEntries(changed)),
+		edit
+	);
+}
+
+/** The settings of the text of a settings file, by their full names. */
+function settingsOf(text: string): Record<string, unknown> {
+	const root = parseSettings(text);
+	const settings: unknown = root && jsoncParser.getNodeValue(root);
+	return isPlainObject(settings) ? settings : {};
+}
+
 /** The text of a settings file after the edit of `drawSlidesCode.colors` and of the settings that name a color. */
 function withColorsEdited(
 	text: string,
@@ -176,11 +209,49 @@ function withStyleColorLinksEdited(
 
 /** Whether a settings file of VS Code holds the member `drawSlidesCode.colors`. */
 export function hasColorsMember(text: string): boolean {
+	return hasSetting(text, COLORS);
+}
+
+/** Whether a settings file holds the setting of the full name. */
+export function hasSetting(text: string, setting: string): boolean {
 	const root = parseSettings(text);
 	return (
 		root !== undefined &&
-		jsoncParser.findNodeAtLocation(root, [COLORS]) !== undefined
+		jsoncParser.findNodeAtLocation(root, [setting]) !== undefined
 	);
+}
+
+/** The text of a settings file with the value of the setting of the full name, and with every other member and comment as they were. */
+function withSetting(
+	text: string,
+	setting: string,
+	value: unknown
+): string {
+	return jsoncParser.applyEdits(
+		text,
+		jsoncParser.modify(text, [setting], value, {
+			formattingOptions: formattingOf(text),
+		})
+	);
+}
+
+/** The text of a settings file with each setting of the values that it lacks, by the full names of the settings, and without those whose value is empty. */
+export function withMissingSettings(
+	text: string,
+	values: Readonly<Record<string, unknown>>
+): string {
+	return Object.entries(values)
+		.filter(
+			([setting, value]) =>
+				!hasSetting(text, setting) &&
+				typeof value === "object" &&
+				value !== null &&
+				Object.keys(value).length > 0
+		)
+		.reduce(
+			(result, [setting, value]) => withSetting(result, setting, value),
+			text
+		);
 }
 
 function checkColorEdit(

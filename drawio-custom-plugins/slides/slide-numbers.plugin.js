@@ -30,8 +30,8 @@
 // with the id of the page, such as a preview of the Slides list, draws the numbers of that page.
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
-// drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
-// without asking, after graph-hooks.js, slide-name-rules.js and deck-numbering.js.
+// drawio-custom-plugins/slides/ for every drawing of a slide deck, without asking, after
+// graph-hooks.js, slide-name-rules.js and deck-numbering.js.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.

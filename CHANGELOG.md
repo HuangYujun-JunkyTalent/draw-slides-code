@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## yujunhuang.drawslidescode [0.5.0]
+
+### Added
+
+- A presentation in two files, `<name>.drawslides.xml` with the slides and `<name>.drawslides.jsonc` with the title, the words of the check of the spelling and the settings, lies in any folder, without a `package.json` and a `.vscode/settings.json`.
+  The editor loads the plugins of the slides for it without a setting, and the build writes into `build/<name>/`, so several presentations lie in one folder.
+  The key `slides` of the settings file names a folder of section files in place of the one file.
+  The guide describes the files, the keys and the order in which the settings count.
+- The editor follows a change of the settings file, and the sections Deck colors and Deck styles of the Format panel write their changes into it.
+- VS Code completes the keys of `<name>.drawslides.jsonc`, shows their descriptions, marks an unknown key and shows a swatch before each color.
+- The command *New Slide Deck…* and the mode `new` of the command line start a presentation in two files.
+- The commands *Open the Settings of the Deck* and *Open the Slides of the Deck*, also as buttons in the title of the editor, lead from the slides to the settings and back.
+  The button of the settings shows on each open drawing of a presentation, and on no other.
+- The command *Move the Presentation to a Deck File…* and the mode `to-deck-file` write the settings file of a presentation in a folder from its `package.json`, its `.vscode/settings.json` and its `language-check-words.txt`.
+  The slides and the templates take the ending `.drawslides.xml` when the user asks for it, a single slide file also takes the name of the settings file, and no file is deleted.
+- The modes of the command line that read a presentation take a settings file or a slide file in place of the folder.
+
+### Changed
+
+- The commands of VS Code run on the presentation of the slides or of the settings file in the active tab, also in a window without a folder.
+  They ask for the presentation when a folder holds several, such as two in two files, or one in two files beside that of a `package.json`.
+- A folder of section files may hold files ending in `.drawslides.xml`, and the build stops on a folder that holds both this ending and `.drawio.xml`.
+- The default of `drawSlidesCode.templates` also lists the files `*.drawslides.xml` in `templates/` of the presentation.
+- *Set Up a Presentation in This Folder* and `init` start no presentation in a folder that holds a settings file `<name>.drawslides.jsonc`.
+- The command line names a missing path as missing, where it reported a folder without slides.
+
+### Fixed
+
+- The build reads a `.vscode/settings.json` that starts with a byte order mark, where it stopped with a message on the syntax.
+- *Import Colors from TeX* ends the lines that it writes as the settings file does, where it wrote LF into a file with CRLF.
+- A library of `drawSlidesCode.customLibraries` that does not load is left out with a line in the output channel, where it kept every other setting from the editor.
+- A setting or a path that holds `</script>` or `$&` reaches the page of the editor as it is written, where it broke the page.
+- A drawing whose `<mxfile>` holds the attribute `host` after another attribute is saved with one `host`, where the extension added a second one.
+
 ## yujunhuang.drawslidescode [0.4.0]
 
 ### Added

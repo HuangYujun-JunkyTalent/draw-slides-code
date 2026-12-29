@@ -8,20 +8,23 @@ read-when:
 
 # Start a deck with the current logos, placed as their guidelines say, and with an outline that every section repeats
 
-A deck is a folder that the extension DrawSlidesCode, the repository of this skill, set up.
+A deck takes one of two forms, a deck in two files or a deck in a folder, as `docs/presentations.md` of this repository says.
+The paths and the commands of this skill are those of a deck in a folder.
+The section on the build of a presentation in two files of the same guide says how a deck in two files reads them.
 A path in this skill that starts at `sections/`, `assets/`, `templates/` or `build/` is relative to the folder of the deck.
 Every other path is relative to `<extension folder>`, the folder of the installed extension or of a clone of this repository.
 `docs/presentations.md` gives the steps that start a deck, the pages of the template and the way an agent edits a slide as text.
 A key of a style beside a link to a color of the deck, such as `fillColor` beside `deckFillColor`, takes its value from the link.
 A new value of such a key therefore needs the link taken out as well, as the section on editing a slide as text of `docs/presentations.md` says.
-The template of a deck is the first file of its setting `drawSlidesCode.templates` in `.vscode/settings.json`, `templates/slides.drawio.xml` by default, which the set-up copies from `deck-templates/slide-format.drawio.xml`.
-A new deck is a git repository of its own, and the user makes its first commit and adds its remote, as the same guide says.
-The git commands on the files of a deck run in the repository of the deck.
+The template of a deck is the first file that its setting `drawSlidesCode.templates` finds, such as `templates/slides.drawio.xml`, which the set-up of a folder copies from `deck-templates/slide-format.drawio.xml`.
+When a deck in two files has no such file, its template is `deck-templates/slide-format.drawio.xml` itself.
+A new deck in a folder is a git repository of its own, and the user makes its first commit and adds its remote, as the same guide says.
+The git commands on the files of a deck run in the repository that holds the deck.
 
 ## Resources of this skill
 
 This skill has no resource folder.
-The skill uses two modes of the command line `dist/cli.js` of the extension, which the launcher `drawslidescode.cjs` of each deck runs.
+The skill uses two modes of the command line `dist/cli.js` of the extension, which the launcher `drawslidescode.cjs` of each deck in a folder runs.
 
 - `place-logos` writes a row of logos into one page of a section file.
   Each logo is a PNG file, cropped to its pixels that are not transparent, resampled, and embedded as a PNG data URI.
@@ -59,10 +62,12 @@ The skill uses two modes of the command line `dist/cli.js` of the extension, whi
 - Text that the speaker still has to write names what the slide will show, such as a definition, a result, a figure or a table.
 - Such text takes the markup of the real text of its cell, as the pages of the template show, and no color or style of its own, so the speaker overwrites it in place.
 
-## Required action: start the deck with the set-up of the extension
+## Required action: start the deck with the command line of the extension
 
-1. When the user names no folder for the deck, ask the user where the deck goes, and wait for the answer.
-2. Run `node <extension folder>/dist/cli.js init <deck folder> --title "<title>"`, or ask the user to run the command *DrawSlidesCode: Set Up a Presentation in This Folder* on the folder in VS Code.
+1. When the user names no place for the deck, ask the user where the deck goes, and wait for the answer.
+2. Run `node <extension folder>/dist/cli.js new <folder>/<name>.drawslides.xml --title "<title>"`, which starts a deck in two files.
+   When the user asks for a deck with a folder and a git repository of its own, run `node <extension folder>/dist/cli.js init <deck folder> --title "<title>"` instead.
+   The user may also run the command *DrawSlidesCode: New Slide Deck…* or *DrawSlidesCode: Set Up a Presentation in This Folder* in VS Code.
    `code --list-extensions --show-versions` names the installed version of `yujunhuang.drawslidescode`, whose folder is `~/.vscode/extensions/yujunhuang.drawslidescode-<version>`.
 
 ## Required action: find the current logo and the guidelines of each organization before placing its logo

@@ -91,9 +91,8 @@ Draw.loadPlugin(function (ui) {
     var folders = window.mediaPluginDeckFolders || [];
 
     if (folders.length == 0) {
-      console.warn('media.plugin.js: no deck folder is known for ' + source + '.  Load the ' +
-        'plugin through the setting drawSlidesCode.slides of the extension, which gives the deck ' +
-        'folder.');
+      console.warn('media.plugin.js: no deck folder is known for ' + source + '.  Open ' +
+        'the drawing as a slide of a deck in VS Code, where the extension gives the deck folder.');
     }
 
     return folders.map(function (folder) {

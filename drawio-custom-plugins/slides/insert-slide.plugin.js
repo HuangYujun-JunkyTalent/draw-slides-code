@@ -1,14 +1,15 @@
 // Adds the submenu Insert slide to the menus Insert and Pages of the draw.io editor, with one entry
 // per page of each template of the deck, which inserts a copy of that page after the current one.
 //
-// A template is an ordinary multi-page draw.io file, such as templates/slides.drawio.xml of a deck,
-// whose pages are the layouts of the slides, each named by its layout, such as title-and-body-1.
-// The setting "drawSlidesCode.templates" of the VS Code extension yujunhuang.drawslidescode lists the
-// files.  The extension reads them and gives this plugin their pages in
-// window.drawSlidesCodeSettings.templates, as a list of files, each with its name and its pages, and
-// each page with its name and the XML of its <diagram>.  The extension watches the files and sends
-// the pages again in the action drawSlidesCodeTemplates after a template changes, so the submenu
-// shows the template as it was last saved, without a reload of the editor.
+// A template is an ordinary multi-page draw.io file, such as templates/slides.drawio.xml of a deck
+// or the template of the extension, which a deck without a template offers, whose pages are the
+// layouts of the slides, each named by its layout, such as title-and-body-1.  The setting
+// "drawSlidesCode.templates" of the VS Code extension yujunhuang.drawslidescode lists the files.
+// The extension reads them and gives this plugin their pages in
+// window.drawSlidesCodeSettings.templates, as a list of files, each with its name and its pages,
+// and each page with its name and the XML of its <diagram>.  The extension watches the files and
+// sends the pages again in the action drawSlidesCodeTemplates after a template changes, so the
+// submenu shows the template as it was last saved, without a reload of the editor.
 //
 // The copy takes the name of its layout without the number of the step, then new and the step 1,
 // such as title-and-body-new-1.  When a page of the drawing has that name already, new carries the
@@ -23,9 +24,8 @@
 // the last step of the slide.
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
-// drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
-// without asking, after slide-name-rules.js, whose function slideNameRules splits the step off a
-// name.
+// drawio-custom-plugins/slides/ for every drawing of a slide deck, without asking, after
+// slide-name-rules.js, whose function slideNameRules splits the step off a name.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.

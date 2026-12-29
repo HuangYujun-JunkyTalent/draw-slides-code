@@ -21,17 +21,19 @@
 //
 // CHECK holds the language and the rules left out, which suit slides: an item of a list may start
 // with a small letter and end without a full stop.  The check of a deck, src/deck/languageCheck.ts
-// of the extension, reads the same object from this file and checks every slide of the deck.  A word of the list of the server
-// counts as spelled right for every application that checks with the server.  A word of the file
-// language-check-words.txt in the folder of the deck, one per line, such as a name, counts as
-// spelled right in that deck alone, in both checks.  The plugin reads the file from the folders of
-// window.mediaPluginDeckFolders, which the extension sets, at the addresses that deckFileAddress of
-// deck-files.js gives.  The plugin warns once in the console when the server does not answer.
+// of the extension, reads the same object from this file and checks every slide of the deck.  A
+// word of the list of the server counts as spelled right for every application that checks with the
+// server.  A word of the file language-check-words.txt in the folder of the deck, one per line,
+// such as a name, counts as spelled right in that deck alone, in both checks, and so does a word of
+// the key words of the settings file of the deck, <name>.drawslides.jsonc.  The extension gives the
+// words of the settings file in window.drawSlidesCodeSettings.words, and gives them again after a
+// change.  The plugin reads the file from the folders of window.mediaPluginDeckFolders, which the
+// extension sets, at the addresses that deckFileAddress of deck-files.js gives.  The plugin warns
+// once in the console when the server does not answer.
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
-// drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
-// without asking.  The page of the extension has no content security policy, so it reaches the
-// server.
+// drawio-custom-plugins/slides/ for every drawing of a slide deck, without asking.  The page of
+// the extension has no content security policy, so it reaches the server.
 Draw.loadPlugin(function (ui) {
   var graph = ui.editor.graph;
   var cellEditor = graph.cellEditor;
@@ -108,6 +110,13 @@ Draw.loadPlugin(function (ui) {
     });
 
     return wordsRead;
+  }
+
+  // Whether the settings file of the deck lists the word, whose list a change of the file replaces.
+  function isWordOfSettings(word) {
+    return ((window.drawSlidesCodeSettings || {}).words || []).some(function (known) {
+      return known.trim().toLowerCase() == word.toLowerCase();
+    });
   }
 
   // The text of the box for LanguageTool, as pieces of text and of markup, with the place of each
@@ -281,7 +290,9 @@ Draw.loadPlugin(function (ui) {
           })
         };
 
-        if (!(issue.spelling && known[issue.word.toLowerCase()]) && !isIgnored(issue)) {
+        var isKnown = known[issue.word.toLowerCase()] || isWordOfSettings(issue.word);
+
+        if (!(issue.spelling && isKnown) && !isIgnored(issue)) {
           issues.push(issue);
         }
       });

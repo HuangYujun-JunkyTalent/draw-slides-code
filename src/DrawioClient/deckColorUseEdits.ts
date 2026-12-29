@@ -1,4 +1,3 @@
-import * as fs from "fs";
 import { Range, TextDocument, Uri, window, workspace, WorkspaceEdit } from "vscode";
 import {
 	colorUsesInDrawing,
@@ -10,6 +9,7 @@ import {
 	ColorUses,
 	NO_COLOR_USES,
 } from "../deck/deckColorLinks";
+import { realPath } from "../deck/deckReference";
 import { changedPart } from "../utils/changedPart";
 
 /** The button of the question before a removal that removes the color. */
@@ -67,9 +67,9 @@ export async function openDrawingDocuments(
 ): Promise<TextDocument[]> {
 	const byRealPath = new Map<string, string>();
 	for (const file of files) {
-		const realPath = realPathOf(file);
-		if (!byRealPath.has(realPath)) {
-			byRealPath.set(realPath, file);
+		const real = realPath(file);
+		if (!byRealPath.has(real)) {
+			byRealPath.set(real, file);
 		}
 	}
 	return Promise.all(
@@ -176,15 +176,6 @@ export function keptUnsavedMessage(
 
 function pathsOf(documents: readonly TextDocument[]): string {
 	return documents.map((document) => document.uri.fsPath).join(", ");
-}
-
-/** The path of the file with every link of the file system followed, or the path itself when the file is missing. */
-function realPathOf(file: string): string {
-	try {
-		return fs.realpathSync(file);
-	} catch {
-		return file;
-	}
 }
 
 /**

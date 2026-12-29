@@ -16,7 +16,7 @@
  * slide, with the count of the others. A word of the list of the server counts as spelled right
  * in every application. A word of `language-check-words.txt` in the folder of the deck, one per
  * line, such as a name, counts as spelled right in that deck alone, and a line that starts with
- * `#` is a comment.
+ * `#` is a comment. The words of the key `words` of `<name>.drawslides.jsonc` count in the same way.
  */
 import * as fs from "fs";
 import * as http from "http";
@@ -33,14 +33,13 @@ import {
 import { attribute } from "./xmlTree";
 import { readCells } from "./deckCells";
 import { DeckError, failureText } from "./deckError";
-import { DeckPage, numberSlides } from "./deckFiles";
+import { DeckPage, numberSlides, WORDS_FILE } from "./deckFiles";
 import { pluginFile } from "./extensionFiles";
 import { LabelPiece, labelPieces } from "./labelPieces";
 import { nameRules } from "./slideNameRules";
 
 /** The editor plugin whose object `CHECK` gives the language and the rules left out. */
 const PLUGIN = "language-check.plugin.js";
-const WORDS_FILE = "language-check-words.txt";
 /** The seconds that the server may take to answer one label. */
 const ANSWER_WAIT_MS = 120000;
 
@@ -84,6 +83,8 @@ interface DistinctLabel {
 export interface LanguageCheckInputs {
 	readonly slides: readonly DeckPage[];
 	readonly project: string;
+	/** The words that count as spelled right beside those of the file of words in the folder of the deck. */
+	readonly words?: readonly string[];
 	/** The address of the LanguageTool server. */
 	readonly server: string;
 	readonly extensionRoot: string;
@@ -102,19 +103,19 @@ function readCheckOptions(extensionRoot: string): CheckOptions {
 	return JSON.parse(match[1]);
 }
 
-/** The words that count as spelled right in the deck, in lower case. */
-function knownWords(project: string): Set<string> {
+/** The words that count as spelled right in the deck, those given and those of its file, in lower case. */
+function knownWords(project: string, given: readonly string[]): Set<string> {
 	const file = path.join(project, WORDS_FILE);
-	if (!fs.existsSync(file)) {
-		return new Set();
-	}
+	const lines = fs.existsSync(file)
+		? fs
+				.readFileSync(file, "utf8")
+				.split(/\r\n|\n|\r/)
+				.filter((line) => !line.trim().startsWith("#"))
+		: [];
 	return new Set(
-		fs
-			.readFileSync(file, "utf8")
-			.split(/\r\n|\n|\r/)
-			.map((line) => line.trim())
-			.filter((line) => line !== "" && !line.startsWith("#"))
-			.map((line) => line.toLowerCase())
+		[...given, ...lines]
+			.map((word) => word.trim().toLowerCase())
+			.filter((word) => word !== "")
 	);
 }
 
@@ -340,7 +341,7 @@ export async function checkLanguage(
 ): Promise<number> {
 	const server = inputs.server.replace(/\/+$/, "");
 	const options = readCheckOptions(inputs.extensionRoot);
-	const words = knownWords(inputs.project);
+	const words = knownWords(inputs.project, inputs.words ?? []);
 	const entries = distinctLabels(inputs.slides, options.formulaReadsAs);
 	let found = 0;
 	for (const [done, entry] of entries.entries()) {

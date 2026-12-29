@@ -1,6 +1,6 @@
 /**
  * The conversion of the colors of a deck between TeX files of `\definecolor` lines and the setting
- * `drawSlidesCode.colors` of its `.vscode/settings.json`.
+ * `drawSlidesCode.colors` of its settings file, `.vscode/settings.json` or `<name>.drawslides.jsonc`.
  *
  * The setting is the one place of the colors of a deck: the editor and the build read it, and VS
  * Code shows a swatch and its color picker beside each value. A TeX file is for a paper, or for a
@@ -24,7 +24,8 @@ import * as fs from "fs";
 import * as path from "path";
 import { DeckError } from "./deckError";
 import { COLOR_NAME, COLOR_VALUE } from "./deckColors";
-import { COLORS, DECK_SETTINGS } from "./deckSettings";
+import { Deck, deckOf, fileOfSetting } from "./deckReference";
+import { COLORS, readSettingsText } from "./deckSettings";
 import {
 	CommentedMember,
 	CommentedObject,
@@ -45,8 +46,9 @@ export interface ConversionResult {
 	readonly warnings: readonly string[];
 }
 
-export function settingsFile(project: string): string {
-	return path.join(path.resolve(project), DECK_SETTINGS);
+/** The settings file of a deck, which the import of the colors writes. */
+export function settingsFile(project: string | Deck): string {
+	return deckOf(project).settingsFile;
 }
 
 /** The colors of the TeX files, in order. Raises `DeckError` on a name that two files define. */
@@ -87,16 +89,17 @@ export function colorsFromTex(files: readonly string[]): {
 	return { colors: { members, closingComments: closing }, warnings };
 }
 
-/** Writes the colors of the TeX files into `drawSlidesCode.colors` of the deck. */
+/**
+ * Writes the colors of the TeX files into `drawSlidesCode.colors` of the settings file of the deck,
+ * and creates the file when it is missing.
+ */
 export function importColorsFromTex(
-	project: string,
+	project: string | Deck,
 	files: readonly string[]
 ): ConversionResult {
 	const { colors, warnings } = colorsFromTex(files);
 	const target = settingsFile(project);
-	const text = fs.existsSync(target)
-		? fs.readFileSync(target, "utf8")
-		: "{\n}\n";
+	const text = fs.existsSync(target) ? readSettingsText(target) : "{\n}\n";
 	let written: string;
 	try {
 		written = withMemberObject(text, COLORS, colors);
@@ -177,14 +180,14 @@ export function colorFileText(
 
 /** Writes the colors of `drawSlidesCode.colors` of the deck into a TeX file. */
 export function exportColorsToTex(
-	project: string,
+	project: string | Deck,
 	file: string
 ): ConversionResult {
-	const source = settingsFile(project);
+	const source = fileOfSetting(deckOf(project), COLORS);
 	if (!fs.existsSync(source)) {
 		throw new DeckError(`${source} does not exist`);
 	}
-	const colors = settingColors(source, fs.readFileSync(source, "utf8"));
+	const colors = settingColors(source, readSettingsText(source));
 	fs.writeFileSync(file, colorFileText(colors, source, file), "utf8");
 	return {
 		line: `${colors.members.length} colors of ${COLORS} of ${source} written into ${file}`,

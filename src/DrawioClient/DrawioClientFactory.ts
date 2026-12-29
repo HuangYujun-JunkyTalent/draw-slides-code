@@ -4,6 +4,7 @@ import {
 	env,
 	RelativePattern,
 	Webview,
+	WebviewOptions,
 	OutputChannel,
 	Uri,
 	window,
@@ -50,35 +51,70 @@ import { RefusedColorEdit } from "./deckColorEdits";
 import { writeDeckColorEditWithUses } from "./deckColorUseEdits";
 import { DeckColorValueWatch } from "./deckColorValueWatch";
 import { DeckStyleRules, DeckStyles, loadDeckStyleRules } from "../deck/deckStyles";
+import { templateFile } from "../deck/deckSetUp";
+import { currentSlideFiles, Deck, DeckKind } from "../deck/deckReference";
 import { RefusedStyleEdit } from "./deckStyleEdits";
 import { writeDeckStyleEditWithUses } from "./deckStyleUseEdits";
 import { COLOR_LINK_KEYS, TEXT_COLOR_LINK } from "../deck/deckColors";
-import { deckDrawingFiles, deckSectionFiles } from "../deck/deckColorFiles";
+import { deckDrawingFiles } from "../deck/deckColorFiles";
+import { isAtOrBelow } from "../deck/deckFiles";
 import { DeckSessions, SLIDE_PLUGINS } from "./deckSession";
 import * as path from "path";
 
-/** The file whose folder is the folder of a deck. */
-const DECK_MARKER = "package.json";
-
-/** The watch of the colors of a deck folder, shared by the open drawings of the deck. */
+/** The watch of the colors of a deck, shared by the open drawings of the deck. */
 interface DeckColorWatchEntry {
 	readonly watch: DeckColorValueWatch;
 	/** The settings of each open drawing of the deck. */
 	readonly drawings: Set<DiagramConfig>;
 }
 
+/** What the slide plugins of a page of the webview read once, when the page loads. */
+interface Slides {
+	readonly plugins: { jsCode: string }[];
+	readonly deck: Deck;
+	readonly templates: SlideTemplate[];
+	/** The files that the settings named when `templates` was read. */
+	readonly templateNames: TemplateNames;
+	readonly mathCommands: string[];
+	readonly slideSize: SlideSize;
+	readonly languageTool: string;
+}
+
+/** The files that the editor reads before it writes the HTML of the webview. */
+interface PageFiles {
+	/** Undefined for a drawing that is no slide of a deck. */
+	readonly slides: Slides | undefined;
+	/** The plugins of the settings and of other extensions. */
+	readonly otherPlugins: { jsCode: string }[];
+	/** The deck and the settings from which the files were read, as `pageKey` gives them. */
+	readonly key: PageKey;
+}
+
+/** The deck and the settings of a page that the page reads once, each as a text to compare. */
+interface PageKey {
+	/** Undefined for a drawing of no file deck. */
+	readonly deck: string | undefined;
+	readonly plugins: string;
+}
+
 export class DrawioClientFactory {
-	/** The clients of the open drawings of each deck folder, by the path of the folder. */
+	/** The clients of the open drawings of each deck, by the key of the deck. */
 	private readonly deckClients = new Map<string, Set<CustomizedDrawioClient>>();
 
-	/** The watch of the colors of each deck folder with an open drawing, by the path of the folder. */
+	/** The watch of the colors of each deck with an open drawing, by the key of the deck. */
 	private readonly deckColorWatches = new Map<string, DeckColorWatchEntry>();
+
+	/** The problems of each settings file of a deck that the log named last, by the path of the file. */
+	private readonly loggedDeckProblems = new Map<string, string>();
 
 	// Reloads of all editors while the Configuration dialog writes the settings
 	private readonly dialogReloads = new DeferredReloads();
 
-	private readonly deckSessions = new DeckSessions((line) =>
-		this.log.appendLine(line)
+	private readonly deckSessions = new DeckSessions(
+		(line) => this.log.appendLine(line),
+		undefined,
+		undefined,
+		this.config.deckSettingsFiles
 	);
 
 	constructor(
@@ -110,18 +146,27 @@ export class DrawioClientFactory {
 		options: DrawioClientOptions
 	): Promise<CustomizedDrawioClient> {
 		const config = this.config.getDiagramConfig(uri);
-		const slides = config.slides ? await this.getSlides(config) : undefined;
-		const otherPlugins = await this.getPlugins(config);
+		// The files of the page in the webview, which another deck of the drawing replaces.
+		const page = observable.box(await this.loadPage(config), {
+			deep: false,
+		});
 		// The templates as last saved, from which each new page of the webview starts. The
 		// variable is no observable, so that a save of a template reaches the page in use through
 		// `updateSlideTemplates` and reloads no webview, which would lose the zoom and the undo.
-		let slideTemplates = slides?.templates ?? [];
-		const readLiveSettings = () =>
-			slides && readLiveSlideSettings(
-				config,
-				slides.mathCommands,
-				this.styleRules
+		let slideTemplates = page.get().slides?.templates ?? [];
+		// The templates that the HTML of the webview holds.
+		let htmlTemplates = slideTemplates;
+		const readLiveSettings = () => {
+			const { slides } = page.get();
+			return (
+				slides &&
+				readLiveSlideSettings(
+					config,
+					slides.mathCommands,
+					this.styleRules
+				)
 			);
+		};
 		// The live settings that the HTML of the webview holds, which the configuration of
 		// draw.io takes as well, so that the two agree at every load of the page, also at a load
 		// that VS Code starts from the same HTML.
@@ -132,15 +177,16 @@ export class DrawioClientFactory {
 		// Whether the slide plugins of the page listen for the live settings, from the event
 		// init of draw.io until the next reload.
 		let isPageListening = false;
+		// The settings of the settings file of the deck in the configuration that draw.io received
+		// last, whose options its Configuration dialog hides.
+		let dialogDeckSettings = config.deckFileSettings;
 		readLiveSettings()?.problems.forEach((problem) =>
 			this.log.appendLine(problem)
 		);
 
 		const webview = webviewPanel.webview;
 
-		webview.options = {
-			enableScripts: true,
-		};
+		webview.options = this.webviewOptions(page.get().slides?.deck);
 		const reloadId = observable({ id: 0 });
 		const reload = () => {
 			runInAction("Reload after configuration", () => {
@@ -151,6 +197,7 @@ export class DrawioClientFactory {
 		const disposeAutorun = autorun(
 			() => {
 				reloadId.id;
+				const { slides, otherPlugins } = page.get();
 				// these getters triggers a reload on change
 				config.customLibraries;
 				config.customFonts;
@@ -165,6 +212,7 @@ export class DrawioClientFactory {
 				config.showConnectHandle;
 				config.resizeImages;
 				config.drawioConfig;
+				config.outrankedOptions;
 				// Reload on theme/appearance SETTING changes, but NOT on system
 				// dark-mode changes: getHtml reads config.resolvedTheme untracked, so
 				// an OS appearance change is handled live by draw.io's dark=auto
@@ -190,7 +238,7 @@ export class DrawioClientFactory {
 						? [
 								{
 									jsCode: slideSettingsScript(
-										slides.deckFolder,
+										slides.deck.folder,
 										{
 											...settings,
 											templates: slideTemplates,
@@ -212,6 +260,7 @@ export class DrawioClientFactory {
 				} else if (!this.dialogReloads.defer(reload)) {
 					// Else reloads once the Configuration dialog wrote the settings
 					htmlSettings = settings;
+					htmlTemplates = slideTemplates;
 					pageSettings = settings;
 					isPageListening = false;
 					webview.html = html;
@@ -236,7 +285,9 @@ export class DrawioClientFactory {
 				},
 			},
 			async () => {
-				const libs = await config.customLibraries;
+				const { libraries, problems } = await config.customLibraries;
+				problems.forEach((problem) => this.log.appendLine(problem));
+				dialogDeckSettings = config.deckFileSettings;
 				const hostConfig: Record<string, unknown> = {
 					compressXml: false,
 					customFonts: config.customFonts,
@@ -250,7 +301,7 @@ export class DrawioClientFactory {
 					colorNames: htmlSettings?.colorNames ?? config.colorNames,
 					simpleLabels: config.simpleLabels,
 					defaultLibraries: "general",
-					libraries: simpleDrawioLibrary(libs),
+					libraries: simpleDrawioLibrary(libraries),
 					zoomFactor: config.zoomFactor,
 					globalVars: (config.globalVars as Record<string, string>) ?? undefined,
 					// Chords draw.io should forward to VS Code instead of handling
@@ -274,7 +325,8 @@ export class DrawioClientFactory {
 				};
 
 				// Adds the config setting and the Configuration dialog
-				return mergeDrawioConfig(hostConfig, readConfigState(config.uri),
+				return mergeDrawioConfig(hostConfig,
+					readConfigState(config.uri, dialogDeckSettings),
 					await readConfigSecrets(this.secrets, (message) =>
 						this.log.appendLine(message))) as DrawioConfig;
 			},
@@ -316,7 +368,8 @@ export class DrawioClientFactory {
 				// usual.
 				this.dialogReloads.run(async () => {
 					const changes = await applyDialogConfig(config.uri,
-						(message as any).config, this.secrets);
+						(message as any).config, this.secrets,
+						dialogDeckSettings);
 
 					if (changes.secrets > 0) {
 						this.dialogReloads.defer(reload);
@@ -327,67 +380,83 @@ export class DrawioClientFactory {
 			}
 		});
 
-		const releaseDeckColorWatch = slides
-			? this.holdDeckColorWatch(slides.deckFolder, config)
-			: () => {};
-		this.deckSessions.open(
-			uri,
-			slides?.deckFolder,
-			drawioClient,
-			webviewPanel,
-			options
-		);
-		if (slides) {
-			// The edits of a drawing run one after the other, so that each reads the settings
-			// file that the edit before it saved.
-			let pendingEdit = Promise.resolve();
-			drawioClient.onDeckColorEdit.sub(({ edit }) => {
-				pendingEdit = pendingEdit
-					.then(() =>
-						this.editDeckColors(
+		// The edits of the colors and of the styles of a drawing run one after the other, so that
+		// each reads the settings file that the edit before it saved.
+		let pendingEdit = Promise.resolve();
+		drawioClient.onDeckColorEdit.sub(({ edit }) => {
+			pendingEdit = pendingEdit
+				.then(async () => {
+					const { slides } = page.get();
+					if (slides) {
+						await this.editDeckColors(
 							config,
 							edit,
-							slides.deckFolder,
+							slides.deck,
 							untracked(readLiveSettings)!.settings.colors
-						)
-					)
-					.catch((error) => this.log.appendLine(`${error}`));
-			});
-		}
-
-		if (slides) {
-			const clients =
-				this.deckClients.get(slides.deckFolder.fsPath) ??
-				new Set<CustomizedDrawioClient>();
-			this.deckClients.set(slides.deckFolder.fsPath, clients);
-			clients.add(drawioClient);
-			webviewPanel.onDidDispose(() => {
-				clients.delete(drawioClient);
-				if (clients.size === 0) {
-					this.deckClients.delete(slides.deckFolder.fsPath);
-				}
-			});
-			let pendingStyleEdit = Promise.resolve();
-			drawioClient.onDeckStyleEdit.sub(({ edit }) => {
-				pendingStyleEdit = pendingStyleEdit
-					.then(() =>
-						this.editDeckStyles(
+						);
+					}
+				})
+				.catch((error) => this.log.appendLine(`${error}`));
+		});
+		drawioClient.onDeckStyleEdit.sub(({ edit }) => {
+			pendingEdit = pendingEdit
+				.then(async () => {
+					const { slides } = page.get();
+					if (slides) {
+						await this.editDeckStyles(
 							config,
 							edit,
-							slides.deckFolder,
+							slides.deck,
 							untracked(readLiveSettings)!.settings.styles
-						)
-					)
-					.catch((error) => this.log.appendLine(`${error}`));
-			});
-		}
+						);
+					}
+				})
+				.catch((error) => this.log.appendLine(`${error}`));
+		});
 
-		const templateWatchers = slides
-			? this.watchTemplates(config, slides.deckFolder, (templates) => {
+		// Joins the drawing to the other open drawings of its deck, and returns the function that
+		// takes it out.
+		const joinDeck = (): (() => void) => {
+			const { slides } = page.get();
+			if (slides === undefined) {
+				return () => {};
+			}
+			const { deck } = slides;
+			const leaves = [
+				this.holdDeckColorWatch(deck, config),
+				this.deckSessions.open(
+					uri,
+					deck,
+					drawioClient,
+					webviewPanel,
+					options
+				),
+				this.holdDeckClient(deck, drawioClient),
+				this.followTemplates(config, slides, (templates) => {
 					slideTemplates = templates;
 					drawioClient.updateSlideTemplates(templates);
-			  })
-			: [];
+				}),
+			];
+			return () => leaves.forEach((leave) => leave());
+		};
+		let leaveDeck = joinDeck();
+		const disposeFollowedPage = options.isExport
+			? () => {}
+			: this.followPage(config, page.get(), (files) => {
+					leaveDeck();
+					const webviewOptions = this.webviewOptions(
+						files.slides?.deck
+					);
+					if (!hasSameRoots(webview.options, webviewOptions)) {
+						webview.options = webviewOptions;
+					}
+					slideTemplates = files.slides?.templates ?? [];
+					runInAction("Load the page of another deck", () =>
+						page.set(files)
+					);
+					leaveDeck = joinDeck();
+			  });
+		const disposeDeckProblems = this.logDeckProblems(config);
 
 		// A change of the live settings goes to the page that listens, and a page that starts
 		// after the change gets the settings when it is ready, at the event init.
@@ -400,112 +469,308 @@ export class DrawioClientFactory {
 				drawioClient.updateSlideSettings(settings);
 			}
 		};
-		const disposeLiveSettings = slides
-			? reaction(
-					() => readLiveSettings()!,
-					(reading) => {
-						reading.problems.forEach((problem) =>
-							this.log.appendLine(problem)
-						);
-						sendLiveSettings(reading.settings);
-					},
-					{
-						name: "Update Slide Settings",
-						equals: comparer.structural,
-					}
-			  )
-			: () => {};
+		const disposeLiveSettings = reaction(
+			readLiveSettings,
+			(reading) => {
+				if (reading) {
+					reading.problems.forEach((problem) =>
+						this.log.appendLine(problem)
+					);
+					sendLiveSettings(reading.settings);
+				}
+			},
+			{
+				name: "Update Slide Settings",
+				equals: comparer.structural,
+			}
+		);
 		drawioClient.onInit.sub(() => {
 			// A page that has just loaded holds the settings of its HTML.
 			pageSettings = htmlSettings;
-			isPageListening = slides !== undefined;
+			isPageListening = page.get().slides !== undefined;
 			const reading = untracked(readLiveSettings);
 			if (reading) {
 				sendLiveSettings(reading.settings);
+			}
+			// A page that was still loading has missed the templates read meanwhile.
+			if (isPageListening && slideTemplates !== htmlTemplates) {
+				drawioClient.updateSlideTemplates(slideTemplates);
 			}
 		});
 
 		webviewPanel.onDidDispose(() => {
 			disposeAutorun();
 			disposeLiveSettings();
-			releaseDeckColorWatch();
+			disposeFollowedPage();
+			disposeDeckProblems();
+			leaveDeck();
 			this.dialogReloads.forget(reload);
 			drawioClient.dispose();
-			templateWatchers.forEach((watcher) => watcher.dispose());
 		});
 
 		return drawioClient;
 	}
 
+	/** Reads the files of the page of a drawing, with the plugins given, or else those of the settings. */
+	private async loadPage(
+		config: DiagramConfig,
+		plugins?: { jsCode: string }[]
+	): Promise<PageFiles> {
+		const key = pageKey(config);
+		const deck = config.slides ? config.deck : undefined;
+		return {
+			key,
+			slides: deck && (await this.getSlides(config, deck)),
+			otherPlugins: plugins ?? (await this.getPlugins(config)),
+		};
+	}
+
 	/**
-	 * Keeps a watch of the colors of the deck folder while a drawing of the deck is open, one watch
-	 * per deck folder, and returns the function that gives the drawing up.
+	 * Gives `load` the files of a new page each time the drawing takes another file deck, as after
+	 * the creation of a settings file that claims it, and each time a setting changes that a page of
+	 * a file deck reads once. Returns the function that stops.
 	 */
-	private holdDeckColorWatch(
-		deckFolder: Uri,
-		config: DiagramConfig
+	private followPage(
+		config: DiagramConfig,
+		loaded: PageFiles,
+		load: (files: PageFiles) => void
 	): () => void {
-		const key = deckFolder.fsPath;
-		const entry =
-			this.deckColorWatches.get(key) ??
-			this.startDeckColorWatch(deckFolder, config);
-		entry.drawings.add(config);
+		let current = loaded;
+		/** The key of the last page that was read, also when reading it failed. */
+		let lastKey = loaded.key;
+		let isReading = false;
+		let isStopped = false;
+		const readChangedPage = async () => {
+			if (isReading) {
+				return;
+			}
+			isReading = true;
+			try {
+				let key = untracked(() => pageKey(config));
+				while (!isStopped && key.deck !== lastKey.deck) {
+					lastKey = key;
+					const files = await this.loadPage(
+						config,
+						key.plugins === current.key.plugins
+							? current.otherPlugins
+							: undefined
+					);
+					if (!isStopped) {
+						current = files;
+						load(files);
+					}
+					key = untracked(() => pageKey(config));
+				}
+			} catch (error) {
+				this.log.appendLine(
+					`The editor of ${config.uri.fsPath} does not load its deck: ${error}`
+				);
+			} finally {
+				isReading = false;
+			}
+		};
+		const stop = reaction(() => pageKey(config).deck, readChangedPage, {
+			name: "Follow the deck of the drawing",
+			fireImmediately: true,
+		});
 		return () => {
-			entry.drawings.delete(config);
-			if (entry.drawings.size === 0) {
-				entry.watch.dispose();
-				this.deckColorWatches.delete(key);
+			isStopped = true;
+			stop();
+		};
+	}
+
+	/**
+	 * The options of the webview of a drawing of the deck. VS Code lets a webview read the workspace
+	 * folders and the folder of the extension by default, so the options name folders only for a file
+	 * deck whose folder lies outside them.
+	 */
+	private webviewOptions(deck: Deck | undefined): WebviewOptions {
+		const roots = [
+			...(workspace.workspaceFolders ?? []).map(({ uri }) => uri),
+			this.extensionUri,
+		];
+		if (
+			deck?.kind !== DeckKind.FILE ||
+			roots.some((root) => isAtOrBelow(root.fsPath, deck.folder))
+		) {
+			return { enableScripts: true };
+		}
+		return {
+			enableScripts: true,
+			localResourceRoots: [...roots, Uri.file(deck.folder)],
+		};
+	}
+
+	/** Names each problem of a settings file that a drawing may belong to once in the log, for all the drawings. */
+	private logDeckProblems(config: DiagramConfig): () => void {
+		return reaction(
+			() => config.deckFileProblems,
+			(files) => {
+				for (const { file, problems } of files) {
+					const text = problems.join("\n");
+					if ((this.loggedDeckProblems.get(file) ?? "") !== text) {
+						this.loggedDeckProblems.set(file, text);
+						if (text !== "") {
+							this.log.appendLine(text);
+						}
+					}
+				}
+			},
+			{
+				name: "Log the problems of the settings files of decks",
+				equals: comparer.structural,
+				fireImmediately: true,
+			}
+		);
+	}
+
+	/** Keeps the client among those of the deck, and returns the function that gives it up. */
+	private holdDeckClient(
+		deck: Deck,
+		client: CustomizedDrawioClient
+	): () => void {
+		const clients =
+			this.deckClients.get(deck.key) ?? new Set<CustomizedDrawioClient>();
+		this.deckClients.set(deck.key, clients);
+		clients.add(client);
+		return () => {
+			clients.delete(client);
+			if (clients.size === 0) {
+				this.deckClients.delete(deck.key);
 			}
 		};
 	}
 
 	/**
-	 * Starts the watch of the colors of the deck folder with the drawing as its first drawing, so
-	 * that the watch reads the colors of the deck through it from the start.
+	 * Keeps a watch of the colors of the deck while a drawing of the deck is open, one watch per
+	 * deck, and returns the function that gives the drawing up.
+	 */
+	private holdDeckColorWatch(deck: Deck, config: DiagramConfig): () => void {
+		const entry =
+			this.deckColorWatches.get(deck.key) ??
+			this.startDeckColorWatch(deck, config);
+		runInAction("Add a drawing of the deck", () =>
+			entry.drawings.add(config)
+		);
+		return () => {
+			runInAction("Remove a drawing of the deck", () =>
+				entry.drawings.delete(config)
+			);
+			if (entry.drawings.size === 0) {
+				entry.watch.dispose();
+				this.deckColorWatches.delete(deck.key);
+			}
+		};
+	}
+
+	/**
+	 * Starts the watch of the colors of the deck with the drawing as its first drawing, so that the
+	 * watch reads the colors of the deck through it from the start.
 	 */
 	private startDeckColorWatch(
-		deckFolder: Uri,
+		deck: Deck,
 		config: DiagramConfig
 	): DeckColorWatchEntry {
-		const drawings = new Set<DiagramConfig>([config]);
+		const drawings: Set<DiagramConfig> = observable.set([config], {
+			deep: false,
+		});
+		const colorsOf = (drawing: DiagramConfig) =>
+			readLiveSlideSettings(
+				drawing,
+				[],
+				this.styleRules
+			).settings.colors.map(({ name, value }): [string, string] => [
+				name,
+				value,
+			]);
+		// A drawing that a settings file has just claimed for another deck has the colors of that deck.
+		const drawingOfDeck = () =>
+			[...drawings].find((drawing) => drawing.deck?.key === deck.key);
 		const watch = new DeckColorValueWatch(
-			deckFolder,
+			Uri.file(deck.folder),
+			() => new Map(colorsOf(drawingOfDeck() ?? config)),
 			() =>
-				new Map(
-					readLiveSlideSettings(
-						[...drawings][0] ?? config,
-						[],
-						this.styleRules
-					).settings.colors.map(({ name, value }) => [name, value])
-				),
-			() => this.deckDrawingFiles(deckFolder, [...drawings]),
-			(line) => this.log.appendLine(line)
+				this.deckDrawingFiles(deck, drawingOfDeck() ?? config, [
+					...drawings,
+				]),
+			(line) => this.log.appendLine(line),
+			deck.kind === DeckKind.FOLDER
+				? undefined
+				: (listener) => ({
+						dispose: reaction(
+							() => {
+								const drawing = drawingOfDeck();
+								return drawing && colorsOf(drawing);
+							},
+							(colors) => {
+								if (colors !== undefined) {
+									listener();
+								}
+							},
+							{
+								name: "Follow the colors of a deck",
+								equals: comparer.structural,
+							}
+						),
+				  })
 		);
 		const entry = { watch, drawings };
-		this.deckColorWatches.set(deckFolder.fsPath, entry);
+		this.deckColorWatches.set(deck.key, entry);
 		return entry;
 	}
 
 	/**
-	 * The drawing files of a deck that an edit of its colors changes: its section files, or its
-	 * multi-page file, its templates, and the open drawings of the deck whose text is the XML of
-	 * draw.io, such as a drawing of the deck outside its slides folder.
+	 * The drawing files of a deck that an edit of its colors or of its styles changes: its section
+	 * files, or its multi-page file, its templates, and the open drawings of the deck whose text is
+	 * the XML of draw.io, such as a drawing of the deck outside its slides folder. `config` holds the
+	 * settings of a drawing of the deck, which may be closed. A template that the settings file of
+	 * another deck claims has the colors of that deck, so it stays as it is.
 	 */
 	private async deckDrawingFiles(
-		deckFolder: Uri,
+		deck: Deck,
+		config: DiagramConfig,
 		drawings: readonly DiagramConfig[]
 	): Promise<string[]> {
-		const templates =
-			drawings.length === 0
-				? []
-				: await templateFiles(drawings[0].templatePatterns(deckFolder));
+		const templates = (
+			await templateFiles(config.templatePatterns(deck))
+		).filter((file) => {
+			const owner = this.config.deckSettingsFiles.claimingDeck(
+				file.fsPath,
+				this.config.extensionRoot
+			);
+			return owner === undefined || owner.key === deck.key;
+		});
 		return deckDrawingFiles(
-			deckSectionFiles(deckFolder.fsPath),
+			currentSlideFiles(
+				deck,
+				this.config.deckSettingsFiles.readingOf(deck)
+			),
 			templates.map((file) => file.fsPath),
 			drawings
 				.map((drawing) => drawing.uri)
 				.filter((uri) => uri.scheme === "file")
 				.map((uri) => uri.fsPath)
+		);
+	}
+
+	/**
+	 * The pages of the templates of a deck. A file deck whose settings file names no template and
+	 * whose folder holds none takes the pages of the template of the extension.
+	 */
+	private async readDeckTemplates(
+		config: DiagramConfig,
+		deck: Deck
+	): Promise<SlideTemplate[]> {
+		const { isNamed, patterns } = templateNames(config, deck);
+		const takesTemplateOfExtension =
+			deck.kind === DeckKind.FILE &&
+			!isNamed &&
+			(await templateFiles(patterns)).length === 0;
+		return readTemplates(
+			takesTemplateOfExtension
+				? [templateFile(this.extensionUri.fsPath)]
+				: patterns,
+			this.log
 		);
 	}
 
@@ -589,24 +854,15 @@ export class DrawioClientFactory {
 	}
 
 	/**
-	 * The slide plugins, the folder of the deck, the pages of its templates, the commands that
+	 * The slide plugins, the deck, the pages of its templates, the commands that
 	 * MathJax lacks and the settings that the plugins read once, which `slideSettingsScript`
 	 * gives the plugins. The extension ships the plugins, so they load without the question that
 	 * a plugin of the settings asks.
 	 */
-	private async getSlides(config: DiagramConfig): Promise<{
-		plugins: { jsCode: string }[];
-		deckFolder: Uri;
-		templates: SlideTemplate[];
-		mathCommands: string[];
-		slideSize: SlideSize;
-		languageTool: string;
-	}> {
-		const deckFolder = await findDeckFolder(config.uri);
-		const templates = await readTemplates(
-			config.templatePatterns(deckFolder),
-			this.log
-		);
+	private async getSlides(config: DiagramConfig, deck: Deck): Promise<Slides> {
+		const { slideSize, languageTool } = config;
+		const readNames = templateNames(config, deck);
+		const templates = await this.readDeckTemplates(config, deck);
 		const mathCommands = await readMathCommands(this.extensionUri);
 		const plugins = await Promise.all(
 			SLIDE_PLUGINS.map(async (name) => ({
@@ -624,11 +880,12 @@ export class DrawioClientFactory {
 		);
 		return {
 			plugins,
-			deckFolder,
+			deck,
 			templates,
+			templateNames: readNames,
 			mathCommands,
-			slideSize: config.slideSize,
-			languageTool: config.languageTool,
+			slideSize,
+			languageTool,
 		};
 	}
 
@@ -640,16 +897,16 @@ export class DrawioClientFactory {
 	private async editDeckColors(
 		config: DiagramConfig,
 		edit: DeckColorEdit,
-		deckFolder: Uri,
+		deck: Deck,
 		colors: LiveSlideSettings["colors"]
 	): Promise<void> {
-		const deckColorWatch = this.deckColorWatches.get(deckFolder.fsPath);
+		const deckColorWatch = this.deckColorWatches.get(deck.key);
 		const watch = deckColorWatch?.watch;
 		const write = async () => {
 			await checkDeckColorEdit(config, edit);
 			await writeDeckColorEditWithUses(
 				edit,
-				await this.deckDrawingFiles(deckFolder, [
+				await this.deckDrawingFiles(deck, config, [
 					config,
 					...(deckColorWatch?.drawings ?? []),
 				]),
@@ -678,7 +935,7 @@ export class DrawioClientFactory {
 	private async editDeckStyles(
 		config: DiagramConfig,
 		edit: DeckStyleEdit,
-		deckFolder: Uri,
+		deck: Deck,
 		styles: LiveSlideSettings["styles"]
 	): Promise<void> {
 		try {
@@ -689,9 +946,9 @@ export class DrawioClientFactory {
 			);
 			const useEdit = await writeDeckStyleEditWithUses(
 				edit,
-				await this.deckDrawingFiles(deckFolder, [
+				await this.deckDrawingFiles(deck, config, [
 					config,
-					...(this.deckColorWatches.get(deckFolder.fsPath)?.drawings ??
+					...(this.deckColorWatches.get(deck.key)?.drawings ??
 						[]),
 				]),
 				stylesByKind(styles),
@@ -702,7 +959,7 @@ export class DrawioClientFactory {
 			// a cell linked since then takes the edit from its own plugin alone.
 			if (useEdit) {
 				this.deckClients
-					.get(deckFolder.fsPath)
+					.get(deck.key)
 					?.forEach((client) => client.applyStyleUseEdit(useEdit));
 			}
 		} catch (error) {
@@ -718,29 +975,54 @@ export class DrawioClientFactory {
 
 	/**
 	 * Watches the template files of a drawing, and gives `update` their pages again after a file
-	 * is saved, added or deleted.
+	 * is saved, added or deleted, and after the settings file of a file deck names other files than
+	 * those that the page has read. Returns the function that stops.
 	 */
-	private watchTemplates(
+	private followTemplates(
 		config: DiagramConfig,
-		deckFolder: Uri,
+		{ deck, templateNames: readNames }: Slides,
 		update: (templates: SlideTemplate[]) => void
-	): Disposable[] {
-		const patterns = config.templatePatterns(deckFolder);
+	): () => void {
+		let isStopped = false;
+		let lastRead = 0;
 		const send = async () => {
-			update(await readTemplates(patterns, this.log));
+			const read = ++lastRead;
+			const templates = await this.readDeckTemplates(config, deck);
+			// A later reading takes the place of one that ends after it.
+			if (!isStopped && read === lastRead) {
+				update(templates);
+			}
 		};
-		return patterns.map((pattern) => {
-			const watcher = workspace.createFileSystemWatcher(
-				new RelativePattern(
-					Uri.file(path.dirname(pattern)),
-					path.basename(pattern)
-				)
-			);
-			watcher.onDidChange(send);
-			watcher.onDidCreate(send);
-			watcher.onDidDelete(send);
-			return watcher;
-		});
+		let watchers = watchTemplates(config.templatePatterns(deck), send);
+		const stopWatchers = () =>
+			watchers.forEach((watcher) => watcher.dispose());
+		const stopPatterns =
+			deck.kind === DeckKind.FOLDER
+				? () => {}
+				: reaction(
+						() => templateNames(config, deck),
+						({ patterns }) => {
+							stopWatchers();
+							watchers = watchTemplates(patterns, send);
+							send();
+						},
+						{
+							name: "Follow the templates of a deck",
+							equals: comparer.structural,
+						}
+				  );
+		// The settings file may have changed while the other files of the page were read.
+		if (
+			deck.kind === DeckKind.FILE &&
+			!comparer.structural(templateNames(config, deck), readNames)
+		) {
+			send();
+		}
+		return () => {
+			isStopped = true;
+			stopPatterns();
+			stopWatchers();
+		};
 	}
 
 	private getHtml(
@@ -788,29 +1070,18 @@ export class DrawioClientFactory {
 			};
 		});
 
-		// TODO use template engine
-		// Prevent injection attacks by using JSON.stringify.
-		const patchedHtml = html
-			.replace(/\$\$literal-vsuri\$\$/g, vsuri.toString())
-			.replace("$$theme$$", JSON.stringify(themeVals.theme))
-			.replace("$$appearance$$", JSON.stringify(themeVals.appearance))
-			.replace("$$dark$$", JSON.stringify(themeVals.dark))
-			.replace("$$lang$$", JSON.stringify(config.drawioLanguage))
-			.replace("$$simpleLabels$$", JSON.stringify(config.simpleLabels))
-			.replace(
-				"$$chrome$$",
-				JSON.stringify(options.isReadOnly ? "0" : "1")
-			)
-			.replace(
-				"$$customPluginPaths$$",
-				JSON.stringify([customPluginsPath.toString()])
-			)
-			.replace("$$localStorage$$", JSON.stringify(localStorage))
-			.replace(
-				"$$additionalCode$$",
-				JSON.stringify(plugins.map((p) => p.jsCode))
-			);
-		return patchedHtml;
+		return withPlaceholders(html, {
+			"literal-vsuri": vsuri.toString(),
+			theme: scriptText(themeVals.theme),
+			appearance: scriptText(themeVals.appearance),
+			dark: scriptText(themeVals.dark),
+			lang: scriptText(config.drawioLanguage),
+			simpleLabels: scriptText(config.simpleLabels),
+			chrome: scriptText(options.isReadOnly ? "0" : "1"),
+			customPluginPaths: scriptText([customPluginsPath.toString()]),
+			localStorage: scriptText(localStorage),
+			additionalCode: scriptText(plugins.map((p) => p.jsCode)),
+		});
 	}
 
 	private getOnlineHtml(config: DiagramConfig, drawioUrl: string): string {
@@ -885,32 +1156,89 @@ export interface DrawioClientOptions {
 	isExport?: boolean;
 }
 
+/** The files that the setting `drawSlidesCode.templates` of a drawing of a deck names. */
+interface TemplateNames {
+	/** Whether the settings file of the deck names them, also when it names none. */
+	readonly isNamed: boolean;
+	readonly patterns: string[];
+}
+
+function templateNames(config: DiagramConfig, deck: Deck): TemplateNames {
+	return {
+		isNamed: config.namesTemplates,
+		patterns: config.templatePatterns(deck),
+	};
+}
+
 /**
- * The folder of the deck that holds a drawing: the nearest folder above the drawing that holds
- * `package.json`, up to the workspace folder of the drawing, and otherwise the folder of the
- * drawing.
+ * The deck and the settings of a drawing that the page in its webview reads once. Only a file deck
+ * has a key, because a drawing of a folder deck and a plain drawing take a change of these settings
+ * when they open again.
  */
-async function findDeckFolder(uri: Uri): Promise<Uri> {
-	const drawingFolder = Uri.joinPath(uri, "..");
-	const workspaceFolder = workspace.getWorkspaceFolder(uri);
-	let folder = drawingFolder;
-	while (true) {
-		try {
-			await workspace.fs.stat(Uri.joinPath(folder, DECK_MARKER));
-			return folder;
-		} catch {
-			// No deck marker in this folder.
-		}
-		const parent = Uri.joinPath(folder, "..");
-		const isTop =
-			parent.path === folder.path ||
-			(workspaceFolder !== undefined &&
-				folder.path === workspaceFolder.uri.path);
-		if (isTop) {
-			return drawingFolder;
-		}
-		folder = parent;
-	}
+function pageKey(config: DiagramConfig): PageKey {
+	const plugins = config.plugins.map(({ file }) => file.toString());
+	return {
+		deck:
+			config.deck?.kind === DeckKind.FILE
+				? JSON.stringify([
+						config.deck.key,
+						config.slides,
+						config.slideSize,
+						config.languageTool,
+						plugins,
+				  ])
+				: undefined,
+		plugins: JSON.stringify(plugins),
+	};
+}
+
+/**
+ * The template with each `$$name$$` of the values replaced by its value, in one pass, so that a value
+ * that holds such a name or a pattern of `String.replace`, such as `$&`, stays as it is.
+ */
+function withPlaceholders(
+	template: string,
+	values: Readonly<Record<string, string>>
+): string {
+	return template.replace(
+		/\$\$([\w-]+)\$\$/g,
+		(placeholder, name) => values[name] ?? placeholder
+	);
+}
+
+/**
+ * A value as JSON for a script in the HTML of the webview. A `<` of a text is escaped, because
+ * `</script>` in a value, such as a word of the settings file of a deck, would end the script and
+ * start one of the value.
+ */
+function scriptText(value: unknown): string {
+	return (JSON.stringify(value) ?? "undefined").replace(/</g, "\\u003c");
+}
+
+/** Whether the options of two webviews name the same folders. */
+function hasSameRoots(first: WebviewOptions, second: WebviewOptions): boolean {
+	const rootsOf = ({ localResourceRoots }: WebviewOptions) =>
+		localResourceRoots?.map((root) => root.toString());
+	return comparer.structural(rootsOf(first), rootsOf(second));
+}
+
+/** Watches the files of the patterns of template files, which have absolute paths. */
+function watchTemplates(
+	patterns: readonly string[],
+	changed: () => void
+): Disposable[] {
+	return patterns.map((pattern) => {
+		const watcher = workspace.createFileSystemWatcher(
+			new RelativePattern(
+				Uri.file(path.dirname(pattern)),
+				path.basename(pattern)
+			)
+		);
+		watcher.onDidChange(changed);
+		watcher.onDidCreate(changed);
+		watcher.onDidDelete(changed);
+		return watcher;
+	});
 }
 
 /**
@@ -918,14 +1246,14 @@ async function findDeckFolder(uri: Uri): Promise<Uri> {
  * and the settings of the slides, with the keys of the links to the colors of the deck.
  */
 function slideSettingsScript(
-	deckFolder: Uri,
+	deckFolder: string,
 	settings: LiveSlideSettings & {
 		templates: SlideTemplate[];
 		slideSize: SlideSize;
 		languageTool: string;
 	}
 ): string {
-	const deckFolders = JSON.stringify([deckFolder.fsPath]);
+	const deckFolders = JSON.stringify([deckFolder]);
 	const colorLinks = {
 		keys: Object.fromEntries(
 			Object.entries(COLOR_LINK_KEYS).map(([key, { link }]) => [key, link])

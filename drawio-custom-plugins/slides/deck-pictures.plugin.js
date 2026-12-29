@@ -11,8 +11,8 @@
 // is a hook of graph-hooks.js, so the previews of the Slides list draw the pictures as well.
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
-// drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
-// without asking, after deck-files.js and graph-hooks.js.
+// drawio-custom-plugins/slides/ for every drawing of a slide deck, without asking, after
+// deck-files.js and graph-hooks.js.
 Draw.loadPlugin(function (ui) {
   function isDeckPath(name) {
     return typeof name == 'string' && name.length > 0 && name.charAt(0) != '/' &&

@@ -40,8 +40,8 @@
 // links in window.drawSlidesCodeSettings.colorLinks, keys of the color keys of a style to their
 // link keys, and textAttribute, the attribute of a linked text.  It sends the colors again after
 // a change through slide-settings.js.  It loads the plugin from its own folder
-// drawio-custom-plugins/slides/ after slide-settings.js and graph-hooks.js, for every drawing whose
-// setting "drawSlidesCode.slides" is true, without asking.
+// drawio-custom-plugins/slides/ after slide-settings.js and graph-hooks.js, for every drawing of
+// a slide deck, without asking.
 Draw.loadPlugin(function (ui) {
   var graph = ui.editor.graph;
   var settings = window.drawSlidesCodeSettings;

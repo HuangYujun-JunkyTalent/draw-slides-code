@@ -7,7 +7,7 @@
  * of drawing and a wait, so that a plot has drawn. The picture has twice the pixels of the cell,
  * and keeps the parts of the page without a background transparent.
  *
- * The pictures are kept in `build/page-snapshots/`, which keeps the pictures of the last build
+ * The pictures are kept in `page-snapshots/` of the build folder, which keeps the pictures of the last build
  * alone. A picture of a local page is taken again when its file, or a file that it names in a
  * `src` or an `href` attribute, such as its data script, is newer than the picture. A page of
  * another server is taken again on every build. A page that gives no picture keeps the picture
@@ -49,7 +49,7 @@ export interface SnapshotSettings {
 export interface SnapshotInputs {
 	readonly slides: readonly DeckPage[];
 	readonly project: string;
-	/** The folder of the pictures, `build/page-snapshots/` of the deck. */
+	/** The folder of the pictures, `page-snapshots/` of the build folder of the deck. */
 	readonly folder: string;
 	/** Launches the browser when a picture has to be taken. */
 	readonly browser: () => Promise<Browser>;

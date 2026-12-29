@@ -108,9 +108,9 @@
 // settings of the deck.  A preview is drawn again only when its page or its number has changed.
 //
 // The VS Code extension yujunhuang.drawslidescode loads the plugin from its own folder
-// drawio-custom-plugins/slides/ for every drawing whose setting "drawSlidesCode.slides" is true,
-// without asking, after graph-hooks.js, slide-name-rules.js, page-links.js, deck-numbering.js,
-// slide-moves.js and slide-numbers.plugin.js.
+// drawio-custom-plugins/slides/ for every drawing of a slide deck, without asking, after
+// graph-hooks.js, slide-name-rules.js, page-links.js, deck-numbering.js, slide-moves.js and
+// slide-numbers.plugin.js.
 //
 // Yujun Huang grants an additional permission for this file under section 7 of the GNU General
 // Public License, version 3, in LICENSE-EXCEPTION.md of DrawSlidesCode.

@@ -15,6 +15,9 @@ import { ConfigurationTarget, SecretStorage, Uri, workspace } from "vscode";
  *   storage of VS Code instead of the settings.
  * - The options in MERGED_CONFIG_KEYS are lists that the extension adds its
  *   own entries to.
+ * - The settings file of the deck of a drawing sets some of the options of
+ *   SETTING_CONFIG_KEYS. Its values win over both settings of VS Code, so the
+ *   dialog hides these options as well.
  * - The dialog changes the user settings only. It hides the options that the
  *   workspace settings set, as they win over the user settings (and so that
  *   no personal option, such as an API key, ends up in the workspace).
@@ -103,7 +106,10 @@ export interface ConfigState {
 	globalConfig: ConfigObject;
 	/** The settings of SETTING_CONFIG_KEYS in the user settings. */
 	globalSettings: ConfigObject;
-	/** The options that the workspace settings set (in `config` or their setting). */
+	/**
+	 * The options that the workspace settings set (in `config` or their setting),
+	 * and those that the settings file of the deck sets.
+	 */
 	workspaceKeys: string[];
 }
 
@@ -111,9 +117,13 @@ export interface ConfigState {
  * Reads the settings of the draw.io configuration of the given document.
  * Folder settings of a multi-root workspace are left out, as the settings
  * are not resource settings (in a single folder they are the workspace
- * settings).
+ * settings). The settings that the settings file of the deck sets, by their
+ * names without the prefix, win over all of them.
  */
-export function readConfigState(uri: Uri | undefined): ConfigState {
+export function readConfigState(
+	uri: Uri | undefined,
+	deckFileSettings: Readonly<ConfigObject> = {}
+): ConfigState {
 	const settings = workspace.getConfiguration(extensionId, uri);
 	const state: ConfigState = {
 		userConfig: {},
@@ -160,6 +170,14 @@ export function readConfigState(uri: Uri | undefined): ConfigState {
 		if (result?.workspaceValue !== undefined || (result?.globalValue !== undefined &&
 			!workspaceConfigKeys.includes(key))) {
 			state.setSettings[key] = settings.get(key);
+		}
+
+		if (deckFileSettings[key] !== undefined) {
+			state.setSettings[key] = deckFileSettings[key];
+
+			if (!state.workspaceKeys.includes(key)) {
+				state.workspaceKeys.push(key);
+			}
 		}
 	}
 
@@ -407,19 +425,21 @@ export function getSecretUpdates(
 /**
  * Stores the configuration of the Configuration dialog in the user settings,
  * and the API keys in the secret storage first, so that no key is removed
- * from the settings if the secret storage fails. Returns the numbers of the
- * settings and API keys that changed.
+ * from the settings if the secret storage fails. The settings of the settings
+ * file of the deck are those that the dialog opened with, as readConfigState
+ * takes them. Returns the numbers of the settings and API keys that changed.
  */
 export async function applyDialogConfig(
 	uri: Uri | undefined,
 	config: unknown,
-	storage: SecretStorage
+	storage: SecretStorage,
+	deckFileSettings: Readonly<ConfigObject> = {}
 ): Promise<{ settings: number; secrets: number }> {
 	if (!isConfigObject(config)) {
 		return { settings: 0, secrets: 0 };
 	}
 
-	const state = readConfigState(uri);
+	const state = readConfigState(uri, deckFileSettings);
 	const secretUpdates = getSecretUpdates(config, state, await readConfigSecrets(storage));
 
 	for (const update of secretUpdates) {

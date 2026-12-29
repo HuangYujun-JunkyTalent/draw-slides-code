@@ -1,7 +1,13 @@
 # Presentations with DrawSlidesCode: the slide template, the build and the editor set-up
 
-A presentation, or deck, is a folder of draw.io files, one per section, that a person edits in the draw.io editor of this extension and an agent edits as XML text.
-The build of the extension turns the folder into two things, both made of the same SVG of each page.
+A presentation, or deck, is a set of draw.io slides that a person edits in the draw.io editor of this extension and an agent edits as XML text.
+A presentation takes one of two forms:
+
+- A presentation in two files is `<name>.drawslides.xml` with the slides and `<name>.drawslides.jsonc` with its settings, in any folder.
+- A presentation in a folder has a folder of its own, with a `package.json`, a `.vscode/settings.json` and one draw.io file per section.
+
+The settings file of a presentation is `<name>.drawslides.jsonc` in the first form and `.vscode/settings.json` in the second.
+The build of the extension turns the slides into two things, both made of the same SVG of each page.
 The first is one HTML file that presents the slides in a browser with their links, videos and interactive pages, and the second is a PDF.
 The commands of the extension in VS Code and its command line `dist/cli.js` run the same build, so a person, an agent, a script and a CI job build a deck alike.
 Paths in this guide that start at a folder of the extension, such as `deck-templates/`, are relative to the folder of the installed extension, or of a clone of this repository.
@@ -11,10 +17,10 @@ The folder `deck-templates/` holds what every presentation starts from:
 | file | what it is |
 |---|---|
 | `slide-format.drawio.xml` | the template: six pages to copy slides from, three of which start a new presentation |
-| `color-definitions.tex` | the starting palette, which the set-up writes into the setting `drawSlidesCode.colors` of a presentation, to change there: the `\definecolor` lines of the colors that the formulas of the co-design decks of the author name, whose header says where they come from |
+| `color-definitions.tex` | the starting palette, which a new presentation takes into its setting `drawSlidesCode.colors`, to change there: the `\definecolor` lines of the colors that the formulas of the co-design decks of the author name, whose header says where they come from |
 | `named-colors.template.jsonc` | a color configuration of the editor to copy, with the names of the parts of draw.io that read its three settings |
 | `named-colors-example.json` | an example color configuration of the editor, to replace with that of your own decks: the 26 colors of a deck of the author, with the names of their `\definecolor` for the colors of `color-definitions.tex` and of the codesign package, such as `green` and `cdF`, and names edited by hand for the others, so that no two names differ by a bracket or a shade word alone |
-| `drawslidescode.cjs` | the launcher that the set-up copies into each presentation, which runs the command line of the newest installed version of the extension |
+| `drawslidescode.cjs` | the launcher that the set-up copies into each presentation in a folder, which runs the command line of the newest installed version of the extension |
 | `html-deck.html` | the page of the HTML file, whose placeholders the build fills in |
 
 ## The build needs the extension, git, Node.js and a Chromium
@@ -22,7 +28,7 @@ The folder `deck-templates/` holds what every presentation starts from:
 The build needs the following software:
 
 - VS Code 1.90 or later with this extension, `yujunhuang.drawslidescode`, installed from its `.vsix` as the README of this repository says
-- git, which makes each new presentation a repository of its own
+- git, which makes each new presentation in a folder a repository of its own
 - Node.js 22 or later with npm, for `npm run` and the command line
 - a Chrome, an Edge or a Chromium for the export of the pages and for the PDF
 
@@ -39,7 +45,165 @@ The environment variable `DRAWSLIDESCODE_EXTENSION` names a clone of this reposi
 A viewer on this machine finds MathJax, the stencils and the pictures in the folder `webapp` of draw.io around it, so it sits in `webapp/js/`.
 The build stops on a local viewer outside `webapp/js/` of draw.io, and on a path that names no file.
 
-## Start a presentation with the command Set Up a Presentation in This Folder
+## Start a presentation in two files with the command New Slide Deck
+
+In VS Code, run *DrawSlidesCode: New Slide Deck…* from the command palette.
+The command asks where the slides go, writes the two files of the presentation there and opens the slides.
+The dialog offers `talk.drawslides.xml` in the workspace folder, and the command also runs in a window without a folder.
+
+The command line writes the same two files:
+
+```sh
+node <extension folder>/dist/cli.js new talk.drawslides.xml --title "My talk"
+```
+
+The extension folder of an installed version is `~/.vscode/extensions/yujunhuang.drawslidescode-<version>`, and a clone of this repository serves after its build.
+`new` also takes the path with the ending `.drawslides.jsonc` or without an ending, and takes it after `--project` as well.
+The title is the name of the presentation, unless `--title` gives another.
+`new` and the command replace no file that exists.
+Neither writes a `package.json`, a `.vscode/` or a git repository, so the two files may lie in any folder, such as the folder of a paper.
+In a git repository, add `build/` to `.gitignore` by hand, because the build writes there.
+
+The new presentation holds the three slides of the template that the section on a presentation in a folder below describes, with the starting palette and the styles that the cells of the template link to.
+
+The files of the presentation are these:
+
+```
+talks/
+├── talk.drawslides.xml               the slides, edited by hand
+├── talk.drawslides.jsonc             the settings file, with the title, the colors, the styles and other settings
+├── assets/                           pictures referenced as assets/<name>, and videos, when there are any
+├── language-check-words.txt          words for the check of the spelling, when there are any
+└── build/talk/                       written by the build
+```
+
+### The settings file holds the title, the place of the slides, the words and the settings of the presentation
+
+The settings file `<name>.drawslides.jsonc` is JSON with comments, and a comma may follow the last entry.
+`<name>` is the name of the presentation.
+A settings file may read:
+
+```jsonc
+{
+  "title": "Co-design of robots",
+  // The words that the check of the spelling accepts.
+  "words": ["antichain", "functor"],
+
+  "drawSlidesCode.colors": {
+    // The color of the markers of the lists.
+    "accent": "#004D80",
+    "green": "#008000"
+  },
+  "drawSlidesCode.slideSize": { "width": 1920, "height": 1080 }
+}
+```
+
+Three keys belong to the settings file alone, and each may be left out:
+
+| key | what it gives | without the key |
+|---|---|---|
+| `title` | the title of the HTML file | the name of the presentation |
+| `slides` | the file of the slides, or a folder of section files | `<name>.drawslides.xml` beside the settings file |
+| `words` | the list of the words that the check of the spelling accepts beside those of `language-check-words.txt` | the words of `language-check-words.txt` alone |
+
+Every other key is a setting of the extension under its full name, with the value that it takes in the settings of VS Code.
+The settings file may hold these settings:
+
+| settings | where they are described |
+|---|---|
+| `drawSlidesCode.colors`, `drawSlidesCode.deckStyles`, `drawSlidesCode.listStyles`, `drawSlidesCode.listMarkers`, `drawSlidesCode.templates`, `drawSlidesCode.slideSize`, `drawSlidesCode.languageTool`, `drawSlidesCode.undoHistorySize` | in the sections of this guide on the colors, the styles, the editor, the spelling and the undo history |
+| `drawSlidesCode.customColorSchemes`, `drawSlidesCode.presetColors`, `drawSlidesCode.colorNames` | in the section on the color configuration |
+| `drawSlidesCode.customFonts`, `drawSlidesCode.customLibraries`, `drawSlidesCode.styles`, `drawSlidesCode.defaultVertexStyle`, `drawSlidesCode.defaultEdgeStyle`, `drawSlidesCode.globalVars`, `drawSlidesCode.simpleLabels`, `drawSlidesCode.plugins` | in the description that VS Code shows for the key |
+
+VS Code completes these keys in the settings file, shows their descriptions and marks an unknown key.
+The editor and the build ignore an unknown key, and name it in the output channel Drawio Integration Log and in a warning.
+The editor also leaves out a value of the wrong kind, such as a list in place of a text, and the output channel names its place in the file.
+
+A relative path in the settings file starts at the folder of the settings file.
+`${deckFolder}` and `${workspaceFolder}` both stand for that folder there.
+
+A setting in the settings file takes the place of the whole value that VS Code or the option `drawSlidesCode.config` gives it.
+For a setting that the file leaves out, the editor takes the value of the settings of VS Code, and the build takes the value of `.vscode/settings.json` in the folder of the settings file.
+A setting that none of them holds has the default of the extension.
+
+The button *Open the Settings of the Deck* in the title of the editor of a drawing of a presentation opens its settings file, and the button *Open the Slides of the Deck* in the title of the settings file leads back.
+Both are commands of the command palette as well.
+On a drawing that belongs to no presentation, both commands stop and say so.
+
+A `<name>.drawslides.xml` without a settings file is a presentation as well.
+Its settings file is created by *Open the Settings of the Deck*, by *Import Colors from TeX*, and by the first change in the section Deck colors or Deck styles of the Format panel.
+Such a change first copies the colors or the styles that the presentation has from the settings of VS Code into a settings file that holds none, because the setting of the file takes the place of theirs.
+
+### The key slides names a folder of section files in place of one file
+
+A long presentation may hold one file per section:
+
+```jsonc
+{
+  "title": "My talk",
+  "slides": "sections"
+}
+```
+
+The folder then holds the section files, whose names order the sections, as the section on the file names below says.
+The section files of one folder take one ending, `.drawslides.xml` or `.drawio.xml`, and the build stops on a folder that holds both.
+This guide calls each file of slides a section file, also the one file `<name>.drawslides.xml`.
+
+### Several presentations in two files lie in one folder
+
+Each settings file is a presentation of its own, so `talk.drawslides.jsonc` and `poster.drawslides.jsonc` in one folder keep their slides, their settings and their builds apart.
+They share `assets/`, `language-check-words.txt` and `.vscode/settings.json` of the folder.
+A folder with a `package.json` and `sections/` may hold them as well, beside its own presentation.
+
+A command of VS Code that runs on such a folder asks which presentation it takes, among those with a settings file, each `<name>.drawslides.xml` without one and the presentation of the `package.json`.
+The command line stops on such a folder and names the settings files, one of which then goes into the command.
+
+### The build of a presentation in two files writes into build/<name>/
+
+The commands of VS Code in the table on the scripts below build the presentation of the slides or of the settings file in the active tab.
+The command line takes the settings file or a file of the slides, after each mode that the table names:
+
+```sh
+node <extension folder>/dist/cli.js build talk.drawslides.jsonc
+node <extension folder>/dist/cli.js watch talk.drawslides.jsonc
+```
+
+The build writes `build/<name>/<name>.html` and `build/<name>/<name>.pdf` beside the settings file, and its other files into `build/<name>/` as well.
+
+The sections below give the paths and the commands of a presentation in a folder.
+For a presentation in two files, read them as follows:
+
+- `build/<folder>.html` is `build/<name>/<name>.html`, `build/<folder>.pdf` is `build/<name>/<name>.pdf`, and any other path in `build/` is one in `build/<name>/`.
+- `npm run <mode>` and `node drawslidescode.cjs <mode>` are `node <extension folder>/dist/cli.js <mode>`, run in the presentation folder with `--project <name>.drawslides.jsonc` after the other arguments.
+- The presentation folder is the folder of the settings file.
+
+`watch` also builds again after a change of the settings file, whose new title and new slides it takes at once.
+
+The build and `new` refuse the names `slides`, `media`, `export-cache` and `page-snapshots` for a presentation in two files that lies beside the presentation of a `package.json`, because that one writes folders of these names into `build/`.
+
+### A workspace without trust shows the slides without the plugins
+
+In a window whose workspace is not trusted, the editor opens the slides without the Slides list and the other plugins of the slides.
+It also leaves out `drawSlidesCode.plugins` and `drawSlidesCode.customLibraries` of the settings file.
+The command *Workspaces: Manage Workspace Trust* grants the trust, and the open editors then take the plugins and the settings.
+
+New Slide Deck, Open the Settings of the Deck and Open the Slides of the Deck also run without trust.
+Every other command that works on a presentation runs only in a trusted workspace.
+
+### The name of a file and the settings files tell slides from other drawings
+
+VS Code opens the files `*.drawslides.xml`, `*.drawio.xml`, `*.drawio` and `*.dio` in the draw.io editor of the extension.
+The editor loads the plugins of the slides when the drawing belongs to a presentation, which the first of these rules that applies decides:
+
+1. A settings file in the folder of the drawing, or in a folder above it, takes the drawing when the drawing is its file of slides, lies directly in its folder of section files, or is one of its templates.
+   Among several settings files of one folder, the one with the name of the drawing comes first.
+2. The setting `drawSlidesCode.slides` with the value `true` makes the drawing part of the presentation in its folder.
+3. A `*.drawslides.xml` that no settings file takes is a presentation in two files whose settings file does not exist yet.
+   When the settings file of its name exists and names other slides, the drawing belongs to no presentation.
+
+Any other drawing, such as `figures/plot.drawio` beside a presentation in two files, opens as a plain drawing of draw.io.
+
+## Start a presentation in a folder with the command Set Up a Presentation in This Folder
 
 In VS Code, create a folder for the presentation, right-click it in the Explorer and run *DrawSlidesCode: Set Up a Presentation in This Folder*.
 The command asks for the title, lists the files that it writes, and writes them after the confirmation.
@@ -51,9 +215,9 @@ cd my-talk
 npm run build
 ```
 
-The extension folder of an installed version is `~/.vscode/extensions/yujunhuang.drawslidescode-<version>`, and a clone of this repository serves after its build.
 `init` takes the folder relative to where it runs or as an absolute path, and creates the missing parent folders.
 `init` refuses a folder that already holds a `package.json`, a `slides.drawio.xml`, a `sections/` that is not empty, a `.vscode/settings.json`, a `templates/slides.drawio.xml` or a `drawslidescode.cjs`, and a path below a file.
+`init` also refuses a folder that holds a `<name>.drawslides.jsonc`, because the commands on that folder run on the presentation of that file, and the command of VS Code writes nothing there.
 `init` also refuses to start when git is not installed.
 `init` prints what it wrote:
 
@@ -63,7 +227,7 @@ package.json, drawslidescode.cjs and .vscode/settings.json written, and .../my-t
 next, in .../my-talk: npm run build. Open the folder in VS Code to edit the slides.
 ```
 
-A presentation is a git repository of its own, wherever it lies.
+A presentation in a folder is a git repository of its own, wherever it lies.
 The user makes its first commit and adds its remote.
 
 The new folder holds three slides, copied from the template: a title slide, a section divider and a slide of a title and a body.
@@ -112,13 +276,13 @@ Six scripts of `package.json` work on the presentation, and each has a command o
 | `npm run outline` | Show the Outline of the Presentation | prints the sections, the slides and their pages, without building |
 | `npm run check` | Check the Spelling and Grammar of the Presentation | checks the spelling and the grammar of every label with LanguageTool on this machine, and prints each issue with its slide, as the section on spelling below says. The script ends with exit status 1 when it finds an issue, and the command puts each issue into the Problems view |
 
-A command of VS Code runs on the presentation of the folder clicked in the Explorer, or else of the file in the active tab, or else of the one workspace folder.
-The commands that work on a presentation run only in a trusted workspace.
+A command of VS Code runs on the presentation of the folder clicked in the Explorer, or else of the file in the active tab, or else of the workspace folder.
+The command asks for the folder when the workspace has several, and for the presentation when the folder holds several.
 The build, the check, the normalization of the section files and the installation of Chromium show their progress in a notification with the button Cancel.
 A watch shows an item in the status bar, and every command writes its lines and warnings into the output channel Drawio Integration Log.
 *Stop Watching the Presentation*, or a click on the item of the watch in the status bar, stops a watch.
 
-The `package.json` of a presentation holds these scripts and no dependencies.
+The `package.json` of a presentation in a folder holds these scripts and no dependencies.
 Each script runs the launcher `drawslidescode.cjs` with its mode alone, such as `node drawslidescode.cjs build`.
 The launcher runs `dist/cli.js` of the folder that `DRAWSLIDESCODE_EXTENSION` names, or else of the newest version of the extension that VS Code, VS Code Insiders or VSCodium has installed.
 The scripts therefore work on every machine with the extension, and after each update of it.
@@ -150,7 +314,7 @@ The key `config` and every other key of `package.json` stay as they were, and so
 A script that names `build-slides.py` in another place, such as after `&&`, stays as it is, with a warning to rewrite it by hand.
 The command Set Up a Presentation in This Folder offers the same move, in a dialog that lists the changes, on a presentation whose scripts run `build-slides.py`.
 
-## A presentation folder holds its sections and what the build writes
+## A presentation in a folder holds its sections and what the build writes
 
 ```
 my-talk/
@@ -183,9 +347,44 @@ The editor of VS Code shows such a picture from its file, through the plugin `de
 The build writes the picture of such a cell from its file again, so a changed picture shows in the next build.
 A presentation of a single file `slides.drawio.xml` instead of `sections/` builds as well.
 
+## The command Move the Presentation to a Deck File gives a presentation in a folder a settings file
+
+*DrawSlidesCode: Move the Presentation to a Deck File…* writes `<name>.drawslides.jsonc` into the folder of the presentation.
+The new file holds the title and the slides of `package.json`, the words of `language-check-words.txt`, and the settings of `.vscode/settings.json` that a settings file may hold, with their comments.
+From then on the presentation is one in two files, as the first sections of this guide describe it, and its settings file names its slides.
+
+The command asks for the name and then offers two buttons:
+
+- *Move* keeps the names of the slides.
+- *Move and Rename* also gives the slides and the templates of the presentation folder the ending `.drawslides.xml`.
+  A single slide file also takes the name of the settings file, so `slides.drawio.xml` becomes `my-talk.drawslides.xml` beside `my-talk.drawslides.jsonc`.
+  An open drawing opens again under its new name, and the problems of the last check of the language move with it.
+  The templates that another settings file names keep their names, with a warning that names that file.
+
+The command line makes the same move, and the option `--rename` renames the files:
+
+```sh
+node <extension folder>/dist/cli.js to-deck-file my-talk --name my-talk --rename
+```
+
+The name is that of the folder when `--name` is left out, with `-` in place of a character that the name may not hold.
+
+The move deletes no file and changes no text of a slide.
+It writes nothing when a file of a new name exists.
+The command of VS Code also stops while one of the files has unsaved changes, and while a build or a watch of the presentation runs.
+The output lists the settings that stay in `.vscode/settings.json`, the drawings that are no slides and stay as they are, and the files that you may delete.
+It keeps `.vscode/settings.json` while a drawing beside the slides takes its settings from there, such as `figures/plot.drawio.svg`.
+It also lists the comments of `.vscode/settings.json` that belong to no setting that moved, for you to copy before you delete the file.
+
+After the move, `npm run build` and the other scripts of `package.json` build the presentation with its settings file, and write into `build/<name>/`.
+The key `config` of `package.json` no longer counts.
+Each machine that runs the scripts then needs a version of the extension that has this command.
+The move warns of a script that runs `build-slides.py`, that passes `--slides-dir` or `--deck`, or that names a renamed drawing, because such a script does not run on the moved presentation.
+The move also warns when the folder holds the settings file of another presentation, because each script then has to name its settings file, as in `node drawslidescode.cjs build my-talk.drawslides.jsonc`.
+
 ## The file names order the sections, and the page names give the slides
 
-A section file is named `<number>-<name>.drawio.xml`, and the numbers order the sections.
+A section file in a folder of section files is named `<number>-<name>.drawio.xml` or `<number>-<name>.drawslides.xml`, and the numbers order the sections.
 Two files may not share a number, and the build stops with an error when they do.
 
 A page is named `<name>-<step>`, such as `point-wise-probability-2`.
@@ -346,16 +545,15 @@ Each item does to every selected row what the item of that row does, such as *Du
 The warnings, the dialogs and the one edit of the undo history are those of the items of one row.
 A right click on a row outside the selection selects that row alone and opens its own menu.
 
-The rows of the other section files of the deck are gray, and they show those files as saved on disk, each page with a preview of its saved text and its saved number.
-The list asks the extension for the saved pages of the rows in view, and asks again for the rows of a section file after a change of its pages on disk, such as a save, an edit as text or a checkout of git, and for a row whose number changes.
+The rows of the other section files of the deck are gray, and they show those files with their unsaved changes, each page with a preview and its number.
+The list asks the extension for the pages of the rows in view, and asks again for the rows of a section file after a change of its pages, such as an edit in another tab or a checkout of git, and for a row whose number changes.
 A preview of such a page draws the numbers of that page in its own file, also when a page of another file has its id, and it draws no background page of its own file.
 A page without an `id` shows its title alone.
 A click on a gray row opens its section file in the editor of the extension, or brings the editor of the file to the front when the file is open, and selects the page of the row there.
 The up and down arrow keys stay among the rows of the section file in the editor.
 
-The list numbers the deck as saved on disk, as the section on the slide number below says, so a page added since the last save shows no number until the save.
-A slide row shows its number while its saved number keeps the order of the most rows, so a slide moved since the last save shows no number, and the slides that it passed keep theirs.
-While a section file of the deck has unsaved changes, the header of the list names the file, such as `⚠ Unsaved changes in 1-opening.drawio.xml. The numbers count the saved section files.`
+The list numbers the deck with the unsaved changes of its section files, as the section on the slide number below says.
+A new or moved slide shows its number about 100 ms after the edit, and shows none until then.
 A deck that the build cannot read, such as one with two section files of one number, shows the reason in the header and the rows of the section file in the editor alone.
 While the last build found a section file out of the form that the editor writes, the header names the file and the command *Normalize Section Files*, because the first edit of a page of that file writes the page in that form, as the section on that command below says.
 The header then reads `⚠ 2-results.drawio.xml is not in the form that the editor writes, so the first edit of a slide writes that slide in that form. DrawSlidesCode: Normalize Section Files writes the form.`
@@ -424,8 +622,8 @@ The table points to the place of each part of a slide, and the sections below sa
 |---|---|
 | `45/61` at the bottom right of every slide that carries the number cell, which the title slide of the template does not | a cell holding `%slide%/%slides%`, which the build fills in and the editor draws as the numbers |
 | a formula inside a sentence | `\(...\)` in the label, typeset by MathJax in draw.io |
-| a colored formula such as `\textcolor{green}{F}` | the setting `drawSlidesCode.colors` of `.vscode/settings.json` of the deck, whose colors the extension gives the editor and the build gives each page |
-| the title, the body and the fonts | the pages of the template of the deck, `templates/slides.drawio.xml` by default, which the set-up copies from `deck-templates/slide-format.drawio.xml` |
+| a colored formula such as `\textcolor{green}{F}` | the setting `drawSlidesCode.colors` of the settings file, whose colors the extension gives the editor and the build gives each page |
+| the title, the body and the fonts | the pages of the template of the deck, which is `deck-templates/slide-format.drawio.xml` or a template of its own, as the section on VS Code below says |
 | no slide at all for a page whose name ends in `-hide` | the build, which leaves the page out and gives it no number |
 
 ### The slide number reads current over total
@@ -438,13 +636,12 @@ In any file, a shown page whose slide name contains `backup-slides`, such as the
 A hidden page, whose name ends in `-hide`, starts none.
 Those slides go on with the numbers past the total, and their `%slides%` adds the total with the backup slides, so after 40 slides and 14 backup slides the first backup slide shows `41/40-54`.
 
-The editor of a section file draws the numbers in place of the tokens, as the build would number the deck saved on disk, so the number cell reads `45/61` on screen as well.
+The editor of a section file draws the numbers in place of the tokens, as the build would number the deck once its section files are saved, so the number cell reads `45/61` on screen as well.
 The file keeps `%slide%` and `%slides%`, and so do a copy of the cell, Find and Replace, and a label being edited, which shows the tokens.
 Autosize sizes the cell to the tokens as well.
-A page added since the last save of its file, a page whose name ends in `-hide`, and a drawing outside the section files of a deck, such as a template, draw the tokens.
-While a section file of the deck has unsaved changes, the numbers leave those changes out until the save.
+A page whose name ends in `-hide` and a drawing outside the section files of a deck, such as a template, draw the tokens.
+The numbers follow an edit of a section file, such as a new page or a new name of a page, about 100 ms later and without a save.
 The status bar of VS Code shows the place of the current page, such as `Slide 12/61`, with its step and its section in the tooltip, and `Slide 41/40-54` on a backup slide.
-A warning sign before the text, and the tooltip, tell of a section file of the deck with unsaved changes.
 
 A picture of the current page first asks what it shows in place of the slide number, in a dialog of the editor.
 The pictures that ask are those of Copy as Image and Copy as SVG of the menu Edit, and of the command Export of the extension to a `.png` or a `.svg` file.
@@ -478,7 +675,7 @@ The page `text-with-mathematics-1` of the template shows each of these with its 
 ### The colors of a formula come from the setting `drawSlidesCode.colors` of the presentation
 
 The MathJax of draw.io knows no color by a name of your own, such as `accent`, and draws it black, so a name needs a `\definecolor` before the formula is typeset.
-The colors of a presentation are the setting `drawSlidesCode.colors` of its `.vscode/settings.json`, which maps each name to a value `#RRGGBB`, with a comment before a color where its use needs one:
+The colors of a presentation are the setting `drawSlidesCode.colors` of its settings file, which maps each name to a value `#RRGGBB`, with a comment before a color where its use needs one:
 
 ```jsonc
 "drawSlidesCode.colors": {
@@ -529,7 +726,7 @@ Each linked use follows the color:
   Each formula that names the color then names its value in the model `RGB`, as `\textcolor{red}{x}` becomes `\textcolor[RGB]{178,0,0}{x}`, which the MathJax of draw.io and TeX both read.
   Cancel changes nothing.
 
-The drawing files of the deck are its section files, its templates, and each open drawing of the deck whose name ends in `.drawio`, `.dio` or `.drawio.xml`, such as a figure outside the folder of the sections.
+The drawing files of the deck are its section files, its templates, and each open drawing of the deck whose name ends in `.drawio`, `.dio`, `.drawio.xml` or `.drawslides.xml`, such as a figure outside the folder of the sections.
 A formula is the text that MathJax typesets: between `\(` and `\)`, `$$` and `$$`, `\[` and `\]`, or `\begin{...}` and its `\end{...}`.
 A command written in a label outside these delimiters is text, and keeps its name.
 A command names the color with no model before it, or with the model `[named]`, as in `\color[named]{red}`.
@@ -537,7 +734,7 @@ A page that defines the color itself, in its own layer `Equation colors`, keeps 
 
 The extension writes the drawing files of the deck in one edit of VS Code and saves each file that had no unsaved changes, so an open drawing shows the change at once.
 A drawing file with unsaved changes takes the change in its editor and stays unsaved, and a message names it.
-The extension still refuses the change while `.vscode/settings.json` has unsaved changes, because VS Code reads the settings from the disk.
+The extension still refuses the change while the settings file has unsaved changes, because the settings are read from the disk.
 
 After a new name or a removal of a color, the editor of each open drawing of the deck starts a new undo history.
 Undo in the editor does not take back a change of the files by the extension.
@@ -546,7 +743,7 @@ An undo of an edit of a shape made before a new value gives the shape its old va
 Another color option of draw.io, a swatch of the Style tab and the dialog Edit Style take the link out of a key whose value they change.
 The option Font Color takes the link out of the text whose color it changes.
 A shape pasted from another deck, or from an older copy of the deck, takes the current value of each color that its links name.
-A new value written in `.vscode/settings.json`, by hand or with the color picker of VS Code, reaches the editor and the build through the links.
+A new value written in the settings file, by hand or with the color picker of VS Code, reaches the editor and the build through the links.
 While a drawing of the deck is open, a message then asks whether to write the new value into the linked uses of the drawing files of the deck, as a value from ✎ goes in, and its button Write writes it.
 A name renamed or removed by hand leaves the links and the formulas with the old name, and the build warns of it.
 
@@ -555,7 +752,7 @@ A name renamed or removed by hand leaves the links and the formulas with the old
 A paper in LaTeX holds its colors as `\definecolor` lines of a TeX file.
 The command *DrawSlidesCode: Import Colors from TeX* asks for TeX files and writes their colors into `drawSlidesCode.colors` of the presentation, after a confirmation that names the number of colors.
 The command *DrawSlidesCode: Export Colors to TeX* writes the colors of the setting into a TeX file, `colors.tex` of the presentation by default.
-The command line does the same, in the folder of the presentation:
+The command line does the same, in the presentation folder:
 
 ```sh
 node drawslidescode.cjs from-tex colors.tex
@@ -572,13 +769,13 @@ The command refuses to import while the settings file has unsaved changes.
 The export writes the colors of the setting as `\definecolor{<name>}{HTML}{<RRGGBB>}` lines, with the comments of the setting as `%` lines, for a paper to `\input`.
 Its first line names the export and the settings file, and the import leaves that line out, so the two convert back and forth.
 
-A presentation whose settings still hold `drawSlidesCode.colorDefinitions`, the list of the TeX files that held its colors before, stops the build with a message that names the files for the import.
+A presentation whose `.vscode/settings.json` still holds `drawSlidesCode.colorDefinitions`, the list of the TeX files that held its colors before, stops the build with a message that names the files for the import.
 Import the files, remove `drawSlidesCode.colorDefinitions`, and delete the TeX files that nothing else reads.
 The extension reads no `drawSlidesCode.colorDefinitions`, and its output channel names the import while the settings hold it.
 
 ## A rectangle or a wire takes a style of the deck from the section Deck styles
 
-The setting `drawSlidesCode.deckStyles` of `.vscode/settings.json` of a presentation holds its styles, with one object of names and style strings per kind of geometry:
+The setting `drawSlidesCode.deckStyles` of the settings file of a presentation holds its styles, with one object of names and style strings per kind of geometry:
 
 ```jsonc
 "drawSlidesCode.deckStyles": {
@@ -642,7 +839,7 @@ The extension writes the setting, and the change into the other pages and the ot
 The extension also sends the change to each open drawing of the deck, whose editor applies it to every page, also to a cell linked since the drawing was opened, which a change of the file alone would miss.
 A new name and a removal reach the open drawings in the same way.
 After a new name or a removal of a style, the editor of each open drawing of the deck starts a new undo history.
-A style changed by hand in `.vscode/settings.json` changes no cell until Update in the section writes it.
+A style changed by hand in the settings file changes no cell until Update in the section writes it.
 The build warns of a cell linked to a name that `drawSlidesCode.deckStyles` does not define, and draws the keys written in the cell.
 
 ## A cell links to an address or to a slide, and a shape plays a video or shows an HTML page
@@ -739,8 +936,9 @@ The table of keys above is the one place that gives them, and `onKey` of `deck-t
 
 ## Set up VS Code to edit the slides as drawings
 
-The extension opens a `.drawio.xml` file as a drawing only when a setting associates the two, and it loads the plugins of the slides only when the setting `drawSlidesCode.slides` is `true`.
-Open the folder of a presentation in VS Code, with *File > Open Folder…* or `code my-talk`, and its `.vscode/settings.json` holds both.
+The editor of a presentation in two files needs no set-up.
+For a presentation in a folder, the extension loads the plugins of the slides only when the setting `drawSlidesCode.slides` is `true`.
+Open the folder of such a presentation in VS Code, with *File > Open Folder…* or `code my-talk`, because VS Code reads the `.vscode/settings.json` of the folder that it opens.
 The set-up writes that file.
 For a presentation that has none, the command Set Up a Presentation in This Folder writes it, and so does the mode `vscode` of the command line, which also takes the swatches of a color configuration:
 
@@ -765,7 +963,7 @@ The file it writes reads, without the swatches and with two of the colors of the
 
 On a presentation with `.vscode/settings.json`, the command says that the folder is set up, and says how to load the plugins when the file does not set `drawSlidesCode.slides` to `true`.
 
-With `drawSlidesCode.slides` on, the extension loads the plugins in its folder `drawio-custom-plugins/slides/` without asking:
+For the slides of a presentation of either form, the extension loads the plugins in its folder `drawio-custom-plugins/slides/` without asking:
 
 - `math-definitions.plugin.js` defines the colors of `drawSlidesCode.colors` and the commands of `mathjax-commands.tex` on every page, as the section on colors above says, and starts every new page with mathematical typesetting on.
 - `deck-colors.plugin.js` gives the color picker its presets and its names, and the Style tab of the Format panel its swatches, again after a change of the settings.
@@ -791,8 +989,8 @@ With `drawSlidesCode.slides` on, the extension loads the plugins in its folder `
   The previews of the Slides list apply them, so a preview draws the pictures, the linked colors and the page of a slide as the editor does.
 - `slide-name-rules.js` holds the rules of the page names and of the section files, which number the slides and give each slide its title, as the section on the file names and the page names above says.
   The build reads the same file, so the editor and the built formats give a slide one number and one title.
-- `deck-numbering.js` numbers the deck as saved on disk, from the outline of the section files that the extension sends the editor of each section file.
-  The extension sends the outline when the editor opens, after each save, and after a section file is added, renamed or deleted or gains or loses unsaved changes.
+- `deck-numbering.js` numbers the deck from the outline of the section files, with their unsaved changes, that the extension sends the editor of each section file.
+  The extension sends the outline when the editor opens, after each change of the pages of a section file, and after a section file is added, renamed or deleted.
 - `slide-numbers.plugin.js` draws `%slide%` and `%slides%` as those numbers, asks what a picture of the current page shows in their place, and gives the status bar the place of the current page, as the section on the slide number above says.
 - `slide-moves.js` works out the order and the names of the pages after a move of a slide, a step or a hidden page of the Slides list, from the rules of `slide-name-rules.js`.
   It does the same for each item of the menu of a row, and finds the warnings of the build that the change would add.
@@ -813,7 +1011,7 @@ With `drawSlidesCode.slides` on, the extension loads the plugins in its folder `
 - `media-bar.js` holds the bars of controls of a video and of a page, which `media.plugin.js` uses and the HTML file shares.
 - `media.plugin.js` plays the video of a shape with the property `video` and shows the page of a shape with the property `html`, inside the shape, as the HTML file shows them.
 
-The extension tells the plugins the folder of the presentation, the nearest folder above the drawing that holds a `package.json`.
+The extension tells the plugins the presentation folder, which is the folder of `<name>.drawslides.jsonc`, or else the nearest folder above the drawing that holds a `package.json`.
 Its page gives the words, the bullets and the formulas of a label the font color of the label, as the build does.
 
 `list-styles.plugin.js` acts when the buttons Bulleted List, Numbered List, Increase Indent and Decrease Indent of *Format panel › Text*, or Tab in a list, make or move a list.
@@ -830,20 +1028,27 @@ The Undo of the drawing after the edit takes back the whole edit, the choice inc
 The default draws the triangle and the dash in the color and the size of the points of the Keynote deck of the template, as the header of the plugin says.
 The color of a level may be the name of a color of `drawSlidesCode.colors`, such as `accent`, which the editor and the build replace by its value.
 A name that `drawSlidesCode.colors` does not define stays as written, with a line in the output channel of the extension and a warning of the build.
-The build reads the same setting from `.vscode/settings.json` of the presentation, or its default, and copies the rules of the markers into the SVG of each slide with a list.
-A slide setting in the user settings of VS Code is out of the sight of the build, so a presentation keeps its slide settings in its own folder.
+The build reads the same setting from the settings file of the presentation, or its default, and copies the rules of the markers into the SVG of each slide with a list.
+A slide setting in the user settings of VS Code is out of the sight of the build, so a presentation keeps its slide settings in its settings file.
 
 The setting `drawSlidesCode.templates` lists the templates of the presentation, multi-page draw.io files whose pages are the layouts of the slides, each named by its layout.
-The set-up writes `["${deckFolder}/templates/*.drawio.xml"]`, the default of the extension, so `templates/slides.drawio.xml` is the template of a new presentation, and a presentation changes its copy or adds another file there.
+By default it lists the files `*.drawio.xml` and `*.drawslides.xml` in `templates/` of the presentation folder.
+The set-up of a folder writes `["${deckFolder}/templates/*.drawio.xml"]`, so `templates/slides.drawio.xml` is the template of a new presentation in a folder, and a presentation changes its copy or adds another file there.
+A presentation in two files whose setting finds no template takes `deck-templates/slide-format.drawio.xml` of the extension.
 `${deckFolder}` stands for the folder of the presentation, and a relative path of the setting is read from that folder, in the editor and in the build alike.
-Each presentation holds its templates and its colors in its own repository, so a change of the template or of the starting palette of the extension reaches a presentation only when the presentation copies it again.
+Each presentation holds its colors, and a presentation in a folder its templates as well, so a change of the template or of the starting palette of the extension reaches a presentation only when the presentation copies it again.
 *Insert slide* inserts a copy of a layout after the current page, named after the layout with `new` and a number, such as `title-and-body-new-1`, so that the build counts it as a slide of its own until it is renamed.
 The menu shows a template as it was last saved, without a reload of the window.
 
-As the README of this repository says, the editor of a presentation follows a change of `drawSlidesCode.colors`, `drawSlidesCode.listStyles`, `drawSlidesCode.listMarkers`, `drawSlidesCode.customColorSchemes`, `drawSlidesCode.presetColors` and `drawSlidesCode.colorNames` without a reload, so the zoom and the undo history stay.
+As the README of this repository says, the editor of a presentation follows a change of `drawSlidesCode.colors`, `drawSlidesCode.deckStyles`, `drawSlidesCode.listStyles`, `drawSlidesCode.listMarkers`, `drawSlidesCode.customColorSchemes`, `drawSlidesCode.presetColors` and `drawSlidesCode.colorNames` without a reload, so the zoom and the undo history stay.
 It also follows a change of `drawSlidesCode.undoHistorySize`, as the section on the undo history says.
-Reload the window after a change of another setting or a new version of the extension, with *Developer: Reload Window* in the command palette.
-The `.drawio.xml` name keeps the editor from compressing the XML on save, so the file stays readable as text.
+In `<name>.drawslides.jsonc`, the editor also follows `drawSlidesCode.templates`, `title`, `slides` and `words` without a reload.
+After a change of another setting there, the editor loads the drawing again by itself, with a new undo history.
+A settings file that does not read leaves the editor with the last values that it read, and the output channel names the fault.
+The output channel names the fault also when the editor has not read the file since the window opened.
+For a presentation in a folder, reload the window after a change of another setting, with *Developer: Reload Window* in the command palette.
+Reload the window after a new version of the extension as well.
+The editor saves the XML without compression, so the file stays readable as text.
 
 In the editor the video plays muted and in a loop, and a click goes through it to the shape, so the shape is selected, moved and resized as before.
 When the shape of a video is the one selected cell, a bar under the shape controls the video.
@@ -891,7 +1096,7 @@ After a click in the page with Interact on, the keys go to the page, also after 
 A key that the page leaves unused, such as an arrow in a page without a scroll bar, may still scroll the view of the drawing.
 `click-through.plugin.js` passes a click on the empty inside of the shape of a page to the shape behind it, so the click counts as a press outside.
 The build of a deck gives the shape of each page its picture as an image, so a click inside the shape of a built deck keeps the keys in the page.
-The editor reads a page of the deck and hands its text to the frame, with the folder of its file as the base of its links, because VS Code serves the files of the open folder only to the page of the editor itself, so the page finds every file beside it.
+The editor reads a page of the deck and hands its text to the frame, with the folder of its file as the base of its links, because VS Code serves these files only to the page of the editor itself, so the page finds every file beside it.
 A page of another server loads from its address.
 The bar says `not loaded` when that address cannot be reached, and the frame shows the page of the browser when the server answers with an error or refuses to be shown in a frame.
 
@@ -901,11 +1106,12 @@ A WebM file therefore waits until it is read whole.
 The page holds about 150 MB of one video this way, so a larger WebM file plays its first part and loops there, and the console of the webview says how many seconds play.
 A WebM file from another server plays only when that server allows the page to read it, which few servers do.
 Give a long video, or one from another server, as MP4 with H.264.
-VS Code serves the files of the folder it has open, so a video plays when it lies inside the presentation folder.
+The editor reads the files of the folder that VS Code has open and of the presentation folder, so a video plays when it lies inside the presentation folder.
 A shape whose video does not play shows its fill, and *Developer: Open Webview Developer Tools* in the command palette shows the failed address in its console.
 
-A window opened at a folder above several presentations finds the folder of each presentation from its `package.json` as well, so it plays the videos of a presentation inside it.
-Such a window takes the settings of the slides from the `.vscode/settings.json` of the folder it opened, so a presentation is edited with its own settings only in a window opened at its folder.
+A window opened at a folder above several presentations finds the folder of each presentation as well, so it plays the videos of a presentation inside it.
+Such a window reads the `.vscode/settings.json` of the folder it opened, so a presentation in a folder is edited with its own settings only in a window opened at its folder.
+A presentation in two files keeps the settings of its settings file in every window.
 
 ## Check the spelling and the grammar with LanguageTool on this machine
 
@@ -939,7 +1145,8 @@ Two lists hold the words that are right though LanguageTool does not know them.
 A word for every document, such as a term of the field, goes into the list of the server, `spelling_custom.txt` in `org/languagetool/resource/en/hunspell/` of the installation of LanguageTool, such as `/opt/homebrew/opt/languagetool/libexec/` for Homebrew.
 Every application that checks with the server reads the list, Firefox and VS Code among them, and the server reads it at its start, so a new word takes effect after `brew services restart languagetool`.
 An upgrade of LanguageTool brings a new folder without the added words, so keep the list elsewhere and link it there.
-A word of one deck alone, such as a name, goes into `language-check-words.txt` in the folder of the deck, one per line, which the editor plugin and the check of the deck read.
+A word of one deck alone, such as a name, goes into the key `words` of `<name>.drawslides.jsonc`, or into `language-check-words.txt` in the presentation folder, one per line.
+The editor plugin and the check of the deck read both, and take a word in upper and in lower case alike.
 
 VS Code checks text, Markdown, LaTeX and the other formats of the extension LTeX+, `ltex-plus.vscode-ltex-plus`, against the same server, with these user settings:
 
@@ -954,7 +1161,7 @@ VS Code checks text, Markdown, LaTeX and the other formats of the extension LTeX
 
 Every slide is uncompressed XML: a `<diagram name="...">` per page, and inside it an `mxCell` per object.
 
-- To add a slide, copy a whole `<diagram>` from the template of the presentation, `templates/slides.drawio.xml` by default, or from a section file, give it a new `name` and a new `id`, and put it where the slide goes.
+- To add a slide, copy a whole `<diagram>` from the template of the presentation or from a section file, give it a new `name` and a new `id`, and put it where the slide goes.
 - To change text, change the `value` attribute.
   The value is escaped HTML, so `<b>` is written `&lt;b&gt;`.
 - To move an object, change `x` and `y` of its `mxGeometry`.
@@ -981,7 +1188,7 @@ Every slide is uncompressed XML: a `<diagram name="...">` per page, and inside i
 - After a change, run `npm run build` in the presentation folder and read its warnings.
 - After the changes, `node drawslidescode.cjs normalize` writes the changed files in the form of the editor, as the next section says, so that an edit in the editor changes only the lines that it edits.
 
-An agent changes only the files in `sections/`, `assets/` and `templates/`, and `.vscode/settings.json` for a setting of the slides.
+An agent changes only the section files, the files in `assets/` and `templates/`, and the settings file for a setting of the slides.
 The page `every-construct-1` of the template shows each kind of object with the style keys that make it.
 The skills in `skills/` of the extension give an agent the steps to start a deck, to build its HTML file and to build its PDF.
 
@@ -1033,7 +1240,7 @@ Commit the normalized files alone, so that the commit holds no other change.
 | `drawSlidesCode.listStyles names the color acent, which drawSlidesCode.colors does not define, so the value stays as written` | a color of a level of the list styles that is a name `drawSlidesCode.colors` lacks, often a typo, or a name of CSS, such as `red`, which the marker still takes | fix the name, add the color to `drawSlidesCode.colors`, or write the value as `#RRGGBB` |
 | `names the picture assets/a.png, which does not exist` | the path of a picture `image=assets/<name>` names no file | fix the path, relative to the presentation folder |
 | `3-a.drawio.xml and 3-b.drawio.xml both carry the section number 3` | two files share a section number | renumber one of them |
-| `notes.drawio.xml does not start with its section number` | a file in `sections/` without its number | name it `<number>-<name>.drawio.xml` |
+| `notes.drawio.xml does not start with its section number` | a file in the folder of the section files without its number | name it `<number>-<name>.drawio.xml`, or with the ending of the other files |
 | `page 3 was not ready within 15000 ms; exported as it stood and kept out of the cache` | the page did not finish drawing in time, or it shows `\(` or `$$` as text with mathematical typesetting on, which the export takes for a formula still to typeset, as the sources beside the constructs on the last three pages of the template do | look at the SVG of the page, and fix the page or set a longer `PAGE_WAIT` |
 | `page 3 produced no SVG`, then `1 of 3 pages produced no SVG` | the viewer drew nothing, such as a viewer on the web without a network connection, and the build stops | fix the viewer or the connection, and build again |
 | `the viewer v does not exist` | the path of `DRAWIO_VIEWER` names no file, and the build stops | name a file, or leave the variable out |
@@ -1056,8 +1263,14 @@ Commit the normalized files alone, so that the commit holds no other change.
 | `sections/2-a.drawio.xml: the draw.io editor changes the cell c of the page p at the first edit of the page` | the editor reads the cell `c` of the page `p` in another way than the file writes it, so the file has no form of the editor | look at the cell in the editor, and save the page there after a check of the cell |
 | `the check of the form of the section files did not run` | the draw.io editor of the extension did not start in the browser, and the build goes on | read the reason, and run *Install Chromium for the Build* when no browser started |
 | `the key config of .../package.json holds "x", which is none of title, slides-dir, deck`, or `config.title of .../package.json holds [...], where a text was expected` | a key of `config` that the build does not know, or a value of the wrong kind, and the build stops | write the key as the section on the scripts above shows |
+| `.../talk.drawslides.jsonc holds the key "x", which is none of the keys of the settings file of a deck, so it is ignored` | a key of the settings file that is neither one of its three own keys nor a setting that it may hold, often a typo | fix the key, or move the setting to `.vscode/settings.json` |
+| `.../talk.drawslides.jsonc does not read as JSON with comments`, or `the key title of .../talk.drawslides.jsonc holds 3, where a text was expected` | a settings file with a fault of its syntax, or with a value of the wrong kind, and the build stops | fix the place that the message names |
+| `drawSlidesCode.templates holds 3, where a list was expected, so it is left out`, in the output channel | a setting of the settings file with a value of the wrong kind, which the editor leaves out | write the value as VS Code describes the key |
+| `the key slides of .../talk.drawslides.jsonc names .../nope.drawslides.xml, which does not exist` | the slides were moved or renamed, and the build stops | write the path of the slides into the key `slides` |
+| `1-a.drawslides.xml and 2-b.drawio.xml have two endings, and the section files of one folder take one ending` | a folder of section files with both endings, and the build stops | give the files one ending |
+| `.../talks holds 2 decks, so name one of their settings files` | the command line runs on a folder of several presentations in two files, and stops | name the settings file in the command |
 | `config.palette of .../package.json has moved to the setting drawSlidesCode.colors of .vscode/settings.json, which the command Import Colors from TeX writes from a TeX file` | a presentation whose `package.json` names the TeX files of its colors, and the build stops | import the colors of the files into `drawSlidesCode.colors`, as the section on colors says, and remove the key |
-| `.../.vscode/settings.json holds the setting drawSlidesCode.colorDefinitions, whose colors the setting drawSlidesCode.colors has taken over` | a presentation whose settings name the TeX files of its colors, and the build stops | import the files, then remove `drawSlidesCode.colorDefinitions` |
+| `.../.vscode/settings.json holds the setting drawSlidesCode.colorDefinitions, whose colors the setting drawSlidesCode.colors has taken over` | a presentation whose `.vscode/settings.json` names the TeX files of its colors, and the build stops | import the files, then remove `drawSlidesCode.colorDefinitions` |
 
 ## The six pages of the template
 
@@ -1109,7 +1322,7 @@ The extension adds those colors to `colorNames` and `presetColors` by itself, so
 A deck keeps `drawSlidesCode.customColorSchemes` alone, because a swatch sets a fill, a stroke and a font together, which no single color gives.
 In a deck, each color of a swatch may be the name of a color of `drawSlidesCode.colors`, such as `"fill": "accent"`, so a swatch follows a change of the color.
 A name that the setting does not define stays as written, with a line in the output channel of the extension.
-In VS Code the three are settings of the extension, under the prefix `drawSlidesCode.` in `.vscode/settings.json`.
+In VS Code the three are settings of the extension, under the prefix `drawSlidesCode.` in the settings file.
 The mode `vscode` writes `drawSlidesCode.customColorSchemes` alone from a configuration in plain JSON, such as `named-colors-example.json` or a copy of `named-colors.template.jsonc` without its comments, as the section on VS Code above says.
 A settings file that exists takes the setting by hand.
 In the desktop and web applications, paste the three settings into *Extras > Configuration…*, save, and restart the application, which reads the configuration once at start.
